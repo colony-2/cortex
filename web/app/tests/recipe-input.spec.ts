@@ -1,6 +1,7 @@
 import { parseJobJSON, stringifyJobJSON } from '../../shared/src/jobJSON';
 import { registerCell } from './helpers/cells';
 import { fixtureGitTransport } from './helpers/gitTransport';
+import { originalRequest, storyAction } from './helpers/inbox';
 import { abbreviatePrompt } from '../src/utils/goalPresentation';
 import { expect, type Page } from '@playwright/test';
 import { test as base, setNativeZoom } from './helpers/nativeZoom';
@@ -19,6 +20,14 @@ function storedUploadPath(tenant: string, {jobId, taskOrdinal, name}: {jobId: st
 async function openPendingInput(page: Page) {
   await page.getByRole('tab', { name: 'Thread', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeVisible();
+}
+
+function reviewJobLink(page: Page, tenant: string, jobID: string) {
+  return page.getByRole('link').and(page.locator(`a[href="/project/${tenant}/jobs/${jobID}/story?inbox=reviews"]`));
+}
+
+function threadPath(tenant: string, jobID: string) {
+  return `/api/projects/${tenant}/jobs/${jobID}/conversation`;
 }
 
 const longReviewFeedback = 'Please clarify the ownership boundary before approval.\n'.repeat(38)
@@ -114,7 +123,12 @@ const test = base.extend<{
       // This second tab must update through SSE, without refresh or navigation.
       const observer = await context.newPage();
       await observer.goto(`/project/${tenant}/reviews`);
-      await expect(observer.getByText('No pending reviews')).toBeVisible();
+      await expect(observer).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
+      await expect(observer.getByRole('heading', { name: 'Reviews', exact: true })).toBeVisible();
+      await expect(observer.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
+      const beforeWorker = await request.get(`/api/projects/${tenant}/user-inputs/pending`);
+      expect(beforeWorker.status(), await beforeWorker.text()).toBe(200);
+      expect(await beforeWorker.json()).toEqual([]);
 
       let externalDocument: unknown;
       if (recipeFixture === 'browser-review-formats') {
@@ -157,7 +171,7 @@ const test = base.extend<{
         status: 200,
         body: expect.arrayContaining([expect.objectContaining({ id: jobID })]),
       });
-      await expect(observer.getByText(`Job ID: ${jobID}`, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(observer.locator(`.inbox-job-link[href*='/jobs/${jobID}/story']`)).toBeVisible({ timeout: 30_000 });
       const otherTenant = await request.get(`/api/projects/other-${tenant}/user-inputs/pending`);
       expect(await otherTenant.json()).toEqual([]);
 
@@ -209,36 +223,31 @@ test.describe('cancel review job', () => {
   test('confirms cancellation without submitting a review response and clears open tabs', async ({ page, request, recipeRun }) => {
     const { tenant, jobID, observer, stopWorker } = recipeRun;
     await stopWorker();
-    let releaseMetadata!: () => void;
-    const metadataGate = new Promise<void>(done => { releaseMetadata = done; });
-    await page.route(`**/api/projects/${tenant}/jobs/${jobID}`, async route => {
-      await metadataGate;
-      await route.continue();
-    });
     const mutations: string[] = [];
     page.on('request', req => { if (req.method() === 'POST') mutations.push(req.url()); });
     await page.goto(`/project/${tenant}/reviews/${jobID}`);
     await page.getByRole('button', { name: 'Revise the plan', exact: true }).click();
     const feedback = page.getByLabel('Feedback or answers to open questions. Select a revision decision to request changes.');
     await feedback.fill('Keep this draft if I dismiss cancellation.');
-    await page.getByRole('button', { name: 'Cancel job', exact: true }).click();
+    await (await storyAction(page, 'Cancel job')).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByText(jobID, { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Keep jobs' }).click();
     expect(mutations).toEqual([]);
     await expect(feedback).toHaveValue('Keep this draft if I dismiss cancellation.');
-    await page.getByRole('button', { name: 'Cancel job', exact: true }).click();
+    await (await storyAction(page, 'Cancel job')).click();
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith(`/jobs/${jobID}/cancel`) && r.request().method() === 'POST'),
       dialog.getByRole('button', { name: 'Cancel job', exact: true }).click(),
     ]);
     expect(response.status()).toBe(204);
-    await expect(page).toHaveURL(new RegExp(`/project/${tenant}/reviews$`));
-    await expect(page.getByText('No pending reviews')).toBeVisible();
-    await expect(observer.getByText('No pending reviews')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Job completion', exact: true })).toContainText('Cancelled');
+    await expect(feedback).toBeHidden();
+    await page.getByRole('link', { name: 'Back to inbox', exact: true }).click();
+    await expect(page).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
+    await expect(page.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
+    await expect(observer.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
     expect((await (await request.get(`/api/projects/${tenant}/jobs/${jobID}`)).json()).status).toBe('CANCELLED');
-    releaseMetadata();
-    await expect(page.getByText('No pending reviews')).toBeVisible();
     expect(mutations).toEqual([response.url()]);
   });
 });
@@ -273,7 +282,7 @@ for (const multiField of [false, true]) {
       await page.getByRole('button', { name: 'Submit', exact: true }).click();
       const response = await responded;
       expect(response.status(), await response.text()).toBe(200);
-      await expect(observer.getByText('No pending reviews')).toBeVisible();
+      await expect(observer.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
       expect(await (await request.get(`/api/projects/${tenant}/user-inputs/pending`)).json()).toEqual([]);
 
       startWorker();
@@ -376,7 +385,7 @@ for (const multiField of [false, true]) {
         expect(newJobID).not.toBe(jobID);
         await expect(page).toHaveURL(new RegExp(`/jobs/${newJobID}/story(?:\\?executionState=cells-v1)?$`));
         startWorker(newJobID);
-        await expect(observer.getByText(`Job ID: ${newJobID}`, { exact: true })).toBeVisible();
+        await expect(observer.locator(`.inbox-job-link[href*='/jobs/${newJobID}/story']`)).toBeVisible();
         const accepted = await request.post(`/api/projects/${tenant}/user-inputs/${newJobID}/respond`, { data: { fields: { response: 'restarted answer' }, response: 'restarted answer' } });
         expect(accepted.status(), await accepted.text()).toBe(200);
         await expect.poll(async () => {
@@ -517,7 +526,7 @@ test('cancellation removes a pending prompt in open tabs and rejects late answer
     data: { reason: 'Browser integration cancellation' },
   });
   expect(cancelled.status(), await cancelled.text()).toBe(200);
-  await expect(observer.getByText('No pending reviews')).toBeVisible();
+  await expect(observer.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
   await expect(page.getByLabel('What should the recipe publish?')).not.toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('ordinary-prompt-cancelled.png'), fullPage: true });
   expect(await (await request.get(`/api/projects/${tenant}/user-inputs/pending`)).json()).toEqual([]);
@@ -530,35 +539,38 @@ test('cancellation removes a pending prompt in open tabs and rejects late answer
   await expect.poll(async () => (await request.get(`/api/projects/${tenant}/jobs/${jobID}/outcome`)).json()).toMatchObject({ status: 'canceled' });
 });
 
-test('returns a real quiet 204 when a discovered input finishes before details load', async ({ page, request, recipeRun }, testInfo) => {
+test('returns a real quiet 204 when a discovered input finishes before details load', async ({ page, request, recipeRun }) => {
   const { tenant, jobID, stopWorker } = recipeRun;
   await stopWorker();
   const reads: number[] = [];
   page.on('response', response => {
     if (response.url().endsWith(`/user-inputs/${jobID}`)) reads.push(response.status());
   });
-  // The browser has already matched a real pending snapshot when it requests
-  // details. Finish that request before forwarding the read to the real server.
-  await page.route(`**/api/projects/${tenant}/user-inputs/${jobID}`, async route => {
+  let raced = false;
+  await page.route(url => url.pathname === threadPath(tenant, jobID), async route => {
+    const advertised = await route.fetch();
+    expect(advertised.status()).toBe(200);
+    expect((await advertised.json()).current_input.jobId).toBe(jobID);
     const cancelled = await request.post(`/api/projects/${tenant}/user-inputs/${jobID}/cancel`, {
       data: { reason: 'Complete between discovery and details' },
     });
     expect(cancelled.status(), await cancelled.text()).toBe(200);
-    const response = await route.fetch();
-    expect(response.status()).toBe(204);
-    expect(await response.body()).toHaveLength(0);
-    expect(response.headers()['cache-control']).toBe('no-store');
-    await testInfo.attach('real-input-race.txt', {
-      body: `tenant=${tenant}\njob=${jobID}\nGET details: 204, empty body, Cache-Control: no-store\n`,
-      contentType: 'text/plain',
-    });
-    await route.fulfill({ response });
-  });
+    const detail = await request.get(`/api/projects/${tenant}/user-inputs/${jobID}`);
+    expect(detail.status()).toBe(204);
+    expect(await detail.body()).toHaveLength(0);
+    expect(detail.headers()['cache-control']).toBe('no-store');
+    const completed = await route.fetch();
+    expect(completed.status()).toBe(200);
+    expect((await completed.json()).current_input).toBeNull();
+    raced = true;
+    await route.fulfill({ response: completed });
+  }, { times: 1 });
   await page.goto(`/project/${tenant}/reviews/${jobID}`);
   await expect(page.getByText('No outstanding input request.', { exact: true })).toBeVisible();
-  await expect.poll(() => reads).toEqual([204]);
+  expect(raced).toBe(true);
+  expect(reads).toEqual([]);
   await page.waitForTimeout(10_500); // More than two existing history refresh periods.
-  expect(reads).toEqual([204]);
+  expect(reads).toEqual([]);
 });
 
 test.describe('sequential prompts', () => {
@@ -568,13 +580,15 @@ test.describe('sequential prompts', () => {
     const answer = `release-${randomUUID()}`;
     const reviewer = `reviewer-${randomUUID()}`;
     const jobLink = page.locator(`.inbox-job-link[href*="/jobs/${jobID}/story"]`);
+    const announcedJob = observer.getByRole('link').and(observer.locator(`a[href="/project/${tenant}/jobs/${jobID}/story?inbox=reviews"]`));
+    const emptyReviews = observer.getByText('No jobs in this inbox', { exact: true });
     await jobLink.click();
 
     for (const [question, value] of [
       ['What should the recipe publish?', answer],
       ['Who should review the release?', reviewer],
     ]) {
-      await expect(observer.getByText(`Job ID: ${jobID}`, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(announcedJob).toBeVisible({ timeout: 30_000 });
       await stopWorker();
       await openPendingInput(page);
       const field = page.getByLabel(question);
@@ -595,7 +609,8 @@ test.describe('sequential prompts', () => {
       const responded = page.waitForResponse(r => r.url().endsWith(`/user-inputs/${jobID}/respond`) && r.request().method() === 'POST');
       await page.getByRole('button', { name: 'Submit', exact: true }).click();
       expect((await responded).status()).toBe(200);
-      await expect(observer.getByText('No pending reviews')).toBeVisible();
+      await expect(announcedJob).toHaveCount(0);
+      await expect(emptyReviews).toBeVisible();
       await expect(page.getByLabel(question)).not.toBeVisible();
       startWorker();
     }
@@ -605,7 +620,7 @@ test.describe('sequential prompts', () => {
     }).toMatchObject({ status: 'completed', output: { answer, reviewer } });
     await page.getByRole('tab', { name: 'Thread', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Job completion', exact: true })).toContainText('Succeeded');
-    await expect(observer.getByText('No pending reviews')).toBeVisible();
+    await expect(emptyReviews).toBeVisible();
   });
 });
 
@@ -625,7 +640,7 @@ test.describe('input timeout', () => {
     }, { timeout: 45_000 }).toMatchObject({ status: 'failed', error: expect.anything() });
     const outcome = await (await request.get(`/api/projects/${tenant}/jobs/${jobID}/outcome`)).json();
     expect(JSON.stringify(outcome.error)).toMatch(/timeout|timed out|deadline/i);
-    await expect(observer.getByText('No pending reviews')).toBeVisible();
+    await expect(observer.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
     await expect(page.getByLabel('What should the recipe publish?')).not.toBeVisible();
     expect(await (await request.get(`/api/projects/${tenant}/user-inputs/pending`)).json()).toEqual([]);
     const lateAnswer = await request.post(`/api/projects/${tenant}/user-inputs/${jobID}/respond`, {
@@ -663,13 +678,11 @@ for (const clarification of [false, true]) {
       await page.goto(`/project/${tenant}/reviews/${jobID}?request_id=${encodeURIComponent(details.form.request_id)}&document_id=design`);
       await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath('direct-review-destination.png'), fullPage: true });
-      await page.getByText('Goal context', { exact: true }).click();
-      await page.getByText('Review instructions', { exact: true }).click();
-      const goalPrompt = page.getByRole('region', { name: 'Goal prompt', exact: true });
+      const goalPrompt = await originalRequest(page);
       await expect(goalPrompt).toContainText(job.prompt);
-      await expect(page.getByText(job.cell_name, { exact: true })).toBeVisible();
+      await expect(page.getByLabel('Job cell', { exact: true })).toHaveText(job.cell_name);
       expect(await goalPrompt.evaluate(element => Boolean(element.compareDocumentPosition(
-        document.querySelector('[aria-label="Review context"]')!
+        document.querySelector('.embedded-review')!
       ) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
       await expect(page.getByRole('heading', { name: 'Review the release' })).toBeVisible();
       await page.getByRole('button', { name: 'Show documents', exact: true }).click();
@@ -705,10 +718,10 @@ for (const clarification of [false, true]) {
       expect(invalid.status()).toBe(400);
       expect((await (await request.get(`/api/projects/${tenant}/user-inputs/pending`)).json())).toHaveLength(1);
 
-      const prompt = page.getByRole('region', { name: 'Review context', exact: true });
-      await expect(prompt).toHaveText(details.form.fields[0].question);
+      const prompt = inline.getByText(details.form.fields[0].question, { exact: true });
+      await expect(prompt).toBeVisible();
       expect(await prompt.evaluate(element => Boolean(element.compareDocumentPosition(
-        Array.from(document.querySelectorAll('.ant-card-head-title')).find(node => node.textContent === 'Your response')!
+        document.querySelector('[aria-label="Review decisions"]')!
       ) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
       await expect(page.getByRole('radio', { name: /Approve|Revise the plan|Request changes/ })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Submit', exact: true })).toHaveCount(0);
@@ -744,10 +757,12 @@ for (const clarification of [false, true]) {
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
       }
       await expect(page.locator('.ant-input-data-count')).toHaveText(String(completeFeedback.length));
+      await feedback.scrollIntoViewIfNeeded();
       await expect(confirm).toBeInViewport();
       await feedback.evaluate(element => { element.scrollTop = element.scrollHeight; });
       await page.screenshot({ path: testInfo.outputPath('long-feedback-phone.png') });
       await page.setViewportSize({ width: 1440, height: 900 });
+      await feedback.scrollIntoViewIfNeeded();
       await expect(confirm).toBeInViewport();
       await page.screenshot({ path: testInfo.outputPath('long-feedback-desktop.png') });
 
@@ -786,8 +801,8 @@ for (const clarification of [false, true]) {
         confirm.click(),
       ]);
       expect(response.status(), await response.text()).toBe(200);
-      await expect(page.getByText('No pending reviews')).toBeVisible();
-      await expect(observer.getByText('No pending reviews')).toBeVisible();
+      await expect(page.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
+      await expect(observer.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
       startWorker();
       await expect.poll(async () => {
         const response = await request.get(`/api/projects/${tenant}/jobs/${jobID}/outcome`);
@@ -812,33 +827,39 @@ test.describe('review job metadata', () => {
     test(`renders successful cell metadata ${JSON.stringify(cellName)}`, async ({ page, recipeRun }) => {
       const { tenant, jobID, stopWorker } = recipeRun;
       await stopWorker();
-      await page.route(`**/api/projects/${tenant}/jobs/${jobID}`, async route => {
+      await page.route(url => url.pathname === threadPath(tenant, jobID), async route => {
         const response = await route.fetch();
-        await route.fulfill({ response, json: { ...await response.json(), cell_name: cellName } });
+        const snapshot = await response.json();
+        await route.fulfill({ response, json: { ...snapshot, activity: { ...snapshot.activity, value: { ...snapshot.activity.value, cell_name: cellName } } } });
       });
       await page.goto(`/project/${tenant}/reviews`);
-      const label = cellName;
-      await expect(page.getByText(`Job ID: ${jobID}`, { exact: true })).toBeVisible();
-      await page.getByRole('button', { name: 'Open Review' }).click();
-      await expect(page.getByText(label, { exact: true })).toBeVisible();
-      await expect(page.getByRole('region', { name: 'Goal prompt' })).toContainText(reviewGoalPrompt);
+      await reviewJobLink(page, tenant, jobID).click();
+      await expect(page.getByLabel('Job cell', { exact: true })).toHaveText(cellName);
+      await expect(await originalRequest(page)).toContainText(reviewGoalPrompt);
     });
   }
 
-  test('opens a review while metadata requests are pending', async ({ page, recipeRun }, testInfo) => {
+  test('opens a review and keeps it usable while the Thread snapshot refreshes', async ({ page, recipeRun }, testInfo) => {
     const { tenant, jobID, stopWorker } = recipeRun;
     await stopWorker();
     let release!: () => void;
     const gate = new Promise<void>(done => { release = done; });
-    await page.route(`**/api/projects/${tenant}/jobs/${jobID}`, async route => {
-      await gate;
+    let reads = 0;
+    let refreshPending!: () => void;
+    const refreshing = new Promise<void>(done => { refreshPending = done; });
+    await page.route(url => url.pathname === threadPath(tenant, jobID), async route => {
+      if (++reads > 1) {
+        refreshPending();
+        await gate;
+      }
       await route.continue();
     });
     try {
       await page.goto(`/project/${tenant}/reviews`);
-      await expect(page.getByText(`Job ID: ${jobID}`, { exact: true })).toBeVisible();
-      await page.getByRole('button', { name: 'Open Review' }).click();
-      await expect(page.getByText('Loading job context...', { exact: true })).toBeVisible();
+      await reviewJobLink(page, tenant, jobID).click();
+      await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
+      await (await storyAction(page, 'Refresh')).click();
+      await refreshing;
       await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeEnabled();
       const viewport = page.viewportSize()!;
@@ -846,20 +867,24 @@ test.describe('review job metadata', () => {
       await page.screenshot({ path: testInfo.outputPath('review-metadata-pending.png'), fullPage: true });
       await page.setViewportSize(viewport);
     } finally { release(); }
-    await expect(page.getByRole('region', { name: 'Goal prompt' })).toContainText(reviewGoalPrompt);
+    await expect(await originalRequest(page)).toContainText(reviewGoalPrompt);
   });
 
   test('preserves feedback and attachment through context retry and submission', async ({ page, request, recipeRun }, testInfo) => {
     const { tenant, jobID, observer, stopWorker, startWorker } = recipeRun;
     await stopWorker();
     let failMetadata = true;
-    await page.route(`**/api/projects/${tenant}/jobs/${jobID}`, route => failMetadata
-      ? route.fulfill({ status: 503, json: { error: 'Metadata temporarily unavailable' } }) : route.continue());
+    await page.route(url => url.pathname === threadPath(tenant, jobID), async route => {
+      if (!failMetadata) return route.continue();
+      const response = await route.fetch();
+      const snapshot = await response.json();
+      await route.fulfill({ response, json: { ...snapshot, activity: { availability: 'unavailable', diagnostic: 'Metadata temporarily unavailable' } } });
+    });
     await page.goto(`/project/${tenant}/reviews`);
-    await expect(page.getByText(`Job ID: ${jobID}`, { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Open Review' }).click();
-    await expect(page.getByText('Job context unavailable', { exact: true })).toBeVisible();
-    await expect(page.getByText('Cell unavailable', { exact: true })).toBeVisible();
+    await reviewJobLink(page, tenant, jobID).click();
+    const warning = page.getByRole('alert').filter({ hasText: 'Job details unavailable' });
+    await expect(warning).toContainText('Metadata temporarily unavailable');
+    await expect(page.getByLabel('Job cell', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Unknown cell', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Approve', exact: true }).click();
@@ -871,8 +896,10 @@ test.describe('review job metadata', () => {
     await page.screenshot({ path: testInfo.outputPath('review-metadata-unavailable.png'), fullPage: true });
     await page.setViewportSize(viewport);
     failMetadata = false;
-    await page.getByRole('button', { name: 'Retry job context' }).click();
-    await expect(page.getByRole('region', { name: 'Goal prompt' })).toContainText(reviewGoalPrompt);
+    await warning.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(warning).toHaveCount(0);
+    await expect(page.getByLabel('Job cell', { exact: true })).toHaveText('platform');
+    await expect(await originalRequest(page)).toContainText(reviewGoalPrompt);
     await expect(feedback).toHaveValue('Keep this feedback through context retry');
     await expect(page.getByText('feedback.md', { exact: true })).toBeVisible();
     const [response] = await Promise.all([
@@ -880,8 +907,8 @@ test.describe('review job metadata', () => {
       page.getByRole('button', { name: 'OK', exact: true }).click(),
     ]);
     expect(response.status()).toBe(200);
-    await expect(page.getByText('No pending reviews')).toBeVisible();
-    await expect(observer.getByText('No pending reviews')).toBeVisible();
+    await expect(page.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
+    await expect(observer.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
     startWorker();
     await expect.poll(async () => {
       const outcome = await request.get(`/api/projects/${tenant}/jobs/${jobID}/outcome`);
@@ -895,9 +922,13 @@ test.describe('review job metadata', () => {
     const { tenant, jobID, stopWorker } = recipeRun;
     await stopWorker();
     const prompt = '**Literal markup**\n<script>window.bad = true</script>\n' + 'long-goal-text'.repeat(100);
-    await page.route(`**/api/projects/${tenant}/jobs/${jobID}`, async route => {
+    await page.route(url => url.pathname === threadPath(tenant, jobID), async route => {
       const response = await route.fetch();
-      await route.fulfill({ response, json: { ...await response.json(), prompt, cell_name: 'long-cell'.repeat(30), git_ref: 'long-ref'.repeat(30) } });
+      const snapshot = await response.json();
+      const literalPrompt = prompt.replace(/[<*>]/g, character => '\\' + character);
+      await route.fulfill({ response, json: { ...snapshot, activity: { ...snapshot.activity, value: {
+        ...snapshot.activity.value, prompt: literalPrompt, cell_name: 'long-cell'.repeat(30), git_ref: 'long-ref'.repeat(30),
+      } } } });
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/project/${tenant}/reviews`);
@@ -905,21 +936,23 @@ test.describe('review job metadata', () => {
       const content = document.querySelector('.ant-layout-content')!;
       return document.documentElement.scrollWidth <= window.innerWidth && content.scrollWidth <= content.clientWidth;
     });
-    await expect(page.getByText(`Job ID: ${jobID}`, { exact: true })).toBeVisible();
+    const review = reviewJobLink(page, tenant, jobID);
+    await expect(review).toBeVisible();
     expect(await fits()).toBe(true);
-    await page.getByRole('button', { name: 'Open Review' }).click();
-    await page.getByText('Goal context', { exact: true }).click();
-    const region = page.getByRole('region', { name: 'Goal prompt' });
+    await review.click();
+    await expect(page.getByLabel('Job cell', { exact: true })).toHaveText('long-cell'.repeat(30));
+    const region = await originalRequest(page);
     await expect(region).toContainText(prompt);
     await expect(region.locator('script, strong')).toHaveCount(0);
     await page.getByRole('button', { name: 'Show documents', exact: true }).click();
     await page.getByRole('button', { name: 'Read design.md', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Back to Reviews' })).toBeVisible();
+    const back = page.getByRole('link', { name: 'Back to inbox', exact: true });
+    await expect(back).toBeVisible();
     expect(await fits()).toBe(true);
-    await page.getByRole('button', { name: 'Back to Reviews' }).click();
-    await expect(page.getByRole('button', { name: 'Open Review' })).toBeVisible();
+    await back.click();
+    await expect(review).toBeVisible();
   });
 });
 
@@ -935,12 +968,16 @@ test.describe('multi-format review viewers', () => {
     await page.bringToFront();
     const fetched: string[]=[]; const external: string[]=[];
     page.on('request',r=>{if(r.url().includes('/stored-document?'))fetched.push(r.url());if(r.url().includes('blocked.invalid'))external.push(r.url());});
+    const storyPath = `/project/${tenant}/jobs/${jobID}/story`;
+    const reviewLink = page.getByRole('link').and(page.locator(`a[href="${storyPath}?inbox=reviews"]`));
     await page.goto(`/project/${tenant}/reviews`);
-    await expect(page.getByRole('button',{name:'Open Review',exact:true})).toBeVisible();
+    await expect(page).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
+    await expect(reviewLink).toBeVisible();
     expect(fetched).toHaveLength(0);
     await setNativeZoom(page,2);
-    await page.getByRole('button',{name:'Open Review',exact:true}).click();
-    await expect(page.getByLabel('Document preview')).toBeVisible();
+    await reviewLink.click();
+    const thread = page.getByRole('tabpanel', { name: 'Thread', exact: true });
+    await expect(thread.getByLabel('Document preview')).toBeVisible();
     await page.getByRole('button',{name:'Approve',exact:true}).click();
     const feedback=page.getByLabel('What should change?',{exact:true});
     await feedback.fill('Multi-format feedback');
@@ -971,8 +1008,8 @@ test.describe('multi-format review viewers', () => {
       await read(name);
       await expect.poll(()=>{
         const url=new URL(page.url());
-        return {pathname:url.pathname,requestIds:url.searchParams.getAll('request_id'),documentIds:url.searchParams.getAll('document_id')};
-      }).toEqual({pathname:`/project/${tenant}/reviews/${jobID}`,requestIds:[details.form.request_id],documentIds:[id]});
+        return {pathname:url.pathname,inbox:url.searchParams.get('inbox'),requestIds:url.searchParams.getAll('request_id'),documentIds:url.searchParams.getAll('document_id')};
+      }).toEqual({pathname:storyPath,inbox:'reviews',requestIds:[details.form.request_id],documentIds:[id]});
       const selectedReviewURL=page.url();
       if(name.endsWith('.html')) {
         await expect(page.getByText(/Interactive HTML runs automatically/)).toBeVisible();
@@ -1058,7 +1095,9 @@ test.describe('multi-format review viewers', () => {
       const original=await request.get(`/api/projects/${tenant}/jobs/${key.jobId}/tasks/${key.taskOrdinal}/artifacts/${encodeURIComponent(key.name)}`);
       expect(await downloaded.body()).toEqual(await original.body());
     }
-    await page.getByRole('button',{name:'OK',exact:true}).click();await expect(observer.getByText('No pending reviews')).toBeVisible();
+    await page.getByRole('button',{name:'OK',exact:true}).click();
+    await expect(page).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
+    await expect(observer.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
     startWorker();await expect.poll(async()=>{
       const response=await request.get(`/api/projects/${tenant}/jobs/${jobID}/outcome`);return response.status()===200?response.json():null;
     },{timeout:30000}).toMatchObject({status:'completed',output:{answers:{feedback:'Multi-format feedback',annotation:{kind:'stored'}},receipt:{actor:{id:'browser@example.com',kind:'human'}}}});
@@ -1112,11 +1151,12 @@ test.describe('nested review gallery', () => {
     const blocked=['https://blocked.invalid/x.png','//blocked.invalid/y.png','/absolute.png','data:image/png;base64,AA','javascript:alert','duplicate.png','missing.png','../../escape.png','bad%FF','a%2fb'];
     const source='# Attached nested gallery\n\n'+names.map((name,i)=>`![capture${i}](${name})`).join('\n\n')+'\n\n'+blocked.map((ref,i)=>`![blocked${i}](${ref})`).join('\n\n');
     const doc=(name:string,display?:string)=>({kind:'stored',name:display,stored:{key:{jobId:'fixture-producer',taskOrdinal:1,name}}});
-    await page.route(`**/api/projects/${tenant}/user-inputs/${jobID}`,async route=>{
-      const response=await route.fetch();const details=await response.json();
+    await page.route(url => url.pathname === threadPath(tenant, jobID),async route=>{
+      const response=await route.fetch();const snapshot=await response.json();
+      const details=snapshot.current_input;
       const documents:Record<string,unknown>={gallery:doc('captures/gallery.md','Gallery title.md'),duplicate1:doc('captures/duplicate.png'),duplicate2:doc('captures/duplicate.png')};
       names.forEach((name,i)=>{documents[`image/${i}`]=doc(`captures/${name}`);});
-      await route.fulfill({response,json:{...details,form:{...details.form,documents,overview_document_id:'gallery'}}});
+      await route.fulfill({response,json:{...snapshot,current_input:{...details,form:{...details.form,documents,overview_document_id:'gallery'}}}});
     });
     const fetched:string[]=[],external:string[]=[];
     page.on('request',request=>{if(request.url().includes('blocked.invalid')) external.push(request.url());});
@@ -1180,16 +1220,34 @@ test.describe('review/v2 continuous discussion',()=>{
     await expect(page.getByText('Original material remains readable while questions are answered.',{exact:true})).toBeVisible();
     await page.screenshot({path:testInfo.outputPath('review-v2-direct-reader-phone.png'),fullPage:true});
     await page.setViewportSize({width:1320,height:900});
+    await page.addStyleTag({content:`
+      @keyframes slow-preview-open { from { opacity: .8 } to { opacity: 1 } }
+      .review-preview-modal.ant-zoom-appear-active { animation: slow-preview-open 100ms linear paused !important; }
+    `});
     const catalog=inline.getByRole('navigation',{name:'Review attachments',exact:true});
-    await catalog.getByRole('button',{name:'Recovery notes',exact:false}).first().click();
+    const attachment=catalog.getByRole('button',{name:'Recovery notes',exact:false}).first();
+    await attachment.click();
     const preview=page.locator('.review-preview-modal');
-    await expect(preview.getByRole('heading',{name:'Recovery',exact:true})).toBeVisible();
-    await preview.getByRole('button',{name:'Document options',exact:true}).click();
-    await expect(page.getByRole('dialog',{name:'Document options',exact:true}).getByRole('link',{name:'Download',exact:true})).toHaveAttribute('href',/stored-document/);
-    await expect(page.getByRole('dialog',{name:'Document options',exact:true})).toBeFocused();
+    const recovery=preview.getByRole('heading',{name:'Recovery',exact:true});
+    const optionsButton=preview.getByRole('button',{name:'Document options',exact:true});
+    const options=page.getByRole('dialog',{name:'Document options',exact:true});
+    await expect(recovery).toBeVisible();
+    await optionsButton.click();
+    await expect(options.getByRole('link',{name:'Download',exact:true})).toHaveAttribute('href',/stored-document/);
+    await expect(options).toBeFocused();
+    await expect(preview).toHaveClass(/ant-zoom-appear/);
+    await preview.evaluate(element => element.style.setProperty('animation-play-state','running','important'));
+    await expect(preview).not.toHaveClass(/ant-zoom-appear/);
+    await expect(options).toBeFocused();
+    await page.screenshot({path:testInfo.outputPath('review-document-options-open.png')});
     await page.keyboard.press('Escape');
+    await expect(options).toBeHidden();
+    await expect(optionsButton).toBeFocused();
+    await expect(recovery).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath('review-preview-after-escape.png')});
     await preview.getByRole('button',{name:'Close',exact:true}).click();
     await expect(preview).toBeHidden();
+    await expect(attachment).toBeFocused();
     const original=inline.getByRole('article',{name:'Rendered document'});
     await expect(original).toBeVisible();
     await page.getByRole('button',{name:'Ask a question',exact:true}).click();
@@ -1269,9 +1327,10 @@ test.describe('review/v2 continuous discussion',()=>{
       writeFileSync(testInfo.outputPath(name),Buffer.from(data,'base64'));await session.detach();
     };
     await page.goto(`/project/${tenant}/reviews/${jobID}`);
-    await expect(page.getByRole('heading',{name:'Keep unsent drafts',exact:true})).toHaveCount(2); // title and immutable Markdown
+    const article = page.getByRole('article', { name: 'Rendered document' });
+    await expect(article.getByRole('heading', { name: 'Keep unsent drafts', exact: true })).toBeVisible();
     await expect(page).toHaveURL(/review_id=/);
-    expect(inputReads).toEqual([200]);
+    expect(inputReads).toEqual([]);
     await page.getByRole('navigation',{name:'Review attachments',exact:true}).getByRole('button',{name:'Recovery notes',exact:false}).click();
     const preview=page.locator('.review-preview-modal');
     await expect(preview.getByRole('heading',{name:'Recovery',exact:true})).toBeVisible();
@@ -1313,7 +1372,7 @@ test.describe('review/v2 continuous discussion',()=>{
     expect(inputReads.every(status=>status===200 || status===204)).toBe(true);
     startWorker();
     await expect(page.getByText('Saved drafts return when you reopen the app.',{exact:true})).toBeVisible({timeout:30000});
-    await expect.poll(() => [...inputReads]).toEqual([200,200]);
+    expect(inputReads).toEqual([]);
     await stopWorker();
     await page.getByRole('button',{name:'Ask a question',exact:true}).click();
     await page.getByLabel('Attach notes',{exact:true}).setInputFiles([
@@ -1326,7 +1385,7 @@ test.describe('review/v2 continuous discussion',()=>{
     await expect(page.getByText('Response pending',{exact:true})).toBeVisible();
     startWorker();
     await expect(page.getByText('Earlier notes keep their original producer references.',{exact:true})).toBeVisible({timeout:30000});
-    await expect.poll(() => [...inputReads]).toEqual([200,200,200]);
+    expect(inputReads).toEqual([]);
     await stopWorker();
     await expect(page.getByRole('region',{name:'Review message'}).getByRole('link',{name:'Download notes.md'})).toHaveCount(0);
     await page.setViewportSize({width:390,height:844});
@@ -1409,7 +1468,7 @@ test.describe('review/v2 acceptance races',()=>{
   await other.close();
  });
  test('shows actual cancellation with the review prompt readable',async({page,request,recipeRun})=>{
-  const {tenant,jobID,stopWorker}=recipeRun;await stopWorker();await page.goto(`/project/${tenant}/reviews/${jobID}`);
+  const {tenant,jobID,stopWorker,startWorker}=recipeRun;await stopWorker();await page.goto(`/project/${tenant}/reviews/${jobID}`);
   await page.getByRole('button',{name:'Ask a question',exact:true}).click();await page.getByLabel('Question or requested change (required)',{exact:true}).fill('Retain this question.');
   const reviewURL=page.url();
   await page.getByRole('button',{name:'Send · Ask a question',exact:true}).click();
@@ -1417,7 +1476,10 @@ test.describe('review/v2 acceptance races',()=>{
   await page.goto(reviewURL);
   await expect(page.getByText('Response pending',{exact:true})).toBeVisible();
   const cancelled=await request.post(`/api/projects/${tenant}/jobs/${jobID}/cancel`);expect(cancelled.status()).toBe(204);
-  await expect(page.getByText('Job cancelled.',{exact:true})).toBeVisible();
+  startWorker();
+  await expect.poll(async () => (await (await request.get(`/api/projects/${tenant}/jobs/${jobID}/outcome`)).json()).status).toBe('canceled');
+  await expect(page.getByRole('region', { name: 'Job completion', exact: true })).toContainText('Cancelled');
+  await expect(page.getByText('Response pending', { exact: true })).toBeHidden();
   await expect(page.getByRole('region',{name:'Review message'})).toBeVisible();await expect(page.getByRole('button',{name:'Ask a question',exact:true})).toHaveCount(0);
  });
 });
@@ -1430,10 +1492,12 @@ test.describe('embedded story review layout', () => {
     await page.bringToFront();
     const title = 'Review-' + 'long-title'.repeat(35);
     const instruction = 'Read the design and rollout documents before choosing a decision. '.repeat(14);
-    await page.route(`**/api/projects/${tenant}/user-inputs/${jobID}`, async route => {
+    await page.route(url => url.pathname === `/api/projects/${tenant}/jobs/${jobID}/conversation`, async route => {
       const response = await route.fetch();
       const body = await response.json();
-      await route.fulfill({ response, json: { ...body, form: { ...body.form, title, fields: body.form.fields.map((field: { id: string }) => field.id === 'decision' ? { ...field, question: instruction } : field) } } });
+      const current = body.current_input;
+      const form = { ...current.form, title, fields: current.form.fields.map((field: { id: string }) => field.id === 'decision' ? { ...field, question: instruction } : field) };
+      await route.fulfill({ response, json: { ...body, current_input: { ...current, form } } });
     });
     await page.goto(`/project/${tenant}/jobs/${jobID}/story`);
     const inline = page.locator('.embedded-review');

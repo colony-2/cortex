@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Goal composer test fixture</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import { createElement } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import NewGoalDialog from '/src/components/NewGoalDialog.tsx';
+      import '/src/index.css';
+
+      const root = createRoot(document.getElementById('root'));
+      root.render(createElement(NewGoalDialog, {
+        projectId: 'composer', filters: null,
+        onClose: () => root.unmount(), onCreated: () => root.unmount(),
+      }));
+    </script>
+  </body>
+</html>

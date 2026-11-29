@@ -124,7 +124,8 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844}]) {
         else if(url.pathname.endsWith('/user-inputs/pending'))body=viewer==='review'?[{...jobIdentity,id:'job',request_id:'request-1',client_payload_revision:1}]:[];
         else if(url.pathname.endsWith('/user-inputs/job'))body={jobId:'job',status:'pending',startTime:'2026-11-06T00:00:00Z',form:{kind:'review',request_id:'request-1',title:'Link review',fields:[{id:'notes',question:'Notes',type:'paragraph_text',required:true}],documents:Object.fromEntries(keys.map((key,i)=>[i===0?'a':i===1?'b/雪':'z',{kind:'stored',name:key.name,stored:{key:{...key,jobId:`producer-${i}`}}}]))}};
         else if(url.pathname.endsWith('/story'))body={job_id:'job',status:'success',root:{id:'root',kind:'opStep',title:'Contents',status:'success',path:[],artifact_keys:backgroundChanged?[...keys,{name:'docs/outside.md',taskOrdinal:9}]:keys}};
-        else if(url.pathname.endsWith('/jobs/job'))body={...jobIdentity,job_id:'job',title:'Fixture job',status:'SUCCEEDED'};
+        else if(url.pathname.endsWith('/jobs/job'))body={...jobIdentity,tenant_id:'tenant',job_id:'job',title:'Fixture job',status:viewer==='review'?'ACTIVE':'SUCCEEDED'};
+        else if(url.pathname.endsWith('/jobs/job/conversation'))body={tenant_id:'tenant',job_id:'job',entries:[],completeness:'complete'};
         else if(url.pathname.includes('/events'))return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
         await route.fulfill({json:body});
       });
@@ -140,7 +141,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844}]) {
         opener=page.getByRole('link',{name:'docs/bar.md',exact:true});await opener.click();
         backgroundChanged=true;
         // Refresh behind the modal without changing its attachment scope.
-        await page.locator('.inbox-story-more button').filter({hasText:/^Refresh$/}).evaluate((el:HTMLButtonElement)=>el.click());
+        await page.locator('.inbox-story-more button[aria-label="Refresh"]').evaluate((el:HTMLButtonElement)=>el.click());
         await expect(page.getByRole('tab',{name:'Outbox (4)',includeHidden:true})).toBeAttached();
       }
       const scope=viewer==='story'?page.getByRole('dialog'):page.locator('.review-document-preview');
@@ -157,7 +158,8 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844}]) {
       await expect(page.getByLabel('Document preview',{exact:true})).toBeFocused();
       if(viewer==='review') {
         const url=new URL(page.url());
-        expect(url.pathname).toBe('/project/tenant/reviews/job');
+        expect(url.pathname).toBe('/project/tenant/jobs/job/story');
+        expect(url.searchParams.get('input')).toBe('1');
         expect(url.searchParams.getAll('request_id')).toEqual(['request-1']);
         expect(url.searchParams.getAll('document_id')).toEqual(['b/雪']);
       } else expect(page.url()).toBe(originalURL);
@@ -167,7 +169,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844}]) {
       expect(new Set(requested).size).toBe(2);const targetRequests=requested.length;expect(requested.at(-1)).not.toContain('ignored');
       await scope.getByRole('button',{name:'missing anchor',exact:true}).click();await expect(scope.getByRole('status')).toContainText('Anchor unavailable: unknown');
       await scope.getByRole('button',{name:'same',exact:true}).click();await expect(scope.getByRole('heading',{name:'Target',exact:true}).nth(1)).toBeInViewport();
-      await scope.getByRole('button',{name:'self',exact:true}).click({modifiers:['Control']});await expect(scope.getByRole('heading',{name:'Target',exact:true}).first()).toBeInViewport();
+      await scope.getByRole('button',{name:'self',exact:true}).click({modifiers:['ControlOrMeta']});await expect(scope.getByRole('heading',{name:'Target',exact:true}).first()).toBeInViewport();
       expect(requested).toHaveLength(targetRequests);expect(context.pages()).toHaveLength(1);expect(page.url()).toBe(targetURL);
       await scope.getByRole('button',{name:'json',exact:true}).click();await expect(scope.getByLabel('Formatted JSON')).toContainText('42');
       if(viewer==='review')expect(new URL(page.url()).searchParams.getAll('document_id')).toEqual(['z']);
@@ -200,6 +202,7 @@ for (const width of [375, 767, 768, 1280]) {
       else if(url.pathname.endsWith('/user-inputs/pending'))body=[{...jobIdentity,id:'job',request_id:'r',client_payload_revision:1}];
       else if(url.pathname.endsWith('/user-inputs/job'))body={jobId:'job',status:'pending',form:{kind:'review',request_id:'r',overview_document_id:'z',document_metadata:metadata,documents,fields:[{id:'notes',type:'paragraph_text',question:'Notes',required:true}]}};
       else if(url.pathname.endsWith('/jobs/job'))body={...jobIdentity,job_id:'job',title:'Metadata fixture',status:'ACTIVE'};
+      else if(url.pathname.endsWith('/jobs/job/conversation'))body={tenant_id:'tenant',job_id:'job',entries:[],completeness:'complete'};
       else if(url.pathname.includes('/events'))return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
       await route.fulfill({json:body});
     });
@@ -319,6 +322,7 @@ for (const width of [1280, 390]) {
         body = { artifacts: files.map(name => ({ jobId: 'job', taskOrdinal: 0, name, sizeBytes: name === 'empty' ? 0 : 120 })) };
       }
       else if (url.pathname.endsWith('/jobs/job')) body = { ...jobIdentity, job_id: 'job', title: 'Queued job', status: 'READY' };
+      else if (url.pathname.endsWith('/jobs/job/conversation')) body = { tenant_id: 'tenant', job_id: 'job', entries: [], completeness: 'complete' };
       else if (url.pathname.endsWith('/children')) body = { jobs: [] };
       else if (url.pathname.includes('/events')) return route.fulfill({ contentType: 'text/event-stream', body: ': fixture\n\n' });
       await route.fulfill({ json: body });
@@ -352,14 +356,15 @@ for (const width of [1280, 390]) {
     // Keyboard selection of the tabs exposes content without a second activation.
     await page.getByRole('tab', { name: 'Thread', exact: true }).focus();
     await page.keyboard.press('End');
-    await expect(page.getByRole('tab', { name: 'Trace', exact: true })).toBeFocused();
-    await expect(runSummary.getByRole('heading', { name: 'Run Summary', exact: true })).toBeVisible();
-    for (const name of ['Graph', 'Execution', 'Thread']) {
+    await expect(page.getByRole('tab', { name: 'Trace2', exact: true })).toBeFocused();
+    await expect(page.getByRole('tabpanel', { name: 'Trace2', exact: true })).toBeVisible();
+    for (const name of ['Trace', 'Graph', 'Execution', 'Thread']) {
       await page.keyboard.press('ArrowLeft');
       const tab = page.getByRole('tab', { name, exact: true });
       await expect(tab).toBeFocused();
       await expect(tab).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByRole('tabpanel', { name, exact: true })).toBeVisible();
+      if (name === 'Trace') await expect(runSummary.getByRole('heading', { name: 'Run Summary', exact: true })).toBeVisible();
       if (name === 'Execution') {
         await expect(page.getByRole('heading', { name: 'Execution requirements', exact: true })).toBeVisible();
         await expect(page.getByRole('button', { name: longName, exact: true })).not.toBeVisible();
@@ -425,6 +430,7 @@ for (const width of [1280,390]) {
       else if(url.pathname.endsWith('/input-artifacts'))body={artifacts:rows};
       else if(url.pathname.endsWith('/story'))body={job_id:'job',status:'success',root:null};
       else if(url.pathname.endsWith('/jobs/job'))body={...jobIdentity,job_id:'job',title:'Mixed document fixture',status:'SUCCEEDED'};
+      else if(url.pathname.endsWith('/jobs/job/conversation'))body={tenant_id:'tenant',job_id:'job',entries:[],completeness:'complete'};
       else if(url.pathname.includes('/events'))return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
       await route.fulfill({json:body});
     });

@@ -137,6 +137,7 @@
 .thread-message.has-body-preview[open] > summary { min-height:0; padding-bottom:3px; }
 .thread-message.has-body-preview .job-prompt-markdown > :first-child { margin-block-start:0; }
 .thread-message-body { min-width:0; overflow-wrap:anywhere; padding:8px 14px 14px; }
+.inbox-original.has-body-preview > .thread-message-body { padding-block-start:0; }
 .thread-message-body > .conversation-step,
 .thread-message-body > .conversation-pair > .conversation-step {
  background:transparent; box-shadow:none; border:0; margin:0;
@@ -244,6 +245,7 @@
 .inbox-compose-attachments li { display:flex; align-items:center; gap:6px; min-width:0; max-width:100%; padding-inline:8px 2px; border-radius:6px; background:#eef3f9; }
 .inbox-compose-attachments li > span:not(.anticon) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .inbox-composer footer { flex:none; padding:8px 14px 12px; }
+.ant-tooltip.inbox-composer-desktop-tooltip { position:fixed; }
 .inbox-compose-actions { display:flex; align-items:center; gap:4px; }
 .inbox-compose-actions .inbox-compose-discard { margin-inline-start:auto; }
 .inbox-compose-actions .ant-btn[aria-expanded="true"] { background:#e4edf8; }
@@ -254,6 +256,7 @@
 .inbox-compose-body .goal-editor-surface:focus,
 .inbox-compose-body .goal-editor-surface [contenteditable]:focus { outline:none; box-shadow:none; }
 @media(max-width:767px) {
+ .ant-tooltip.inbox-composer-desktop-tooltip { display:none; }
  html:has(.inbox-composer.active:not([hidden])) { overflow:hidden; }
  .inbox-composer-dock { inset:auto 0 0; padding-inline:8px; }
  .inbox-composer:not([hidden]) { flex:0 0 min(275px, 100%); }
@@ -306,3 +309,6 @@
 .inbox-story-more > summary {font-size:19px;line-height:1;padding:6px 9px}
 .inbox-story-more[open] .job-story-actions {width:max-content}
 .tree-detail-actions {flex-wrap:wrap;align-items:center}
+@media (max-width: 767px) {
+ .tree-detail-actions .job-action-icons :is(.ant-btn, .job-icon-link) {min-width:44px;min-height:44px}
+}

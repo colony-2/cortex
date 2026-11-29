@@ -1,3 +1,4 @@
+// @vitest-environment jsdom-node-abort
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useEffect } from 'react';
 import { fireEvent, render as rawRender, screen, waitFor } from '@testing-library/react';
@@ -72,20 +73,31 @@ describe('Input Flow - Complete E2E Integration', () => {
 
   it('should complete full input job from start to finish', async () => {
     const user = userEvent.setup();
+    const inputDetails = createMockSingleQuestionDetails(jobId);
+    const job = {
+      ...jobIdentity,
+      tenant_id: projectId,
+      job_id: jobId,
+      status: 'ACTIVE',
+      store: 'ACTIVE',
+      job_type: 'recipe',
+      recipe: 'test-recipe',
+      prompt: 'Complete the input flow',
+    };
 
     server.use(
-      http.get('http://localhost:8080/api/projects/:projectId/jobs/:jobId', ({ params }) =>
+      http.get('http://localhost:8080/api/projects/:projectId/jobs/:jobId/conversation', () =>
         HttpResponse.json({
-          ...jobIdentity,
-          tenant_id: params.projectId,
-          job_id: params.jobId,
-          status: 'ACTIVE',
-          store: 'ACTIVE',
-          job_type: 'recipe',
-          recipe: 'test-recipe',
-          prompt: 'Complete the input flow',
+          tenant_id: projectId,
+          job_id: jobId,
+          entries: [],
+          completeness: 'complete',
+          activity: { availability: 'available', value: job },
+          current_input: mockInputDetailsStore.get(`${projectId}:${jobId}`) ?? null,
+          input_artifacts: [],
         })
       ),
+      http.get('http://localhost:8080/api/projects/:projectId/jobs/:jobId', () => HttpResponse.json(job)),
       http.get('http://localhost:8080/api/projects/:projectId/jobs/:jobId/story', ({ params }) => {
         const { jobId: requestedJobId } = params;
         return HttpResponse.json({
@@ -148,7 +160,6 @@ describe('Input Flow - Complete E2E Integration', () => {
     );
 
     // Step 1 & 2: Start with one pending input (simulating job created it)
-    const inputDetails = createMockSingleQuestionDetails(jobId);
     const pendingInput = createMockPendingInput(jobId);
     mockPendingInputsStore.set(projectId, [pendingInput]);
     mockInputDetailsStore.set(`${projectId}:${jobId}`, inputDetails);

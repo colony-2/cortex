@@ -1,6 +1,6 @@
 import { discardMessageDraft, getMessageDraft, messageDraftScope, saveMessageDraft } from '../hooks/useMessageDrafts';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Alert, Button, Input, Select, Tooltip, message, type InputRef } from 'antd';
+import { Alert, Button, ConfigProvider, Input, Select, Tooltip, message, type InputRef } from 'antd';
 import { CloseOutlined, DeleteOutlined, PaperClipOutlined } from '@ant-design/icons';
 import { getCell, submitJob } from '@colony2/shared/api';
 import { useJobInbox } from '../hooks/useJobInbox';
@@ -99,7 +99,7 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
     // The Select schedules its own focus restoration when a popup option is clicked.
     window.setTimeout(() => subjectInput.current?.focus(), 0);
   };
-  return <ComposerWindow open={open} label="New message" title={subject.trim() || 'New message'} active={active} busy={busy} onActivate={onActivate} onClose={close}>
+  return <ConfigProvider tooltip={{ classNames: { root: 'inbox-composer-desktop-tooltip' } }}><ComposerWindow open={open} label="New message" title={subject.trim() || 'New message'} active={active} busy={busy} onActivate={onActivate} onClose={close}>
     {collapsed => <form hidden={collapsed} onPointerDown={onActivate} onSubmit={event => { event.preventDefault(); void send(); }} onKeyDownCapture={event => {
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
         event.preventDefault();
@@ -138,5 +138,5 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
         </div>
       </footer>
     </form>}
-  </ComposerWindow>;
+  </ComposerWindow></ConfigProvider>;
 }

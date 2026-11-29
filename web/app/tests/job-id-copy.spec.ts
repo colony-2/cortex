@@ -127,7 +127,7 @@ test.describe('desktop inbox', () => {
     await expect(copyToast(page)).toHaveCount(0);
     await expect(field).toBeFocused(); await expect(retry).toHaveCount(0);
     expect(await field.evaluate(element => { const input = element as HTMLTextAreaElement; return input.value.slice(input.selectionStart, input.selectionEnd); })).toBe(id);
-    await surface.seed(); await page.bringToFront(); await field.focus(); await page.keyboard.press('Control+c');
+    await surface.seed(); await page.bringToFront(); await field.focus(); await page.keyboard.press('ControlOrMeta+c');
     await surface.expectValue(id); await page.bringToFront();
     await expect(row.getByRole('status')).toHaveText('Could not copy job ID.');
     expect(errors).toEqual([]); expect(reads()).toEqual(initialReads); await expect(checkbox).toBeChecked();

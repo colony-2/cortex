@@ -30,7 +30,7 @@ test('CX-01 CX-02 CX-03 desktop size and phone takeover preserve one draft acros
   await openCompose(page);
   const dialog = page.getByRole('region', { name: 'New message' });
   await expect(dialog).toBeVisible();
-  expect((await dialog.boundingBox())!.width).toBe(560);
+  await expect.poll(async () => (await dialog.boundingBox())?.width).toBe(440);
   await expect(dialog.getByRole('radio')).toHaveCount(0);
   const prompt = dialog.getByLabel('Message', { exact: true });
   await prompt.fill('Build a clearer release dashboard.\n\nShow the current release, recent failures, and the next action.');
@@ -38,7 +38,16 @@ test('CX-01 CX-02 CX-03 desktop size and phone takeover preserve one draft acros
   await page.getByRole('option', { name: 'platform', exact: true }).click();
   await dialog.locator('input[type=file]').setInputFiles({ name: 'requirements.md', mimeType: 'text/markdown', buffer: Buffer.from('Dashboard requirements') });
   await expect(dialog.getByRole('button', { name: 'Remove requirements.md' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Maximize composer' }).click();
+  await expect.poll(() => dialog.boundingBox()).toEqual({ x: 24, y: 20, width: 1392, height: 860 });
+  await expect(prompt).toContainText(/Build a clearer release dashboard/);
+  await expect(dialog.getByRole('button', { name: 'Remove requirements.md' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Restore composer size' }).click();
+  await expect.poll(async () => (await dialog.boundingBox())?.width).toBe(440);
   await page.screenshot({ path: testInfo.outputPath('desktop-composer.png'), animations: 'disabled' });
+  await dialog.getByRole('button', { name: 'Discard draft' }).hover();
+  const desktopTooltip = page.getByRole('tooltip', { name: 'Discard draft' });
+  await expect(desktopTooltip).toBeVisible();
   for (const width of [320, 390, 767, 768, 1440]) {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
     await expect.poll(() => dialog.evaluate(el => { const r=el.getBoundingClientRect(); return r.x>=0 && r.right<=innerWidth && r.y>=0 && r.bottom<=innerHeight+1; })).toBe(true);
@@ -58,11 +67,16 @@ test('CX-01 CX-02 CX-03 desktop size and phone takeover preserve one draft acros
     if (layout.scrollWidth > layout.width) await attachJSON(testInfo, `overflow-${layout.width}`, layout);
     expect(layout.scrollWidth, `Document overflow at ${layout.width}px`).toBeLessThanOrEqual(layout.width);
     if (width < 768) {
+      await expect(desktopTooltip).toBeHidden();
       await expect(dialog).toHaveCSS('border-radius', '0px');
       await expect(dialog).toHaveCSS('box-shadow', 'none');
     }
     if (width === 390) await page.screenshot({ path: testInfo.outputPath('phone-composer.png'), animations: 'disabled' });
   }
+  await dialog.getByRole('button', { name: 'Discard draft' }).hover();
+  await expect(desktopTooltip).toBeInViewport();
+  await expect(page.locator('.inbox-composer-desktop-tooltip').filter({ has: desktopTooltip })).toHaveCSS('opacity', '1');
+  await page.screenshot({ path: testInfo.outputPath('desktop-composer-tooltip.png'), animations: 'disabled' });
 });
 
 test('CX-04 CX-06 long content scrolls under reachable actions and Escape restores opener focus', async ({ page }) => {
@@ -102,9 +116,37 @@ test('simulated keyboard viewport shrink and pan retain reachable actions and th
   await expect(dialog.getByLabel('Message', { exact: true })).toContainText('Keep this draft while the keyboard is open.');
 });
 
-async function openComposer(page: import('@playwright/test').Page) {
+async function openComposer(page: import('@playwright/test').Page, formatting = false) {
   await page.goto('/project/composer/jobs');
-  return openCompose(page, 'platform');
+  const composer = await openCompose(page, 'platform');
+  if (formatting) await openFormatting(composer);
+  return composer;
+}
+
+function formattingToggle(composer: Locator) {
+  return composer.getByRole('button', { name: 'Formatting options', exact: true });
+}
+
+async function openFormatting(composer: Locator) {
+  const toggle = formattingToggle(composer);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+function submissionFailure(composer: Locator) {
+  return composer.getByRole('status').filter({ hasText: /^request failed$/ });
+}
+
+async function openGoalComposer(page: import('@playwright/test').Page) {
+  await page.goto('/tests/fixtures/goal-composer.html');
+  const dialog = page.getByRole('dialog', { name: 'New goal', exact: true });
+  const cell = dialog.getByRole('combobox', { name: 'Cell' });
+  await cell.click();
+  await expect(page.getByRole('option', { name: 'platform · github.com/acme/platform', exact: true })).toBeAttached();
+  await cell.press('Enter');
+  await expect(dialog.locator('.ant-select-selection-item')).toHaveText('platform · github.com/acme/platform');
+  return dialog;
 }
 async function startImageParagraph(prompt: Locator, text: string) {
   await prompt.click();
@@ -121,8 +163,8 @@ async function startImageParagraph(prompt: Locator, text: string) {
     .toEqual({ collapsed: true, anchorOffset: 0, inLastParagraph: true });
 }
 
-async function pasteImage(page: import('@playwright/test').Page, bad = false) {
-  return page.getByRole('textbox', { name: 'Message', exact: true }).evaluate((element, bad) => {
+async function pasteImage(prompt: Locator, bad = false) {
+  return prompt.evaluate((element, bad) => {
     const transfer = new DataTransfer();
     const canvas = document.createElement('canvas'); canvas.width = 240; canvas.height = 100;
     const ctx = canvas.getContext('2d')!;
@@ -147,6 +189,11 @@ test('CX-18 phone secondary formats are keyboard reachable and preserve the sele
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
   await prompt.fill('Format this selection');
   await prompt.press('ControlOrMeta+a');
+  const toggle = formattingToggle(dialog);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   const more = dialog.getByRole('button', { name: 'More formats', exact: true });
   await expect(dialog.getByRole('button', { name: 'Heading', exact: true })).toBeHidden();
   await more.focus();
@@ -167,7 +214,7 @@ for (const initial of ['', 'An existing draft']) {
   for (const source of ['---', '## ']) test(`CX-17 rejects ${JSON.stringify(source)} from ${initial ? 'populated' : 'empty'} rich draft without editor errors`, async ({ page }, testInfo) => {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.stack || error.message));
-    const dialog = await openComposer(page);
+    const dialog = await openComposer(page, true);
     const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
     if (initial) await prompt.fill(initial);
     await dialog.getByRole('button', { name: 'Markdown source', exact: true }).click();
@@ -194,7 +241,7 @@ test('CX-17 validated image-only prompt submits original Markdown and bytes', as
   const dialog = await openComposer(page);
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
   await prompt.click();
-  const bytes = Buffer.from(await pasteImage(page));
+  const bytes = Buffer.from(await pasteImage(prompt));
   await expect(prompt.locator('img')).toBeVisible();
   await expect(prompt.locator('img')).toHaveCount(1);
   await expect(prompt).not.toContainText('duplicate clipboard text');
@@ -207,17 +254,17 @@ test('CX-17 validated image-only prompt submits original Markdown and bytes', as
     await route.fulfill({ status: 503, json: { error: 'Image-only submission reached server' } });
   });
   await dialog.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(dialog.getByText('Image-only submission reached server')).toBeVisible();
+  await expect(submissionFailure(dialog)).toBeVisible();
   expect(body!.includes(bytes)).toBe(true);
   expect(body!.toString('utf8')).toMatch(/!\[diagram\.png\]\(pasted-[a-f\d-]+\.png\)/);
 });
 
-for (const width of [1440, 390]) test(`CX-29 shows live and undo-retained capacity at ${width}px`, async ({ page }, testInfo) => {
+for (const width of [1440, 390]) test(`CX-29 goal composer shows live and undo-retained capacity at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
-  const dialog = await openComposer(page);
-  const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
+  const dialog = await openGoalComposer(page);
+  const prompt = dialog.getByRole('textbox', { name: 'Prompt', exact: true });
   await prompt.fill('An image to review'); await prompt.press('End'); await prompt.press('Enter');
-  const bytes = await pasteImage(page);
+  const bytes = await pasteImage(prompt);
   await expect(prompt.locator('img')).toBeVisible();
   await dialog.locator('input[type=file]').setInputFiles({ name: 'brief.md', mimeType: 'text/markdown', buffer: Buffer.from('brief') });
   const capacity = dialog.getByRole('status', { name: 'Attachment capacity' });
@@ -240,7 +287,7 @@ for (const width of [1440, 390]) test(`CX-29 shows live and undo-retained capaci
 test('rich formatting saves Markdown, source mismatches retain exact text and fetch no remote images', async ({ page }, testInfo) => {
   const requests: string[] = [];
   page.on('request', request => { if (request.url().includes('never-fetch.invalid')) requests.push(request.url()); });
-  const dialog = await openComposer(page);
+  const dialog = await openComposer(page, true);
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
   await prompt.fill('Release dashboard');
   await prompt.press('ControlOrMeta+a');
@@ -262,9 +309,10 @@ for (const width of [1440, 390]) test(`pasted image survives modes, resize and r
   const dialog = await openComposer(page);
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
   await startImageParagraph(prompt, 'Build the release dashboard.');
-  const bytes = Buffer.from(await pasteImage(page));
+  const bytes = Buffer.from(await pasteImage(prompt));
   await expect(prompt.locator('img')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath(width === 390 ? 'phone-rich-image.png' : 'desktop-rich-image.png'), animations: 'disabled' });
+  await openFormatting(dialog);
   await dialog.getByRole('button', { name: 'Markdown source', exact: true }).click();
   const source = await prompt.innerText();
   expect(source).toMatch(/^Build the release dashboard\.\n\n!\[diagram\.png\]/);
@@ -292,8 +340,8 @@ for (const width of [1440, 390]) test(`pasted image survives modes, resize and r
   });
   for (const count of [1, 2]) {
     await dialog.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(dialog.getByText(/Retry this exact draft/)).toBeVisible();
     await expect.poll(() => submissions.length).toBe(count);
+    await expect(submissionFailure(dialog)).toBeVisible();
     const body = submissions[count - 1];
     expect(body.includes(bytes)).toBe(true);
     const text = body.toString('utf8');
@@ -305,29 +353,29 @@ for (const width of [1440, 390]) test(`pasted image survives modes, resize and r
   }
 });
 
-test('invalid live image blocks submission, deleting reference allows it and retained pool consumes quota', async ({ page }) => {
-  const dialog = await openComposer(page);
-  const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
+test('goal composer blocks invalid live images, then retains their quota after deleting the reference', async ({ page }) => {
+  const dialog = await openGoalComposer(page);
+  const prompt = dialog.getByRole('textbox', { name: 'Prompt', exact: true });
   await prompt.fill('A prompt'); await prompt.press('End'); await prompt.press('Enter');
-  await pasteImage(page, true);
+  await pasteImage(prompt, true);
   await expect(dialog.getByText(/Pasted image unavailable:/).first()).toBeVisible();
   let calls = 0;
   await page.route('**/api/projects/composer/jobs', async route => {
     if (route.request().method() !== 'POST') return route.fallback();
     calls++; await route.fulfill({ status: 503, json: { error: 'Submission reached server' } });
   });
-  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Create goal', exact: true }).click();
   await expect(dialog.getByText(/Pasted image unavailable:/).last()).toBeVisible(); expect(calls).toBe(0);
   await dialog.getByRole('button', { name: 'Markdown source', exact: true }).click();
   await prompt.fill('Only text now');
   await dialog.locator('input[type=file]').setInputFiles(Array.from({ length: 10 }, (_, i) => ({ name: `file-${i}`, mimeType: 'text/plain', buffer: Buffer.from('x') })));
   await expect(dialog.getByText('Attach up to 10 files.')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(dialog.getByText(/Submission reached server/)).toBeVisible(); expect(calls).toBe(1);
+  await dialog.getByRole('button', { name: 'Create goal', exact: true }).click();
+  await expect(submissionFailure(dialog)).toBeVisible(); expect(calls).toBe(1);
 });
 
 test('submission freezes rich editor, source mode, paste, toolbar and attachment mutation', async ({ page }) => {
-  const dialog = await openComposer(page);
+  const dialog = await openComposer(page, true);
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
   await prompt.fill('Frozen draft');
   let release!: () => void;
@@ -338,9 +386,9 @@ test('submission freezes rich editor, source mode, paste, toolbar and attachment
   });
   await dialog.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(prompt).toHaveAttribute('contenteditable', 'false');
-  for (const name of ['Markdown source', 'Bold', 'Attach files', 'Discard draft']) await expect(dialog.getByRole('button', { name, exact: true })).toBeDisabled();
-  await pasteImage(page); await expect(prompt.locator('img')).toHaveCount(0);
-  release(); await expect(dialog.getByText(/Unfreeze/)).toBeVisible();
+  for (const name of ['Formatting options', 'Markdown source', 'Bold', 'Attach files', 'Discard draft']) await expect(dialog.getByRole('button', { name, exact: true })).toBeDisabled();
+  await pasteImage(prompt); await expect(prompt.locator('img')).toHaveCount(0);
+  release(); await expect(submissionFailure(dialog)).toBeVisible();
   await expect(prompt).toHaveAttribute('contenteditable', 'true');
   await expect(prompt).toHaveText('Frozen draft');
 });
@@ -353,12 +401,13 @@ for (const width of [1440, 390]) test(`image deletion undo and redo retain a tra
   const text = 'Build the release dashboard.';
   const paragraphs = prompt.locator(':scope > p');
   await startImageParagraph(prompt, text);
-  await pasteImage(page);
+  await pasteImage(prompt);
   await expect(paragraphs.first()).toHaveText(text);
   await expect(paragraphs.last().locator('img')).toBeVisible();
   await prompt.locator('[data-critrev-image]').click(); await prompt.press('Backspace');
   await expect(prompt.locator('img')).toHaveCount(0);
   await expect(paragraphs).toHaveText([text, '']);
+  await openFormatting(dialog);
   await dialog.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(paragraphs.last().locator('img')).toBeVisible();
   await expect(paragraphs.first()).toHaveText(text);
@@ -376,7 +425,7 @@ for (const width of [1440, 390]) test(`image deletion undo and redo retain a tra
     await route.fulfill({ status: 503, json: { error: 'Retain history draft' } });
   });
   await dialog.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(dialog.getByText('Retain history draft')).toBeVisible();
+  await expect(submissionFailure(dialog)).toBeVisible();
   expect(submitted).toBe('Build the release dashboard.\n\n');
 });
 
@@ -391,7 +440,7 @@ test('pending image references block submission and a discarded draft ignores la
     (window as any).releaseImageValidation = release;
     Blob.prototype.arrayBuffer = async function() { if (this.type === 'image/png') await held; return original.call(this); };
   });
-  await pasteImage(page);
+  await pasteImage(prompt);
   await expect(dialog.getByText('Checking pasted image…')).toBeVisible();
   let submissions = 0;
   await page.route('**/api/projects/composer/jobs', async route => {
@@ -423,7 +472,8 @@ test('RC-06 RC-08 prompt errors, focus, touch sizes and simulated safe areas rem
   const describedBy = (await prompt.getAttribute('aria-describedby'))!.split(/\s+/);
   expect(await error.evaluate((element, ids) => ids.some(id => document.getElementById(id)?.contains(element)), describedBy)).toBe(true);
   expect(await prompt.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
-  for (const control of [dialog.getByRole('button', { name: 'Close composer', exact: true }), dialog.getByRole('button', { name: 'Send', exact: true }), dialog.getByRole('button', { name: 'Attach files', exact: true }), dialog.getByRole('button', { name: 'More formats', exact: true })]) {
+  await openFormatting(dialog);
+  for (const control of [dialog.getByRole('button', { name: 'Close composer', exact: true }), dialog.getByRole('button', { name: 'Send', exact: true }), dialog.getByRole('button', { name: 'Attach files', exact: true }), formattingToggle(dialog), dialog.getByRole('button', { name: 'More formats', exact: true })]) {
     await control.scrollIntoViewIfNeeded();
     expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect((await control.boundingBox())!.width).toBeGreaterThanOrEqual(44);
@@ -457,6 +507,7 @@ for (const [label, markdown] of [
   const dialog = await openComposer(page);
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
   await prompt.fill('Marker'); await prompt.press('ControlOrMeta+a');
+  await openFormatting(dialog);
   await dialog.getByRole('button', { name: label, exact: true }).click();
   if (label === 'Link') {
     await expect(prompt.locator('a')).toHaveAttribute('href', 'https://example.com');
@@ -491,6 +542,7 @@ for (const width of [1440, 390]) test(`RC-19 Link placeholder, undo and replacem
     return !!selection?.anchorNode && !!selection.focusNode && selection.isCollapsed
       && element.contains(selection.anchorNode) && element.contains(selection.focusNode);
   }), { message: 'Link insertion starts with a collapsed caret inside Message' }).toBe(true);
+  await openFormatting(dialog);
   if (width === 390) await dialog.getByRole('button', { name: 'More formats', exact: true }).click();
   await dialog.getByRole('button', { name: 'Link', exact: true }).click();
   try { await expect(prompt.locator('a')).toHaveText('link text'); }
@@ -513,7 +565,7 @@ for (const width of [1440, 390]) test(`RC-19 Link placeholder, undo and replacem
 });
 
 test('RC-19 source Link keeps a literal bracketed label as Markdown text', async ({ page }) => {
-  const dialog = await openComposer(page);
+  const dialog = await openComposer(page, true);
   await dialog.getByRole('button', { name: 'Markdown source', exact: true }).click();
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
   await prompt.fill('Read [guide]'); await prompt.press('ControlOrMeta+a');
@@ -525,7 +577,7 @@ test('RC-19 source Link keeps a literal bracketed label as Markdown text', async
 });
 
 test('RC-19 literal review delimiters stay ordinary authored text', async ({ page }) => {
-  const dialog = await openComposer(page);
+  const dialog = await openComposer(page, true);
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
   const literal = '{++new++} {--old--} {>>comment<<} {==highlight==}';
   await prompt.fill(literal);
@@ -561,7 +613,7 @@ for (const mime of ['image/png', 'image/jpeg', 'image/gif', 'image/webp']) test(
     await route.fulfill({ status: 503, json: { error: 'Raster bytes inspected' } });
   });
   await dialog.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(dialog.getByText('Raster bytes inspected')).toBeVisible();
+  await expect(submissionFailure(dialog)).toBeVisible();
   expect(body!.includes(original)).toBe(true);
   expect(body!.toString('utf8')).toContain(`Content-Type: ${mime}`);
 });
@@ -599,7 +651,7 @@ test('RC-22 image batch replaces selection in one undo step and delayed previews
       }
     };
   });
-  const dialog = await openComposer(page);
+  const dialog = await openComposer(page, true);
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
   await prompt.fill('Replace this selection'); await prompt.press('ControlOrMeta+a');
   await prompt.evaluate(element => {
@@ -647,7 +699,8 @@ test.describe('RC-09 native desktop zoom', () => {
     const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
     const text = 'A substantial prompt\n'.repeat(35);
     await prompt.fill(text);
-    for (const control of [dialog.getByRole('button', { name: 'Close composer', exact: true }), dialog.getByRole('combobox', { name: 'Recipient cell', exact: true }), dialog.getByRole('button', { name: 'More formats', exact: true }), dialog.getByRole('button', { name: 'Attach files', exact: true }), dialog.getByRole('button', { name: 'Send', exact: true })]) {
+    await openFormatting(dialog);
+    for (const control of [dialog.getByRole('button', { name: 'Close composer', exact: true }), dialog.getByRole('combobox', { name: 'Recipient cell', exact: true }), formattingToggle(dialog), dialog.getByRole('button', { name: 'More formats', exact: true }), dialog.getByRole('button', { name: 'Attach files', exact: true }), dialog.getByRole('button', { name: 'Send', exact: true })]) {
       await control.focus(); await control.scrollIntoViewIfNeeded();
       await expect(control).toBeInViewport({ ratio: 1 });
     }

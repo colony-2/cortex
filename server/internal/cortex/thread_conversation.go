@@ -29,6 +29,7 @@ type threadCursor struct {
 	authority   jobdb.CellAuthority
 	key         jobdb.JobKey
 	token       string
+	activity    [sha256.Size]byte
 	nextOrdinal int64
 	rows        [][sha256.Size]byte
 }
@@ -67,11 +68,12 @@ type threadObservation struct {
 		recipejob.Lister
 		GetJob(context.Context, jobdb.JobKey) (jobdb.JobInfo, error)
 	}
-	prior   *threadCursor
-	key     jobdb.JobKey
-	summary *jobdb.ListJobsResponse
-	info    *jobdb.JobInfo
-	job     recipejob.RecipeJob
+	prior    *threadCursor
+	key      jobdb.JobKey
+	summary  *jobdb.ListJobsResponse
+	info     *jobdb.JobInfo
+	job      recipejob.RecipeJob
+	activity [sha256.Size]byte
 }
 
 func (t *threadObservation) ListJobs(ctx context.Context, req jobdb.ListJobsRequest) (jobdb.ListJobsResponse, error) {
@@ -110,22 +112,6 @@ func (s *Server) handleThreadConversation(w http.ResponseWriter, r *http.Request
 	if prior != nil && !reflect.DeepEqual(prior.authority, authority) {
 		prior = nil
 	}
-	if reader, ok := s.chapters.(chapterLookup); ok && prior != nil {
-		_, err := reader.GetChapter(r.Context(), jobdb.ChapterRef{JobKey: key, Ordinal: prior.nextOrdinal})
-		if errors.Is(err, jobdb.ErrChapterNotFound) {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-	}
-	// Ignore paging and selection parameters on the complete thread view.
-	u := *r.URL
-	u.RawQuery = ""
-	r = r.Clone(r.Context())
-	r.URL = &u
 	// The engine implements detail and list reads; the chapter reader is attached
 	// when the history service projects the run.
 	t := &threadObservation{key: key, reader: s.engine, prior: prior}
@@ -135,6 +121,29 @@ func (s *Server) handleThreadConversation(w http.ResponseWriter, r *http.Request
 		return
 	}
 	t.job = job
+	activity, err := json.Marshal(withExecutionRequirements(job))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	t.activity = sha256.Sum256(activity)
+	if reader, ok := s.chapters.(chapterLookup); ok && prior != nil {
+		_, err := reader.GetChapter(r.Context(), jobdb.ChapterRef{JobKey: key, Ordinal: prior.nextOrdinal})
+		if errors.Is(err, jobdb.ErrChapterNotFound) {
+			if prior.activity == t.activity {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		} else if err != nil {
+			writeError(w, err)
+			return
+		}
+	}
+	// Ignore paging and selection parameters on the complete thread view.
+	u := *r.URL
+	u.RawQuery = ""
+	r = r.Clone(r.Context())
+	r.URL = &u
 	s.handleConversation(w, r.WithContext(context.WithValue(r.Context(), threadObservationKey{}, t)))
 }
 

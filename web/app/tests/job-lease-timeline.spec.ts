@@ -33,6 +33,10 @@ async function fixtures(page: Page) {
     if(url.pathname.endsWith('/user-inputs/pending')) return route.fulfill({json:[]});
     if(url.pathname.endsWith('/children')) return route.fulfill({json:{jobs:[]}});
     if(url.pathname.endsWith('/story')) return route.fulfill({json:{...jobIdentity,job_id:'job',status:'completed',recipe:{name:'build'},root:{id:'root',kind:'recipe',title:'Lease timeline fixture',status:'completed',path:[],attempt:1,children:[]}}});
+    if(url.pathname==='/api/projects/tenant/jobs/job/conversation') return route.fulfill({json:{
+      tenant_id:job.tenant_id,job_id:job.job_id,snapshot_token:'lease-thread',snapshot_revision:1,
+      completeness:'complete',entries:[],activity:{availability:'available',value:currentJob},input_artifacts:[],
+    }});
     if(/\/jobs\/[^/]+$/.test(url.pathname)) return detailRespond(route);
     if(url.pathname.endsWith('/jobs')) return route.fulfill({json:{jobs:[job]}});
     return route.fulfill({json:{}});
@@ -124,9 +128,19 @@ for(const [status,code] of [[403,'forbidden'],[401,'authentication_required'],[5
     await surface(page,'detail'); expect(fixture.requests).toHaveLength(0); await timeline(page).click();
     await expect(pane(page).getByRole('alert')).toContainText(code);
     await expect(pane(page).getByText('No retained lease events are available.')).toHaveCount(0);
+    expect(fixture.requests).toHaveLength(1);
     await page.getByRole('tab',{name:'Thread',exact:true}).click();
-    await page.locator('.inbox-original > summary').click();
-    await expect(page.getByText('Keep ordinary job details usable',{exact:true}).first()).toBeVisible();
+    const original = page.locator('.inbox-original');
+    const summary = original.locator(':scope > summary');
+    const prompt = original.getByRole('region',{name:'Job prompt'});
+    await expect(pane(page)).toBeHidden();
+    await expect(prompt).toBeVisible();
+    await summary.click();
+    await expect(prompt).toBeHidden();
+    await summary.click();
+    await expect(prompt).toBeVisible();
+    await expect(prompt).toHaveText(job.prompt);
+    expect(fixture.requests).toHaveLength(1);
     await timeline(page).click();
     await expect(pane(page).getByRole('alert')).toContainText(code);
     expect(fixture.requests).toHaveLength(2);
@@ -134,6 +148,7 @@ for(const [status,code] of [[403,'forbidden'],[401,'authentication_required'],[5
     await pane(page).getByRole('button',{name:'Retry lease history'}).click();
     await expect(pane(page).getByText('No retained lease events are available.')).toBeVisible();
     expect(fixture.requests).toHaveLength(3);
+    expect(fixture.requests[2].href).toBe(fixture.requests[1].href);
   });
 }
 test('overlapping older actions are disabled, closing cancels and ignores late history',async({page})=>{

@@ -53,6 +53,7 @@ function mount(search = '') {
     <HistoryProbe router={router} />
     <Routes>
       <Route path="/queue" element={<h1>Previous queue</h1>} />
+      <Route path="/project/:projectId/jobs" element={<h1>Reviews inbox</h1>} />
       <Route path="/project/:projectId/reviews" element={<h1>Review queue</h1>} />
       <Route path="/project/:projectId/reviews/:jobId" element={<InputDetailPage projectId="tenant" />} />
     </Routes>
@@ -101,9 +102,9 @@ it('H09-11 preserves drafts, uploads and details through exact A/B/C history; no
   expect(submit).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'OK', exact: true }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith('tenant', 'job', 'r', expect.objectContaining({ fields: { decision: 'revise', feedback: 'Draft stays' }, attachments: { attachment: file } })));
-  await screen.findByRole('heading', { name: 'Review queue' });
+  await screen.findByRole('heading', { name: 'Reviews inbox' });
   await screen.findByText('Response submitted successfully');
-  expect(router.state.location.search).toBe('?q=foo+bar&cellId=platform&sort=title&order=descend');
+  expect(router.state.location.search).toBe('?q=foo+bar&cellId=platform&sort=title&order=descend&inbox=reviews');
 });
 it.each(['?request_id=old&document_id=a', '?request_id=r&request_id=r&document_id=a', '?document_id=a&document_id=a'])('H12-14 withholds stale/invalid review and replaces only after recovery: %s', async search => {
   const { router, go } = mount(search);

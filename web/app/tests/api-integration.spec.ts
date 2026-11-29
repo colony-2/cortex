@@ -132,7 +132,10 @@ test(`confirms cancellation and active archive, immediately archives cancelled j
   await inboxFolder(page, 'Archive');
   await expect(page.getByRole('checkbox', { name:'Select job untouched', exact:true })).toBeVisible();
   await page.locator('.inbox-job-link[href*="/jobs/untouched/story"]').click();
-  await expect(page.getByRole('heading', { name:'Job conversation', exact:true })).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: 'Thread', exact: true })).toBeVisible();
+  const completion = page.getByRole('region', { name: 'Job completion' });
+  await expect(completion.getByText('Cancelled', { exact: true })).toBeVisible();
+  await expect(completion.getByText(archiveReason.trim(), { exact: true })).toBeVisible();
   expect((await (await request.get(`${base}/untouched`)).json()).completion_detail).toBe(saved.completion_detail);
 });
 
@@ -187,6 +190,12 @@ test('Compose submits a prompt-only job and retains inbox context through reload
   await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
   const cell = await registerCell(request, tenant);
   await page.goto(`/project/${tenant}/jobs`);
+  await inboxFolder(page, 'platform');
+  await expect(page).toHaveURL(url => url.searchParams.get('cellId') === cell.id);
+  const search = page.getByRole('searchbox', { name: 'Search threads' });
+  await search.fill('word84');
+  await expect(page).toHaveURL(url => url.searchParams.get('cellId') === cell.id && url.searchParams.get('q') === 'word84');
+  const inboxURL = page.url();
   const composer = await openCompose(page, 'platform');
   await expect(composer.getByLabel('Recipe')).toHaveCount(0);
   await expect(composer.getByLabel('Job ID')).toHaveCount(0);
@@ -200,30 +209,35 @@ test('Compose submits a prompt-only job and retains inbox context through reload
   const response = await submitted;
   expect(response.status(), await response.text()).toBe(201);
   const job = await response.json();
-  expect(job).toMatchObject({ prompt, recipe: 'build', tenant_id: tenant, status: 'READY' });
+  expect(job).toMatchObject({ prompt, recipe: 'build', tenant_id: tenant, status: 'READY', cell_id: cell.id, cell_name: 'platform' });
   expect(job.goal_id).toBeTruthy();
-  expect(response.request().postDataJSON()).toMatchObject({cell:'platform',job_id:job.job_id,inputs:{prompt,type:'build'}});
-  await expect(page).toHaveURL(new RegExp(`/jobs/${job.job_id}/story$`));
-  await expect(await originalRequest(page)).toHaveText(prompt);
-  await page.getByRole('link', { name: 'Back to inbox' }).click();
-  await inboxFolder(page, 'platform');
-  await expect(page).toHaveURL(url => url.searchParams.get('cellId') === cell.id);
-  await page.getByRole('searchbox', { name: 'Search threads' }).fill('word84');
-  // Router navigation settles after input; save the filtered URL for every return path.
-  await expect(page).toHaveURL(url => url.searchParams.get('cellId') === cell.id && url.searchParams.get('q') === 'word84');
-  const inboxURL = page.url();
-  const row = page.locator(`.inbox-job-link[href*="/jobs/${job.job_id}/story"]`);
+  expect(job.job_id).toBeTruthy();
+  const payload = response.request().postDataJSON();
+  expect(payload).toMatchObject({ cell: 'platform', inputs: { prompt, type: 'build' } });
+  expect(payload).not.toHaveProperty('job_id');
+  await expect(composer).toHaveCount(0);
+  await expect(page).toHaveURL(inboxURL);
+  await expect(search).toHaveValue('word84');
+  const storyURL = new URL(inboxURL);
+  storyURL.pathname += `/${encodeURIComponent(job.job_id)}/story`;
+  const row = page.locator(`.inbox-job-link[href="${storyURL.pathname}${storyURL.search}"]`);
   await row.click();
+  await expect(page).toHaveURL(storyURL.href);
   await expect(await originalRequest(page)).toHaveText(prompt);
   await page.goBack(); await expect(page).toHaveURL(inboxURL);
-  await expect(page.getByRole('searchbox', { name: 'Search threads' })).toHaveValue('word84');
-  await page.goForward(); await expect(await originalRequest(page)).toHaveText(prompt);
-  await page.reload(); await expect(await originalRequest(page)).toHaveText(prompt);
+  await expect(search).toHaveValue('word84');
+  await page.goForward(); await expect(page).toHaveURL(storyURL.href);
+  await expect(await originalRequest(page)).toHaveText(prompt);
+  await page.reload(); await expect(page).toHaveURL(storyURL.href);
+  await expect(await originalRequest(page)).toHaveText(prompt);
   await page.getByRole('link', { name: 'Back to inbox' }).click();
-  // Browser history state survives reload; the validated return path is exact.
   await expect(page).toHaveURL(inboxURL);
-  const listed = await request.get(`/api/projects/${tenant}/jobs?status=all&goal=${job.goal_id}`);
-  expect((await listed.json()).jobs).toHaveLength(1);
+  await expect(search).toHaveValue('word84');
+  const listed = await request.get(`/api/projects/${tenant}/jobs?status=all`);
+  expect(listed.ok(), await listed.text()).toBeTruthy();
+  const { jobs } = await listed.json();
+  expect(jobs).toHaveLength(1);
+  expect(jobs[0]).toMatchObject({ job_id: job.job_id, goal_id: job.goal_id });
 });
 
 test('keeps deep-linked tenant, navigation, and live input activity in sync', async ({ page, context, baseURL, request }) => {
@@ -262,10 +276,14 @@ test('opens the tenant from the server connection config without a URL override'
   await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
   // A previous Cortex instance may have left a different tenant in storage.
   await page.addInitScript(() => localStorage.setItem('cortex:tenantId', 'stale-tenant'));
-  const jobs = page.waitForResponse(r => new URL(r.url()).pathname === `/api/projects/${tenant}/jobs`);
+  const projects = page.waitForResponse(r => new URL(r.url()).pathname === '/api/projects');
+  const pending = page.waitForResponse(r => new URL(r.url()).pathname === `/api/projects/${tenant}/user-inputs/pending`);
   const stream = page.waitForResponse(r => r.url().endsWith(`/api/projects/${tenant}/user-inputs/stream`));
   await page.goto('/');
-  expect((await jobs).status()).toBe(200);
+  const configuration = await projects;
+  expect(configuration.status()).toBe(200);
+  expect((await configuration.json())[0]).toMatchObject({ tenant_id: tenant });
+  expect((await pending).status()).toBe(200);
   expect((await stream).status()).toBe(200);
   await expect(page).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
   await expect(await openTenantSwitcher(page)).toHaveValue(tenant);
@@ -360,22 +378,27 @@ test('wraps long job story context without overflowing its header', async ({ pag
   const title = 'LongTitle'.repeat(65);
   const prompt = 'LongPrompt'.repeat(100) + '\nSecond prompt line';
   const detail = 'LongDiagnostic'.repeat(100) + '\nSecond diagnostic line';
-  await page.route(url => url.pathname === '/api/projects/layout/jobs/layout-job', route => route.fulfill({ json: {
+  const job = {
     ...jobIdentity, tenant_id: 'layout', job_id: 'layout-job', status: 'COMPLETED', store: 'ARCHIVED',
     title, prompt, completion_status: 'failed_app', completion_detail: detail,
-  } }));
-  await page.route('**/api/projects/layout/jobs/layout-job/story', route => route.fulfill({ json: {
-    job_id: 'layout-job', status: 'failed', root: null,
+  };
+  await page.route(url => url.pathname === '/api/projects/layout/jobs/layout-job', route => route.fulfill({ json: job }));
+  await page.route(url => url.pathname === '/api/projects/layout/jobs/layout-job/conversation', route => route.fulfill({ json: {
+    tenant_id: 'layout', job_id: 'layout-job', entries: [], snapshot_token: 'layout', completeness: 'complete',
+    activity: { availability: 'available', value: job },
+    final_documents: { availability: 'available', value: { job_id: 'layout-job', state: 'empty' } },
   } }));
   await page.goto('/project/layout/jobs/layout-job/story');
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     const heading = page.getByRole('heading', { level: 3, name: title });
     const promptRegion = page.getByRole('region', { name: 'Job prompt' });
-    const failure = page.getByRole('alert').filter({ hasText: 'Job failed' });
+    const completion = page.getByRole('region', { name: 'Job completion' });
+    const failure = completion.getByRole('alert');
     await expect(heading).toBeVisible();
     await originalRequest(page);
     await expect(promptRegion.locator('.job-prompt-markdown')).toHaveText(prompt);
+    await expect(completion.getByText('Job failed', { exact: true })).toBeVisible();
     await expect(failure).toContainText(detail);
     const header = page.getByTestId('job-story-header');
     for (const element of [header, promptRegion, failure]) {
@@ -438,7 +461,9 @@ test('shows persisted prompt and failure on the production story through direct 
       const region = await originalRequest(page);
       await expect(region.locator('.job-prompt-markdown')).toHaveText(renderedPrompt);
       await expect(region.locator('.job-prompt-markdown strong')).toHaveText('saved');
-      const failure = page.getByRole('alert').filter({ hasText: 'Job failed' });
+      const completion = page.getByRole('region', { name: 'Job completion' });
+      await expect(completion.getByText('Job failed', { exact: true })).toBeVisible();
+      const failure = completion.getByRole('alert');
       await expect(failure).toContainText(stored.completion_detail);
       expect(await region.evaluate(node => node.textContent)).toBe(renderedPrompt);
       await expect(page.getByText('Job details unavailable', { exact: true })).toHaveCount(0);
@@ -475,19 +500,27 @@ test('registers an ordinary cell named root and composes its job on a phone', as
   page.on('request',req=>{if(req.method()==='POST')mutations.push(new URL(req.url()).pathname);});
   await dialog.getByRole('button',{name:'Create cell',exact:true}).click();
   await expect(dialog).toHaveCount(0);
+  const cellsURL = page.url();
   const composer=await openCompose(page,'root');
   await composer.getByLabel('Message',{exact:true}).fill('Build a phone-friendly dashboard');
   const result=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(`/projects/${tenant}/jobs`));
   await composer.getByRole('button',{name:'Send',exact:true}).click();
   const response=await result;
   expect(response.status(),await response.text()).toBe(201);
-  expect(response.request().postDataJSON()).toMatchObject({cell:'root',job_id:expect.any(String),inputs:{prompt:'Build a phone-friendly dashboard',type:'build'}});
+  const payload = response.request().postDataJSON();
+  expect(payload).toMatchObject({ cell: 'root', inputs: { prompt: 'Build a phone-friendly dashboard', type: 'build' } });
+  expect(payload).not.toHaveProperty('job_id');
   expect(mutations).toEqual([`/api/projects/${tenant}/cells`,`/api/projects/${tenant}/jobs`]);
   const job=await response.json();
+  expect(job).toMatchObject({ job_id: expect.any(String), cell_name: 'root' });
   const stored=await (await request.get(`/api/projects/${tenant}/jobs/${job.job_id}`)).json();
   expect(stored.repo.replace(/\.git$/,'')).toContain('github.com/colony-2/cortex');
   expect(stored.tenant_id).toBe(tenant);
-  await expect(page).toHaveURL(new RegExp(`/jobs/${job.job_id}/story$`));
+  await expect(composer).toHaveCount(0);
+  await expect(page).toHaveURL(cellsURL);
+  await inboxFolder(page, 'root');
+  await page.locator(`.inbox-job-link[href*="/jobs/${job.job_id}/story"]`).click();
+  await expect(page).toHaveURL(url => url.pathname === `/project/${tenant}/jobs/${job.job_id}/story`);
   await expect(await originalRequest(page)).toContainText('Build a phone-friendly dashboard');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

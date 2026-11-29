@@ -3,6 +3,7 @@ import { routeEnvironment, captureEnvironment, longBase, envJobs } from './helpe
 import { jobIdentity, mockCells, cellFixture } from './helpers/cells';
 import { expect, type Page } from '@playwright/test';
 import { test, setNativeZoom, captureNativeZoom } from './helpers/nativeZoom';
+import { mockPendingReviewThread } from './helpers/pendingReviewThread';
 
 const prompt = 'Build a reliable dashboard ' + 'long-content-'.repeat(30);
 const jobs = [
@@ -99,6 +100,9 @@ for(const width of [320,390]) test(`inbox links and drawer have actual touch are
 test.describe('native browser zoom',()=>{
   test.use({nativeZoom:true});
   test('200% zoom retains Compose, batch and restart actions',async({page},info)=>{
+    await page.route('**/api/projects/phone/jobs/one/restart-points', route => route.fulfill({ json: [
+      { scope_id: 'submission', chapter_ordinal: 0, title: 'Original submission', started_at: jobs[0].created_at },
+    ] }));
     await page.goto('/project/phone/jobs');await setNativeZoom(page,2);
     const composer=await openCompose(page,'platform');
     await composer.getByRole('button',{name:'Send',exact:true}).click();
@@ -119,6 +123,7 @@ test.describe('native browser zoom',()=>{
     await page.goto('/project/phone/jobs/one/story');
     const restart=await storyAction(page,'Restart');await restart.click();
     const dialog=page.getByRole('dialog');await expect(dialog.getByRole('combobox',{name:'Restart point'})).toBeVisible();
+    await captureNativeZoom(page,info.outputPath('native-200-restart.png'));
     await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await expect(page.locator('.inbox-story-more > summary')).toBeFocused();
     await setNativeZoom(page,1);await expect(page.getByRole('button',{name:'Open navigation'})).toHaveCount(0);
   });
@@ -217,20 +222,16 @@ for (const width of [320, 390]) {
   test(`phone review reads large documents in the page scroller at ${width}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 844 });
     let reads = 0;
-    await page.route('**/jobs/one/children?*', route => route.fulfill({ json: { jobs: [] } }));
-    await page.route('**/user-inputs/pending', route => route.fulfill({ json: [{ ...jobIdentity, id: 'one', client_payload_revision: 1, request_id: 'request' }] }));
     const source = '# Large design\n\n' + 'A paragraph with enough detail to review comfortably.\n\n'.repeat(350) + 'Last paragraph.';
-    await page.route('**/user-inputs/one', route => route.fulfill({ json: {
-      jobId: 'one', status: 'pending', startTime: '2026-10-30T10:00:00Z', form: {
-        kind: 'review', title: 'Review the design', request_id: 'request',
-        documents: { design: { kind: 'stored', name: 'design.md', stored: { key: { jobId: 'one', taskOrdinal: 1, name: 'design.md' } } } },
-        fields: [
-          { id: 'decision', type: 'multiple_choice', question: 'Review instructions', required: true, options: [{ value: 'approve', label: 'Approve' }, { value: 'revise', label: 'Request changes' }] },
-          { id: 'feedback', type: 'paragraph_text', question: 'Feedback', required: true },
-          { id: 'attachment', type: 'file_upload', question: 'Annotations' },
-        ],
-      },
-    } }));
+    await mockPendingReviewThread(page, 'phone', prompt, {
+      kind: 'review', title: 'Review the design', request_id: 'request',
+      documents: { design: { kind: 'stored', name: 'design.md', stored: { key: { jobId: 'one', taskOrdinal: 1, name: 'design.md', sizeBytes: Buffer.byteLength(source) } } } },
+      fields: [
+        { id: 'decision', type: 'multiple_choice', question: 'Review instructions', required: true, options: [{ value: 'approve', label: 'Approve' }, { value: 'revise', label: 'Request changes' }] },
+        { id: 'feedback', type: 'paragraph_text', question: 'Feedback', required: true },
+        { id: 'attachment', type: 'file_upload', question: 'Annotations' },
+      ],
+    });
     page.on('requestfinished', request => { if (request.url().includes('/stored-document?')) reads++; });
     await page.route('**/stored-document?*', route => route.fulfill({ contentType: 'text/markdown', body: source }));
     await page.goto('/project/phone/reviews/one');

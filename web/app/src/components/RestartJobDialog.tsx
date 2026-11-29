@@ -17,6 +17,10 @@ export default function RestartJobDialog({ projectId, jobId, node: restartNode, 
   projectId: string; jobId: string; node?: StoryNode | null; job?: JobStatusInput; returnTo?: string; filterSearch?: string; sourceError?: string;
   onRefresh?: () => Promise<unknown>; onClose: () => void;
 }) {
+  const trigger = useRef(document.activeElement as HTMLElement | null);
+  useEffect(() => () => {
+    if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
+  }, []);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const navigate = useNavigate();

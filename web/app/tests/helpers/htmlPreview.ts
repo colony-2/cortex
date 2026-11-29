@@ -24,7 +24,8 @@ export async function fixture(page:Page,files:Files,viewer:'review'|'story',widt
     else if(url.pathname.endsWith('/user-inputs/pending'))body=viewer==='review'?[{...jobIdentity,id:'job',request_id:'r',client_payload_revision:1}]:[];
     else if(url.pathname.endsWith('/user-inputs/job'))body={jobId:'job',status:'pending',form:{kind:'review',request_id:'r',overview_document_id:names[0],title:'Interactive preview review',fields:[{id:'notes',question:'Notes',type:'paragraph_text',required:true},{id:'decision',question:'Decision',type:'multiple_choice',required:true,options:[{value:'approve',label:'Approve'},{value:'reject',label:'Reject'}]}],documents:Object.fromEntries(names.map((name,i)=>[name,{kind:'stored',name,stored:{key:{jobId:'producer',taskOrdinal:i+1,name}}}]))}};
     else if(url.pathname.endsWith('/story'))body={job_id:'job',status:'success',root:{id:'root',kind:'opStep',title:'Contents',status:'success',path:[],artifact_keys:names.map((name,i)=>({name,taskOrdinal:i+1}))}};
-    else if(url.pathname.endsWith('/jobs/job'))body={job_id:'job',title:'Fixture job',status:'SUCCEEDED'};
+    else if(url.pathname.endsWith('/jobs/job'))body={...jobIdentity,tenant_id:'tenant',job_id:'job',title:'Fixture job',status:viewer==='review'?'ACTIVE':'SUCCEEDED'};
+    else if(url.pathname.endsWith('/jobs/job/conversation'))body={tenant_id:'tenant',job_id:'job',entries:[],completeness:'complete',activity:{availability:'available',value:{...jobIdentity,tenant_id:'tenant',job_id:'job',title:'Fixture job',status:viewer==='review'?'ACTIVE':'SUCCEEDED'}}};
     else if(url.pathname.includes('/events'))return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
     return route.fulfill({json:body});
   });

@@ -1,7 +1,16 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page, type Locator } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { openCompose, originalRequest } from './helpers/inbox';
 import { registerCell } from './helpers/cells';
+
+async function openSentJob(page: Page, composer: Locator, tenant: string, jobId: string) {
+ const inbox = `/project/${tenant}/jobs`;
+ const story = `${inbox}/${jobId}/story`;
+ await expect(composer).toBeHidden();
+ await expect(page).toHaveURL(inbox);
+ await page.getByRole('list', { name: 'Jobs', exact: true }).getByRole('link').and(page.locator(`a[href="${story}"]`)).click();
+ await expect(page).toHaveURL(story);
+}
 
 test('ATT-018 ATT-020 ATT-035 composes a job with persisted file bytes', async ({ page, request, context, baseURL }) => {
  const tenant = `attachments-${randomUUID()}`;
@@ -32,7 +41,7 @@ test('ATT-018 ATT-020 ATT-035 composes a job with persisted file bytes', async (
  const result = await resultEvent;
  expect(result.status(), await result.text()).toBe(201);
  const job = await result.json();
- await expect(page).toHaveURL(new RegExp(`/jobs/${job.job_id}/story`));
+ await openSentJob(page, dialog, tenant, job.job_id);
  for (const upload of uploads) {
  const artifact = await request.get(`/api/projects/${tenant}/jobs/${job.job_id}/tasks/0/artifacts/${encodeURIComponent(upload.name)}`);
  expect(artifact.status(), await artifact.text()).toBe(200);
@@ -73,8 +82,7 @@ for (const width of [1440, 390]) test(`pasted PNG persists exact bytes and rende
  expect((await inventory.json()).artifacts.filter((a: { name: string }) => a.name === filename)).toHaveLength(1);
  const download = await request.get(`/api/projects/${tenant}/jobs/${job.job_id}/tasks/0/artifacts/${filename}`);
  expect(download.status()).toBe(200); expect(await download.body()).toEqual(bytes);
- await expect(page).toHaveURL(new RegExp(`/jobs/${job.job_id}/story`));
- await page.goto(`/project/${tenant}/jobs/${job.job_id}/story`);
+ await openSentJob(page, dialog, tenant, job.job_id);
  await originalRequest(page);
  await expect(page.getByRole('region', { name: 'Job prompt' }).locator('img[alt="flow.png"]')).toBeVisible();
  await page.screenshot({ path: testInfo.outputPath(`story-bound-image-${width}.png`), animations: 'disabled' });

@@ -33,7 +33,8 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@colony2/shared': resolve(__dirname, '../shared/src')
+      '@colony2/shared': resolve(__dirname, '../shared/src'),
+      'vitest-environment-jsdom-node-abort': resolve(__dirname, 'src/test/jsdom-node-abort.ts'),
     },
     dedupe: ['react', 'react-dom', '@ant-design/icons', 'antd']
   },

@@ -1,5 +1,6 @@
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { jobIdentity, mockCells } from './helpers/cells';
+import { mockPendingReviewThread } from './helpers/pendingReviewThread';
 
 const reviewPath = '/project/history/reviews/one';
 const requestId = 'review/雪 &+%';
@@ -26,21 +27,22 @@ async function fixture(page: Page) {
   await page.route('**/api/projects', route => route.fulfill({ json: [{ ...jobIdentity, tenant_id: 'history' }] }));
   await mockCells(page, ['platform']);
   await page.route('**/jobs?*', route => route.fulfill({ json: { jobs: [] } }));
-  await page.route('**/user-inputs/pending', route => route.fulfill({ json: [{ ...jobIdentity, id: 'one', client_payload_revision: 1, request_id: requestId }] }));
-  await page.route('**/jobs/one', route => route.fulfill({ json: { ...jobIdentity, job_id: 'one', status: 'ACTIVE', prompt: 'Review document navigation' } }));
   await page.route('**/jobs/one/children?*', route => route.fulfill({ json: { jobs: [] } }));
-  await page.route('**/user-inputs/one', route => {
-    state.details++;
-    return route.fulfill({ json: { jobId: 'one', status: 'pending', startTime: '2026-11-14T10:00:00Z', form: {
-      kind: 'review', title: 'Review document navigation', request_id: requestId, overview_document_id: 'a',
-      documents: Object.fromEntries(ids.map((id, i) => [id, { kind: 'stored', name: ['plan.md', 'checks.md', 'sources.md'][i], stored: { key: { jobId: 'producer', taskOrdinal: 1, name: ['plan.md', 'checks.md', 'sources.md'][i] } } }])),
-      document_metadata: Object.fromEntries(ids.map((id, i) => [id, { title: titles[i], role: i === 0 ? 'primary' : 'supporting', order: i, ...(i === 0 ? { source_document_ids: [ids[1]] } : {}) }])),
-      fields: [
-        { id: 'decision', type: 'multiple_choice', question: 'Proceed?', required: true, options: [{ value: 'approve', label: 'Approve' }, { value: 'revise', label: 'Revise' }] },
-        { id: 'feedback', type: 'paragraph_text', question: 'Reason' },
-        { id: 'attachment', type: 'file_upload', question: 'Annotations' },
-      ],
-    } } });
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.endsWith('/user-inputs/one')) state.details++;
+  });
+  await mockPendingReviewThread(page, 'history', 'Review document navigation', {
+    kind: 'review', title: 'Review document navigation', request_id: requestId, overview_document_id: 'a',
+    documents: Object.fromEntries(ids.map((id, index) => {
+      const name = ['plan.md', 'checks.md', 'sources.md'][index];
+      return [id, { kind: 'stored', name, stored: { key: { jobId: 'producer', taskOrdinal: 1, name, sizeBytes: Buffer.byteLength(bodies[index]) } } }];
+    })),
+    document_metadata: Object.fromEntries(ids.map((id, i) => [id, { title: titles[i], role: i === 0 ? 'primary' : 'supporting', order: i, ...(i === 0 ? { source_document_ids: [ids[1]] } : {}) }])),
+    fields: [
+      { id: 'decision', type: 'multiple_choice', question: 'Proceed?', required: true, options: [{ value: 'approve', label: 'Approve' }, { value: 'revise', label: 'Revise' }] },
+      { id: 'feedback', type: 'paragraph_text', question: 'Reason' },
+      { id: 'attachment', type: 'file_upload', question: 'Annotations' },
+    ],
   });
   await page.route('**/reviews/one/respond', route => { state.submits++; return route.fulfill({ json: { ok: true } }); });
   await page.route('**/jobs/producer/stored-document?*', async route => {
@@ -92,7 +94,7 @@ for (const width of [1440, 390]) test(`H28-31 document history and response draf
     if (direction === 'back' && index === 1) await page.screenshot({ path: testInfo.outputPath(`history-back-draft-${width}.png`), fullPage: true });
   }
   expect(new URL(page.url()).searchParams.getAll('filter')).toEqual(['one', 'two']);
-  expect(state.details).toBe(1);
+  expect(state.details).toBe(0);
   expect(state.submits).toBe(0);
   await page.getByRole('heading', { name: headings[2] }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath(`history-draft-${width}.png`), fullPage: true });

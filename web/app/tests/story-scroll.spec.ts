@@ -364,11 +364,17 @@ for (const size of [{width:320,height:568},{width:768,height:1024},{width:1100,h
 }
 
 for (const width of [1280, 390, 320]) {
-  test(`JC-016 long job cell stays inline after the heading at ${width}`, async ({ page }, testInfo) => {
+  test(`JC-016 long job cell stays inline before the heading at ${width}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     const cell_name = 'cell' + 'x'.repeat(240);
-    await page.route(url => url.pathname === '/api/projects/phone/jobs/one', route => route.fulfill({ json: {
-      ...jobIdentity, cell_name, job_id: 'one', title: 'Cell wrapping', prompt: 'Job prompt text', status: 'COMPLETED', store: 'ARCHIVED',
+    const job = {
+      ...jobIdentity, tenant_id: 'phone', cell_name, job_id: 'one', title: 'Cell wrapping', prompt: 'Job prompt text', status: 'COMPLETED', store: 'ARCHIVED',
+    };
+    await page.route(url => url.pathname === '/api/projects/phone/jobs/one', route => route.fulfill({ json: job }));
+    await page.route('**/api/projects/phone/jobs/one/conversation?*', route => route.fulfill({ json: {
+      tenant_id: job.tenant_id, job_id: job.job_id, completeness: 'complete', snapshot_token: 'snapshot', entries: [], current_input: null,
+      input_artifacts: [],
+      activity: { availability: 'available', value: job },
     } }));
     await page.goto('/project/phone/jobs/one/story');
     const cell = page.getByLabel('Job cell', { exact: true });
@@ -379,7 +385,7 @@ for (const width of [1280, 390, 320]) {
     const heading = await page.getByRole('heading', { name: 'Cell wrapping' }).boundingBox();
     const box = await cell.boundingBox();
     const prompt = await request.boundingBox();
-    expect(box!.x).toBeGreaterThanOrEqual(heading!.x + heading!.width);
+    expect(heading!.x).toBeGreaterThanOrEqual(box!.x + box!.width);
     expect(box!.y).toBeLessThan(heading!.y + heading!.height);
     expect(box!.y + box!.height).toBeLessThanOrEqual(prompt!.y);
     expect(box!.x).toBeGreaterThanOrEqual(0);

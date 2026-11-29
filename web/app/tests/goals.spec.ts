@@ -22,7 +22,8 @@ for (const width of [1440, 390]) {
     const tenant = `story-archive-${randomUUID()}`;
     await registerCell(request, tenant);
     const base = `/api/projects/${tenant}/jobs`;
-    const submitted = await request.post(base, { data: { cell: 'platform', job_id: 'original-attempt', recipe: 'smoke', inputs: { prompt: 'Review the release dashboard' } } });
+    const prompt = 'Review the release dashboard';
+    const submitted = await request.post(base, { data: { cell: 'platform', job_id: 'original-attempt', recipe: 'smoke', inputs: { prompt } } });
     expect(submitted.status(), await submitted.text()).toBe(201);
     const source = await submitted.json();
     const backend = `http://127.0.0.1:18082/v1/tenants/${tenant}/jobs/original-attempt`;
@@ -35,9 +36,22 @@ for (const width of [1440, 390]) {
         body: { kind: 'jobAttemptOutcome', outcome: { kind: 'appError', error: { code: 'review_required', message: 'A further attempt is needed' } } }, artifacts: [] } },
     });
     expect(complete.status(), await complete.text()).toBe(204);
-    const restart = await request.post(`${base}/original-attempt/restart`, { data: { request_id: randomUUID(), chapter_ordinal: 0, goal: { mode: 'continue' } } });
-    expect(restart.status(), await restart.text()).toBe(201);
-    const sibling = await restart.json();
+    const siblingID = 'sibling-attempt';
+    const seeded = await request.put(`http://127.0.0.1:18082/v1/tenants/${tenant}/jobs/${siblingID}/primary-goal`, {
+      data: { goalId: source.goal_id, submission: { job: {
+        cell: source.cell_name, cellRepo: source.repo, jobType: 'recipe',
+        metadata: { fields: {
+          v: { kind: 'int', intValue: 1 },
+          recipe: { kind: 'string', stringValue: 'smoke' },
+          prompt: { kind: 'string', stringValue: prompt },
+        } },
+        data: { data: { tenantId: tenant, job_id: siblingID, cell: source.cell_name, cell_repo: source.repo, recipe: 'smoke', inputs: { prompt } }, artifacts: [] },
+      } } },
+    });
+    expect(seeded.status(), await seeded.text()).toBe(200);
+    const siblingResponse = await request.get(`${base}/${siblingID}`);
+    expect(siblingResponse.status(), await siblingResponse.text()).toBe(200);
+    const sibling = await siblingResponse.json();
     expect(sibling.goal_id).toBe(source.goal_id);
     await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
     const errors: string[] = [];
@@ -151,6 +165,11 @@ for (const width of [1440, 390]) {
     await page.route('**/api/**',route=>{
       const path=new URL(route.request().url()).pathname;
       if(path.endsWith('/jobs')){reads++;return route.fulfill({json:{jobs}});}
+      if(path.endsWith('/jobs/one/conversation')) return route.fulfill({ json: {
+        tenant_id: 'search', job_id: 'one', entries: [], snapshot_token: 'search-one', completeness: 'complete',
+        activity: { availability: 'available', value: jobs[0] },
+        final_documents: { availability: 'available', value: { job_id: 'one', state: 'empty' } },
+      } });
       return route.fulfill({json:path.endsWith('/projects')?[{tenant_id:'search'}]:path.endsWith('/cells')?{cells:[]}:path.endsWith('/pending')?[]:path.endsWith('/jobs/one')?jobs[0]:{}});
     });
     await mockCells(page, ['platform']);

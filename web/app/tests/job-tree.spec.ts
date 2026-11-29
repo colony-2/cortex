@@ -28,6 +28,7 @@ test.beforeEach(async({page})=>{
    return route.fulfill({json:{nodes:graphNodes.filter(n=>n.parent_job_id===id),observed_at:at}});
   }
   if(u.pathname.endsWith('/input-artifacts')) return route.fulfill({json:{artifacts:[]}});
+  if(u.pathname.endsWith('/jobs/entry/conversation')) return route.fulfill({json:{tenant_id:'demo',job_id:'entry',entries:[],completeness:'complete'}});
   if(u.pathname.endsWith('/story')) return route.fulfill({json:{...jobIdentity,job_id:'entry',status:'completed',root:{id:'root',kind:'recipe',title:'Tree story',status:'completed',path:[],attempt:1,children:[]}}});
   if(u.pathname.endsWith('/jobs/entry'))return route.fulfill({json:{...jobIdentity,tenant_id:'demo',job_id:'entry',job_type:'recipe',status:'READY',store:'ACTIVE'}});
   return route.fulfill({json:[]});
@@ -128,7 +129,11 @@ test('TREE-007 unavailable ancestor remains a boundary without inferred bridge e
 
 test('DAG-01,02,04,05,08,15 embedded DAG discovers lazily and retains local state', async ({page}) => {
  let discoveries = 0;
- page.on('request', r => { if (/tree-(node|children)/.test(r.url())) discoveries++; });
+ let entryReads = 0;
+ page.on('request', request => {
+  if (/tree-(node|children)/.test(request.url())) discoveries++;
+  if (new URL(request.url()).pathname.endsWith('/jobs/entry/tree-node')) entryReads++;
+ });
  longPrompt = true;
  await page.goto('/project/demo/jobs/entry/story');
  await expect(page.getByRole('tab',{name:'Thread',exact:true})).toHaveAttribute('aria-selected','true');
@@ -165,17 +170,23 @@ test('DAG-01,02,04,05,08,15 embedded DAG discovers lazily and retains local stat
  await panel.getByRole('button',{name:'Toggle branch Plan the DAG improvements'}).click();
  await panel.getByRole('searchbox').fill('c2j');
  const scroll=await panel.getByLabel('Execution diagram').evaluate(e=>{e.scrollLeft=120;e.scrollTop=40;return {left:e.scrollLeft,top:e.scrollTop};});
+ expect(scroll.left).toBeGreaterThan(0);
+ expect(scroll.top).toBeGreaterThan(0);
  const count=discoveries;
+ expect(entryReads).toBe(1);
  await page.getByRole('tab',{name:'Trace',exact:true}).click();
+ expect(discoveries).toBe(count);
  await page.goBack();
  await expect(page.getByRole('tab',{name:'Graph',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect.poll(() => entryReads).toBe(2);
+ await expect(panel.getByText('Discovery finished',{exact:false})).toBeVisible();
  await expect(panel.getByLabel('Zoom',{exact:true})).toHaveText('120%');
  await expect(panel.getByRole('searchbox')).toHaveValue('c2j');
  expect(await panel.getByLabel('Execution diagram').evaluate(e=>({left:e.scrollLeft,top:e.scrollTop}))).toEqual(scroll);
  await expect(detail).toContainText('sibling');
  await panel.getByRole('searchbox').fill('');
  await expect(panel.getByRole('button',{name:'Toggle branch Plan the DAG improvements'})).toHaveAttribute('aria-expanded','false');
- expect(discoveries).toBe(count);
+ expect(entryReads).toBe(2);
  await panel.getByRole('button',{name:'Toggle branch Plan the DAG improvements'}).click();
  if(process.env.CORTEX_TREE_SCREENSHOTS) await page.screenshot({path:process.env.CORTEX_TREE_SCREENSHOTS+'/embedded-desktop.png',fullPage:true});
  await page.setViewportSize({width:390,height:844});
@@ -460,6 +471,13 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
   expect(cancelBox!.height).toBeGreaterThanOrEqual(30);
   expect(threadBox!.width).toBe(width<768?44:32);
   expect(threadBox!.height).toBe(width<768?44:32);
+  if (width < 768) {
+   for (const action of await actions.locator('a, button').all()) {
+    const box = await action.boundingBox();
+    expect(box!.width).toBeGreaterThanOrEqual(44);
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+   }
+  }
   for (const control of [cancel,thread]) {
    await expect(control.locator('svg')).toHaveCount(1);expect(await control.textContent()).toBe('');
   }

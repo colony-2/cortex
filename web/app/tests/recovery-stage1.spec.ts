@@ -5,8 +5,8 @@ import { jobIdentity } from './helpers/cells';
 
 const source={...jobIdentity,tenant_id:'recovery',job_id:'source',goal_id:'chosen-primary',other_goal_ids:['former-A','former-B'],title:'Recover release validation',prompt:'Resume validation with the retained context patch.',job_type:'recipe',recipe:'build',status:'ACTIVE',store:'ACTIVE',completion_status:'failed_app',created_at:'2026-11-12T00:00:00Z',parent:{tenant_id:'recorded-tenant',job_id:'recorded-parent',goal_id:'former-A'}};
 const story={job_id:'source',status:'failed',restart_scopes:[{scope_id:'retained-boundary',chapter_ordinal:12,title:'Validation boundary'}],root:{id:'root',kind:'recipe',title:'Validation',status:'failed',path:[],attempt:1,restart_scope_id:'retained-boundary',restart_chapter_ordinal:12,children:[]}};
-async function fixture(page:Page){
- let detail={...source};let detailError=0;let cancellationError=0;let restartFailure='conflict';const posts:string[]=[];const cancellations:string[]=[];const reads:string[]=[];
+async function fixture(page:Page,running=false){
+ let detail={...source,...(running && {completion_status:undefined})};let detailError=0;let cancellationError=0;let restartFailure='conflict';const posts:string[]=[];const cancellations:string[]=[];const reads:string[]=[];
  await page.context().addCookies([{name:'colony2:user:email',value:'fixture@example.com',url:'http://127.0.0.1:15175'}]);
  await page.addInitScript(()=>{(window as any).EventSource=class{readyState=1;close(){}addEventListener(){}removeEventListener(){}};});
  await page.route('**/api/**',async route=>{
@@ -18,7 +18,7 @@ async function fixture(page:Page){
   if(p.endsWith('/restart')){posts.push(req.postData()!);if(restartFailure==='lost')return route.abort('connectionfailed');if(restartFailure==='conflict')return route.fulfill({status:409,json:{error:'Controlled admission conflict; retained diagnostic'}});return route.fulfill({status:201,json:{job_id:'accepted-successor',tenant_id:'recovery',goal_id:'chosen-primary'}});}
   if(p.endsWith('/restart-context'))return route.fulfill({json:{project_id:'recovery',job_id:'source',scope_id:'retained-boundary',chapter_ordinal:12,job:{git:{author:'original'}},visible:{},redacted_paths:[]}});
   if(p.endsWith('/restart-points'))return route.fulfill({json:story.restart_scopes});
-  if(p.endsWith('/story'))return route.fulfill({json:{...story,job_id:p.includes('accepted-successor')?'accepted-successor':'source'}});
+  if(p.endsWith('/story'))return route.fulfill({json:{...story,...(running && {status:'running',root:{...story.root,status:'running'}}),job_id:p.includes('accepted-successor')?'accepted-successor':'source'}});
   if(p.endsWith('/jobs/source')){reads.push(p);return detailError?route.fulfill({status:detailError,json:{error:detailError===403?'Controlled detail denial':'Controlled detail unavailable'}}):route.fulfill({json:detail});}
   if(p.endsWith('/jobs/accepted-successor'))return route.fulfill({json:{...detail,job_id:'accepted-successor'}});
   if(p.endsWith('/jobs')){
@@ -187,7 +187,7 @@ test('C1-M01 M05 M06 M08 X02 X03 V03 inbox return, recorded identity and explici
 });
 
 // Goal-detail pagination was retired with the inbox replacement. Keep coverage
-// of opaque cursors and exhausted suffixes at the current full-scan boundary.
+// of opaque cursors and exhausted suffixes in All jobs and Archive.
 for (const phone of [false, true]) {
  test(`C1-M08 M09 REV-001 legacy cursors retire explicitly and inbox scans retain jobs after empty suffixes (${phone ? 'phone' : 'desktop'})`, async ({ page }) => {
   await fixture(page);
@@ -200,6 +200,8 @@ for (const phone of [false, true]) {
   const retained = { ...source, goal_id: 'paged-goal', status: 'COMPLETED', store: 'ARCHIVED' };
   const hidden = { ...retained, job_id: 'hidden', title: 'Hidden validation' };
   const reads: { token: string; inclusive: boolean }[] = [];
+  const visibleStart = { token: '', inclusive: false };
+  const visibleSuffix = { token: cursor, inclusive: false };
   await page.route('**/api/projects/recovery/jobs?**', async route => {
    const url = new URL(route.request().url());
    expect(url.searchParams.has('goal')).toBe(false);
@@ -217,14 +219,18 @@ for (const phone of [false, true]) {
   await expect(page).toHaveURL(goal);
   await page.getByRole('link', { name: 'Open All jobs', exact: true }).click();
   const rows = page.getByRole('list', { name: 'Jobs' }).getByRole('listitem');
+  const loadMore = page.getByRole('button', { name: 'Load more jobs', exact: true });
+  const retainedLink = rows.getByRole('link', { name: 'platform: Recover release validation', exact: true });
   await expect(rows).toHaveCount(1);
-  await expect(rows.getByRole('link', { name: 'platform: Recover release validation', exact: true })).toHaveAttribute('href', '/project/recovery/jobs/source/story');
+  await expect(retainedLink).toHaveAttribute('href', '/project/recovery/jobs/source/story');
   await expect(page).toHaveURL('/project/recovery/jobs');
-  await expect(page.getByRole('button', { name: 'Next jobs', exact: true })).toHaveCount(0);
-  expect(reads).toEqual(expect.arrayContaining([
-   { token: '', inclusive: false }, { token: cursor, inclusive: false },
-   { token: '', inclusive: true }, { token: cursor, inclusive: true },
-  ]));
+  await expect(loadMore).toBeEnabled();
+  expect(reads).toEqual([visibleStart]);
+  await loadMore.click();
+  await expect(loadMore).toHaveCount(0);
+  await expect(rows).toHaveCount(1);
+  await expect(retainedLink).toHaveAttribute('href', '/project/recovery/jobs/source/story');
+  expect(reads).toEqual([visibleStart, visibleSuffix]);
   await capture(page, phone ? '16-retained-inbox-phone' : '15-retained-inbox-desktop');
   // A direct old cursor URL and reload must stay explicit: never reinterpret
   // that goal cursor as an inbox cursor or silently pick another goal.
@@ -234,20 +240,26 @@ for (const phone of [false, true]) {
   await expect(page).toHaveURL(cursorURL);
   await page.getByRole('link', { name: 'Open All jobs', exact: true }).click();
   await expect(rows).toHaveCount(1);
+  expect(reads).toEqual([visibleStart, visibleSuffix, visibleStart]);
   if (phone) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
   await page.getByRole('navigation', { name: 'Inboxes' }).getByRole('link', { name: 'Archive', exact: true }).click();
   await expect(rows).toHaveCount(1);
   await expect(rows.getByRole('link', { name: 'platform: Hidden validation', exact: true })).toHaveAttribute('href', '/project/recovery/jobs/hidden/story?inbox=archive');
+  await expect(loadMore).toHaveCount(0);
   await expect(page).toHaveURL('/project/recovery/jobs?inbox=archive');
+  expect(reads.slice(3)).toEqual([
+   visibleStart, visibleSuffix, { token: '', inclusive: true }, { token: cursor, inclusive: true }, visibleStart, visibleSuffix,
+  ]);
  });
 }
 
 for (const width of [1280, 390, 320]) {
  test(`compact story actions remain reachable without overlap at ${width}px`, async ({ page }) => {
-  await fixture(page);
+  await fixture(page,true);
   await page.setViewportSize({ width, height: 900 });
   await page.goto('/project/recovery/jobs/source/story');
-  await showActions(page);
+  await page.getByRole('tab',{name:'Execution',exact:true}).click();
+  await page.locator('.inbox-story-more > summary').click();
   const menu = page.getByRole('group', { name: 'Job actions', exact: true });
   const bounds = await menu.boundingBox();
   expect(bounds).not.toBeNull();
@@ -255,6 +267,8 @@ for (const width of [1280, 390, 320]) {
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
   expect(await menu.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   const refresh = menu.getByRole('switch', { name: 'Auto-refresh', exact: true });
+  await expect(refresh).toBeChecked();
+  await refresh.uncheck();
   await expect(refresh).not.toBeChecked();
   await refresh.check();
   await expect(refresh).toBeChecked();

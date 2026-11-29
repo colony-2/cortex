@@ -1,4 +1,5 @@
 import {expect} from '@playwright/test';
+import {jobIdentity} from './helpers/cells';
 import {test} from './helpers/nativeZoom';
 import {authorizeV2,reviewV2BrowserFixture,v2Path,v2Selected} from './helpers/reviewV2';
 
@@ -10,15 +11,24 @@ for(const width of [1440,390]) test(`shared input discovery retains reviews and 
   (window as any).EventSource=class {
    readyState=1;onopen:any;onerror:any;events=new Map<string,Function>();
    constructor(){(window as any).sources.push(this);}
-   close(){}addEventListener(name:string,fn:Function){this.events.set(name,fn);}removeEventListener(){}
+   close(){this.readyState=2;}addEventListener(name:string,fn:Function){this.events.set(name,fn);}removeEventListener(name:string){this.events.delete(name);}
   };
  });
  await page.setViewportSize({width,height:900});
  const fixture=await reviewV2BrowserFixture(page);
+ await page.route('**/api/projects/v2/jobs?*',route=>route.fulfill({json:{jobs:[{
+  ...jobIdentity,tenant_id:'v2',job_id:'one',status:'ACTIVE',store:'ACTIVE',title:'Review viewer usability',
+ }]}}));
+ const announceInput=(requestId:string,revision:number)=>page.evaluate(input=>{
+  for(const source of (window as any).sources){
+   if(source.readyState!==2)source.events.get('inputs_changed')?.({data:JSON.stringify({inputs:[input]})});
+  }
+ },{...jobIdentity,id:'one',request_id:requestId,client_payload_revision:revision});
  const captures:string[]=[];
  const capture=async(name:string)=>{const file=test.info().outputPath(name);await page.screenshot({path:file,fullPage:false});captures.push(file);};
  const statuses:number[]=[];page.on('response',r=>{if(/\/user-inputs\/one$/.test(r.url()))statuses.push(r.status());});
  await page.goto(v2Path);await v2Selected(page,0);
+ const threadURL=page.url();
  await expect.poll(()=>fixture.state.details).toBe(1);
  await page.getByRole('button',{name:'Ask a question',exact:true}).click();
  await page.getByLabel('Question or requested change (required)').fill('Keep my draft during reconnect.');
@@ -27,17 +37,21 @@ for(const width of [1440,390]) test(`shared input discovery retains reviews and 
  await expect(page.getByRole('button',{name:'Send · Ask a question'})).toBeDisabled();
  await expect(page.getByLabel('Question or requested change (required)')).toHaveValue('Keep my draft during reconnect.');
  await capture(`discovery-unavailable-${width}.png`);
- await page.evaluate((requestId)=>{for(const s of (window as any).sources)s.events.get('inputs_changed')?.({data:JSON.stringify({inputs:[{id:'one',cell_id:'cell-platform',cell_name:'platform',repo:'github.com/acme/platform',request_id:requestId,client_payload_revision:1}]})});},fixture.state.native);
+ await announceInput(fixture.state.native,1);
  await expect(page.getByRole('button',{name:'Send · Ask a question'})).toBeEnabled();
  expect(fixture.state.details).toBe(1);
  await page.getByRole('button',{name:'Send · Ask a question'}).click();
- await expect(page.getByText(width < 768 ? 'Response submitted' : 'Response accepted',{exact:true})).toBeVisible();
+ await expect(page).toHaveURL(/\/jobs\?inbox=reviews$/);
+ expect(fixture.state.submits).toHaveLength(1);
+ expect(fixture.state.submits[0]).toMatchObject({request_id:'native-one',response:{direction:'ask',feedback:'Keep my draft during reconnect.'}});
+ await page.goto(threadURL);
+ await expect(page.getByText('Response pending',{exact:true})).toBeVisible();
  // Independent history ticks and unchanged discovery must keep details quiet.
  await page.waitForTimeout(5600);expect(fixture.state.details).toBe(1);
  await expect(page.locator('.review-v2-response .ant-btn-loading')).toHaveCount(0);
  await capture(`discovery-gap-${width}.png`);
  await fixture.successor();
- await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await announceInput(fixture.state.native,2);
  await expect(page.getByRole('button',{name:'Approve direction',exact:true})).toBeEnabled();
  await expect.poll(()=>fixture.state.details).toBe(2);
  await capture(`discovery-successor-${width}.png`);

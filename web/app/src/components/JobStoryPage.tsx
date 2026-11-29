@@ -416,9 +416,12 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
   const metadataGeneration = useRef(0);
   const crashMutationBusy = useRef(false);
   const separateMetadata = loadedJob?.jobId === jobId && loadedJob.projectId === projectId ? loadedJob : undefined;
+  const threadActivity = snapshot?.page?.activity;
+  const threadMetadataError = snapshot?.error ?? (threadActivity?.availability === 'unavailable'
+    ? threadActivity.diagnostic || 'Current observation unavailable' : undefined);
   const metadata = activeTab === 'conversation' && unified ? {
-    status: snapshot?.error ? 'failed' as const : snapshot?.page ? 'loaded' as const : 'loading' as const,
-    job: snapshot?.page?.activity?.value, observedJob:snapshot?.page?.activity?.value, error:snapshot?.error,
+    status: threadMetadataError ? 'failed' as const : snapshot?.page ? 'loaded' as const : 'loading' as const,
+    job: threadActivity?.value, observedJob: threadActivity?.value, error: threadMetadataError,
   } : separateMetadata;
   const job = metadata?.job;
   useInboxReadReceipt(projectId, metadata?.status === 'loaded' ? job : undefined);

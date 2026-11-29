@@ -9,6 +9,7 @@ export default function DocumentOptions({ storedBytes, children, details, action
   const panel = useRef<HTMLDivElement>(null);
   const close = () => { setOpen(false); trigger.current?.focus(); };
   return <div className="review-document-options"><Popover trigger="click" open={open} overlayClassName="review-options-popover" onOpenChange={setOpen}
+    getPopupContainer={node => node.closest<HTMLElement>('.ant-modal-wrap') ?? node.ownerDocument.body}
     afterOpenChange={visible => {
       if (visible) { panel.current?.focus(); return; }
       // Restore dismissal focus without interrupting a control the reviewer

@@ -245,7 +245,7 @@ func (s *Server) handleConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, ok := s.chapters.(chapterLookup); ok && thread != nil && inventory.run != nil {
 		authority, _ := jobdb.CellAuthorityFromContext(ctx)
-		cursor := &threadCursor{authority: authority, key: key, token: page.SnapshotToken, nextOrdinal: inventory.nextOrdinal, rows: make([][sha256.Size]byte, len(entries))}
+		cursor := &threadCursor{authority: authority, key: key, token: fmt.Sprintf("%s.%x", page.SnapshotToken, thread.activity), activity: thread.activity, nextOrdinal: inventory.nextOrdinal, rows: make([][sha256.Size]byte, len(entries))}
 		for i, entry := range entries {
 			raw, err := json.Marshal(entry)
 			if err != nil {

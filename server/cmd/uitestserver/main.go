@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/colony-2/colony2/server/internal/cortex"
 	"github.com/colony-2/colony2/server/internal/testjobdb"
+	"github.com/colony-2/jobdb/pkg/jobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/remote"
 	sqliteruntime "github.com/colony-2/jobdb/pkg/jobdb/runtime/sqlite"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/toy"
@@ -45,7 +47,7 @@ func main() {
 				log.Fatal(err)
 			}
 			defer runtime.Shutdown()
-			srv = testjobdb.Handler(remote.NewServer(runtime.Runtime))
+			srv = testjobdb.Handler(sqliteFixtureHandler(remote.NewServer(runtime.Runtime)))
 		} else {
 			srv = testjobdb.Handler(remote.NewServer(toy.New()))
 		}
@@ -67,6 +69,26 @@ func main() {
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+func sqliteFixtureHandler(next http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/", next)
+	mux.HandleFunc("PUT /v1/tenants/{tenant}/jobs/{job}/primary-goal", func(w http.ResponseWriter, r *http.Request) {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil || !net.ParseIP(host).IsLoopback() {
+			http.Error(w, "fixture requests must be local", http.StatusForbidden)
+			return
+		}
+		ctx := jobdb.WithPrimaryGoalSelectionAuthorizer(r.Context(), func(_ context.Context, goal jobdb.GoalKey, _ jobdb.ResolvedCell) error {
+			if goal.TenantId != r.PathValue("tenant") {
+				return jobdb.ErrPrimaryGoalSelectionForbidden
+			}
+			return nil
+		})
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+	return mux
 }
 
 func cortexEnv(name string, fallback string) string {

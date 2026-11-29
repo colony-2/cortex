@@ -349,14 +349,20 @@ async function headerLines(header: Locator) {
 
 async function swipeTable(page: Page, table: Locator) {
   const bounds = (await table.boundingBox())!;
-  const x = bounds.x + bounds.width - 12;
-  const y = bounds.y + 14;
+  const point = {x: bounds.x + bounds.width - 12, y: bounds.y + 14};
   const session = await page.context().newCDPSession(page);
+  const nextFrame = () => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
   try {
-    await session.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
-    for (let step = 1; step <= 8; step++) {
-      await session.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: x - (bounds.width - 24) * step / 8, y}]});
+    await session.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [point]});
+    const steps = 12;
+    for (let step = 1; step <= steps; step++) {
+      await nextFrame();
+      const progress = 1 - (1 - step / steps) ** 2;
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchMove', touchPoints: [{...point, x: point.x - (bounds.width - 24) * progress}],
+      });
     }
+    await nextFrame();
     await session.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
   } finally {
     await session.detach();

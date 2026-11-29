@@ -82,7 +82,7 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
   const controller = traversalForRoute?.tenant === tenant && traversalForRoute?.entry === entry ? traversalForRoute : undefined;
   // The traversal retains the previous observation while verifying it. Publish
   // the replacement diagram and its selected details in the same render.
-  const readingGraph = controller?.interrupted || (controller?.state.loading && controller.state.previous);
+  const readingGraph = controller?.state.loading && controller.state.previous;
   const state = readingGraph ? undefined : controller?.state;
   const graph = state?.graph;
   const nodes=state?[...state.nodes.values()].map(cancellation.overlay):[],byID=new Map(nodes.map(n=>[n.job_id,n]));
@@ -91,8 +91,13 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
   const allTargets=waitTargets(targetRows),waits=controller?.waitView(selected)||{tenant,state:emptyWait(),rows:[],canLoad:false,refresh:()=>{},load:async()=>{}};
   const targets=waitTargets(waits.rows);
   const reveal=graph?revealPaths(graph,[...matches].map(id=>graph.key(id)).concat(preferredTarget?[preferredTarget]:[])):new Set<string>();
+  const lastCanvasSize = useRef({ width: 320, height: 280 });
   const layout=graph?layoutGraph(graph,collapsed,reveal):{positions:new Map(),routes:new Map(),width:320,height:280,parents:new Map()};
-  const {positions,routes,width:canvasWidth,height:canvasHeight}=layout,{width,height}=GEOMETRY;
+  useLayoutEffect(() => {
+    if (graph) lastCanvasSize.current = { width: layout.width, height: layout.height };
+  }, [graph, layout.width, layout.height]);
+  const {width:canvasWidth,height:canvasHeight}=readingGraph?lastCanvasSize.current:layout;
+  const {positions,routes}=layout,{width,height}=GEOMETRY;
   const drawnKeys=new Set(allTargets.filter(t=>positions.has(t.key)).map(t=>t.key));
   const detail=byID.get(selected),cancellationState=detail&&cancellation.state(detail.job_id);
   const detailStatus=detail&&jobStatus(detail,pending.has(detail.job_id)).label;
@@ -110,7 +115,7 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
   const findEntry=()=>{selectRuntime(entry);collapse(new Set());requestAnimationFrame(()=>{selectedCard.current?.focus({preventScroll:true});selectedCard.current?.scrollIntoView?.({block:'center',inline:'center',behavior:'smooth'});});};
   const root=state?.confirmedRoot?byID.get(state.confirmedRoot):undefined;
   const branchText=(id:string)=>{const b=state?.branches.get(id);const kids=graph&&[...graph.edges.values()].some(e=>e.kind==='child'&&e.source===graph.key(id));return b?.reason||(b?.state==='exhausted'&&!kids?'No children found in this traversal':b?.state||'pending');};
-  const incomplete=!!controller?.canResume||!!state?.boundary||!!state?.stop||!!state?.warnings.length||[...(state?.branches.values()||[])].some(b=>b.state!=='exhausted')||[...(state?.waits.entries()||[])].some(([id,b])=>controller?.distances().has(graph!.key(id))&&(b.state!=='exhausted'||b.observation.snapshot?.state!=='available'||b.observation.snapshot.status==='PENDING_JOBS'&&!b.observation.rows.length&&!b.observation.hasGoalWait))||!!state?.summaries.size;
+  const incomplete=!!controller?.interrupted||!!controller?.canResume||!!state?.boundary||!!state?.stop||!!state?.warnings.length||[...(state?.branches.values()||[])].some(b=>b.state!=='exhausted')||[...(state?.waits.entries()||[])].some(([id,b])=>controller?.distances().has(graph!.key(id))&&(b.state!=='exhausted'||b.observation.snapshot?.state!=='available'||b.observation.snapshot.status==='PENDING_JOBS'&&!b.observation.rows.length&&!b.observation.hasGoalWait))||!!state?.summaries.size;
   const cycles=graph?.components().filter(c=>c.length>1||[...graph.edges.values()].some(e=>e.source===c[0]&&e.target===c[0]))||[];
   const returnTo=dagPath(tenant,entry,byID.get(entry)?.job_type);
   return <section className={embedded?'execution-tree':'app-page execution-tree'} onFocusCapture={e=>{const el=(e.target as HTMLElement).closest<HTMLElement>('[data-job-id],[data-wait-ref]');if(el)focusedCard.current=el;}}>

@@ -47,7 +47,7 @@ test('HP-012–015 effect assertions cover connections, resources, nested frames
  received=await (await page.request.get(`${api}/__security`)).json();
  expect(await f.locator('body').evaluate(()=>Reflect.get(window,'resourceLoaded'))).not.toBe(true);
  expect(received.writes).toBe(0);expect(received.received.every((r:any)=>r.method==='GET'&&r.path==='/security/public.js'&&!r.cookie&&!r.authorization)).toBe(true);
- expect(popups).toHaveLength(0);expect(downloads).toHaveLength(0);expect(page.url()).toContain('/reviews/job');
+ expect(popups).toHaveLength(0);expect(downloads).toHaveLength(0);await expect(page).toHaveURL(/\/project\/tenant\/jobs\/job\/story\?input=1(?:&|$)/);
  await writeFile(info.outputPath('authenticated-effects.json'),JSON.stringify({positive,result,received,browser:context.browser()?.version()},null,2));
 });
 

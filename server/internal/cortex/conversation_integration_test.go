@@ -72,8 +72,8 @@ func TestConversationSQLiteReopening(t *testing.T) {
 	policy.Retry.MaximumAttempts = 1
 	handle, err := rt.SubmitJob(ctx, jobdb.SubmitJobRequest{Job: jobdb.SubmitJob{TenantId: "tenant", JobID: "job", JobType: "recipe", Data: jobdb.NewTaskDataOrPanic(map[string]any{}), RunPolicy: policy, Cell: "test", CellRepo: "example.test/test"}})
 	require.NoError(t, err)
-	run := func() {
-		r, e := workflow.GetJobForRun(ctx, rt, workflow.GetJobForRunRequest{JobKey: handle.JobKey, JobWorker: worker, WorkerID: "fixture", LeaseDuration: time.Minute})
+	run := func(key jobdb.JobKey) {
+		r, e := workflow.GetJobForRun(ctx, rt, workflow.GetJobForRunRequest{JobKey: key, JobWorker: worker, WorkerID: "fixture", LeaseDuration: time.Minute})
 		require.NoError(t, e)
 		_, e = r.Run(nil)
 		require.NoError(t, e)
@@ -110,9 +110,7 @@ func TestConversationSQLiteReopening(t *testing.T) {
 		require.Equal(t, status, w.Code, w.Body.String())
 		return w.Body.String()
 	}
-	var previousCursor *threadCursor
-	checkThread := func(expected *input.UserInputDetails, count int) {
-		beforeArtifacts := reader.artifactReads
+	newThreadServer := func() (*Server, *threadReadCounts, *singleEntryThreadHistory, *countedChapterLookup) {
 		engine := &threadReadCounts{Engine: server.engine, JobRunReader: rt}
 		history, err := input.NewHistoryService(input.HistoryConfig{Reader: conversationHistoryReader{HistoryReader: reader, runtime: engine}})
 		require.NoError(t, err)
@@ -121,6 +119,12 @@ func TestConversationSQLiteReopening(t *testing.T) {
 		require.NoError(t, err)
 		lookup := &countedChapterLookup{chapterReader: rt, chapterLookup: rt}
 		threadServer := &Server{engine: engine, history: pages, story: storyReader, chapters: lookup}
+		return threadServer, engine, pages, lookup
+	}
+	var previousCursor *threadCursor
+	checkThread := func(expected *input.UserInputDetails, count int) {
+		beforeArtifacts := reader.artifactReads
+		threadServer, engine, pages, lookup := newThreadServer()
 		path := "/conversation?thread=true"
 		if previousCursor != nil {
 			threadServer.threadCursors.remember(previousCursor)
@@ -152,6 +156,8 @@ func TestConversationSQLiteReopening(t *testing.T) {
 		}
 		previousCursor = threadServer.threadCursors.find(handle.JobKey, result.ThreadCursor)
 		require.NotNil(t, previousCursor)
+		require.Equal(t, 1, engine.lists)
+		require.Equal(t, 1, engine.details)
 		lookup.ordinals = nil
 		poll := httptest.NewRecorder()
 		path = "/conversation?thread=true&since_snapshot=" + url.QueryEscape(result.ThreadCursor)
@@ -167,11 +173,11 @@ func TestConversationSQLiteReopening(t *testing.T) {
 		require.NoError(t, err)
 		require.JSONEq(t, string(expectedJSON), string(result.CurrentInput))
 		require.Equal(t, 1, engine.scans)
-		require.Equal(t, 1, engine.lists)
-		require.Equal(t, 1, engine.details)
+		require.Equal(t, 2, engine.lists)
+		require.Equal(t, 2, engine.details)
 		require.Equal(t, count-1, reader.artifactReads-beforeArtifacts, "only the second frozen form needs an artifact read")
 	}
-	run()
+	run(handle.JobKey)
 	current, err := runtime.GetDetails(ctx, "tenant", "job")
 	require.NoError(t, err)
 	checkThread(current, 1)
@@ -201,7 +207,7 @@ func TestConversationSQLiteReopening(t *testing.T) {
 	firstID := first.Entries[0].EntryID
 	_, err = runtime.SubmitFormResponse(ctx, "tenant", "job", input.FormSubmission{RequestID: forms[0].RequestID, SubmissionID: "accept-one", Fields: map[string]any{"decision": "approve", "attachment": jobdb.NewArtifactFromBytes("answer.md", []byte("accepted response attachment"))}}, input.Actor{ID: "reviewer", Kind: "human"})
 	require.NoError(t, err)
-	run()
+	run(handle.JobKey)
 	current, err = runtime.GetDetails(ctx, "tenant", "job")
 	require.NoError(t, err)
 	checkThread(current, 2)
@@ -273,7 +279,7 @@ func TestConversationSQLiteReopening(t *testing.T) {
 	require.Error(t, err)
 	_, err = runtime.SubmitFormResponse(ctx, "tenant", "job", input.FormSubmission{RequestID: forms[1].RequestID, SubmissionID: "accept-two", Fields: map[string]any{"decision": "approve"}}, input.Actor{ID: "reviewer", Kind: "human"})
 	require.NoError(t, err)
-	run()
+	run(handle.JobKey)
 	checkThread(nil, 2)
 	require.Equal(t, "first original document", read("tenant", memberQuery, 200))
 	var continued input.JobInputStoryPage
@@ -293,6 +299,52 @@ func TestConversationSQLiteReopening(t *testing.T) {
 	require.Equal(t, "first original document", read("tenant", memberQuery, 200))
 	require.Equal(t, "accepted response attachment", read("tenant", attachmentQuery, 200))
 	t.Log("CT-029 bounded retained SQLite restart/archive reopening passed; protected lifetime remains upstream-dependent")
+
+	t.Run("activity_only_cancellation", func(t *testing.T) {
+		job, err := rt.SubmitJob(ctx, jobdb.SubmitJobRequest{Job: jobdb.SubmitJob{TenantId: "tenant", JobID: "cancel-review", JobType: "recipe", Data: jobdb.NewTaskDataOrPanic(map[string]any{}), RunPolicy: policy, Cell: "test", CellRepo: "example.test/test"}})
+		require.NoError(t, err)
+		run(job.JobKey)
+		threadServer, _, _, lookup := newThreadServer()
+		poll := func(token string) *httptest.ResponseRecorder {
+			path := "/conversation?thread=true&since_snapshot=" + url.QueryEscape(token)
+			response := httptest.NewRecorder()
+			threadServer.handleThreadConversation(response, withHistoryVars(httptest.NewRequest("GET", path, nil).WithContext(ctx), job.JobKey.TenantId, job.JobKey.JobId))
+			return response
+		}
+		type observedThread struct {
+			Cursor       string                  `json:"thread_cursor"`
+			CurrentInput *input.UserInputDetails `json:"current_input"`
+			Activity     struct {
+				Value struct {
+					Completion string `json:"completion_status"`
+				} `json:"value"`
+			} `json:"activity"`
+		}
+		first := poll("")
+		require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+		var pending observedThread
+		require.NoError(t, json.Unmarshal(first.Body.Bytes(), &pending))
+		require.NotEmpty(t, pending.Cursor)
+		require.NotNil(t, pending.CurrentInput)
+		cursor := threadServer.threadCursors.find(job.JobKey, pending.Cursor)
+		require.NotNil(t, cursor)
+		require.Equal(t, http.StatusNoContent, poll(pending.Cursor).Code)
+
+		require.NoError(t, rt.CancelJob(ctx, jobdb.CancelJobRequest{JobKey: job.JobKey, Reason: "Canceled while waiting for review"}))
+		_, err = lookup.chapterLookup.GetChapter(ctx, jobdb.ChapterRef{JobKey: job.JobKey, Ordinal: cursor.nextOrdinal})
+		require.ErrorIs(t, err, jobdb.ErrChapterNotFound)
+		for range 2 {
+			updated := poll(pending.Cursor)
+			require.Equal(t, http.StatusOK, updated.Code, updated.Body.String())
+			var cancelled observedThread
+			require.NoError(t, json.Unmarshal(updated.Body.Bytes(), &cancelled))
+			require.Equal(t, "cancelled", cancelled.Activity.Value.Completion)
+			require.Nil(t, cancelled.CurrentInput)
+			require.NotEmpty(t, cancelled.Cursor)
+			require.NotEqual(t, pending.Cursor, cancelled.Cursor)
+			require.Equal(t, http.StatusNoContent, poll(cancelled.Cursor).Code)
+		}
+	})
 }
 
 type countingHistoryReader struct {

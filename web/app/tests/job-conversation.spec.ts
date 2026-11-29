@@ -72,7 +72,7 @@ test('CT-001–007 default, panel visibility, keyboard navigation and URL restor
   await expect(page.getByRole('region', { name: 'Job completion' })).not.toContainText('Merge status');
   await expect(page.getByRole('tree')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('conversation.png'), animations:'disabled',fullPage: true });
-  for (const label of ['Trace', 'Graph', 'Execution', 'Thread']) {
+  for (const label of ['Trace', 'Trace2', 'Graph', 'Execution', 'Thread']) {
     await tabs.getByRole('tab', { name: label, exact: true }).click();
     await expect(page.locator('.job-detail-panel:visible')).toHaveCount(1);
     await expect(page.getByRole('tabpanel', { name: label, exact: true })).toBeVisible();
@@ -83,13 +83,14 @@ test('CT-001–007 default, panel visibility, keyboard navigation and URL restor
   await expect(tabs.getByRole('tab', { name: 'Execution', exact: true })).toBeFocused();
   expect(await tabs.getByRole('tab', { name: 'Execution', exact: true }).evaluate(element => getComputedStyle(element).outlineStyle)).toBe('solid');
   await page.keyboard.press('End');
-  await expect(tabs.getByRole('tab', { name: 'Trace', exact: true })).toBeFocused();
+  const trace2 = tabs.getByRole('tab', { name: 'Trace2', exact: true });
+  await expect(trace2).toBeFocused();
   await page.reload();
-  await expect(tabs.getByRole('tab', { name: 'Trace', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(trace2).toHaveAttribute('aria-selected', 'true');
   await page.goBack();
   await expect(tabs.getByRole('tab', { name: 'Execution', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.goForward();
-  await expect(tabs.getByRole('tab', { name: 'Trace', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(trace2).toHaveAttribute('aria-selected', 'true');
   await page.goto('/project/demo/jobs/job/story?tab=invalid&nodeId=root');
   await expect(conversation).toHaveAttribute('aria-selected', 'true');
   await page.goto('/project/demo/jobs/job/story?nodeId=root');
@@ -513,7 +514,7 @@ test('CV-022 CV-030 changed attempt aborts old preview and ignores late bytes',a
  await page.goto('/project/demo/jobs/job/story');
  await page.getByRole('link',{name:'report.md',exact:true}).click();await requested;
  attempt=2;
- await page.locator('.inbox-story-more button').filter({hasText:/^Refresh$/}).evaluate(el=>(el as HTMLButtonElement).click());
+ await page.locator('.inbox-story-more').getByRole('button', { name: 'Refresh', exact: true, includeHidden: true }).evaluate(el => el.click());
  await expect(page.getByRole('dialog')).toHaveCount(0);
  release();
  await page.getByRole('link',{name:'report.md',exact:true}).click();
@@ -674,7 +675,10 @@ test('JS-010,036,037 header Restart submits before Trace and retries the saved r
 
 for(const width of [1440,390]) test(`JS-004,005,010,036 summary deep link and shared Restart at ${width}px`,async({page},info)=>{
   await page.setViewportSize({width,height:900});
-  await page.route('**/api/projects/demo/jobs/job/story',route=>route.fulfill({json:{job_id:'job',status:'completed',recipe:{name:'release-checks',source:'fixture.yaml'},started_at:'2026-11-01T10:00:00Z',finished_at:'2026-11-01T10:02:15Z',invocation_sequence:42,restart_scopes:[{scope_id:'recorded',chapter_ordinal:3,title:'Recorded restart'}],root:null}}));
+  await page.route('**/api/projects/demo/jobs/job/story',route=>route.fulfill({json:{job_id:'job',status:'completed',recipe:{name:'release-checks',source:'fixture.yaml'},started_at:'2026-11-01T10:00:00Z',finished_at:'2026-11-01T10:02:15Z',invocation_sequence:42,root:null}}));
+  await page.route('**/api/projects/demo/jobs/job/restart-points', route => route.fulfill({ json: [
+    { scope_id: 'recorded', chapter_ordinal: 3, title: 'Recorded restart', started_at: '2026-11-01T10:00:00Z' },
+  ] }));
   await page.goto('/project/demo/jobs/job/story?tab=summary');
   await expect(page.getByRole('tab',{name:'Trace',exact:true})).toHaveAttribute('aria-selected','true');
   await expect(page.getByText('release-checks',{exact:true})).toBeVisible();
@@ -688,7 +692,8 @@ for(const width of [1440,390]) test(`JS-004,005,010,036 summary deep link and sh
     await opener.click();
     const dialog=page.getByRole('dialog');
     await expect(dialog.getByRole('combobox',{name:'Restart point'})).toBeVisible();
-    await expect(dialog.getByRole('button',{name:'Restart',exact:true})).toBeDisabled();
+    await expect(dialog.getByText(/^Restart from the original submission and inputs\./)).toBeVisible();
+    await expect(dialog.getByRole('button',{name:'Restart',exact:true})).toBeEnabled();
     await expect.poll(()=>dialog.evaluate(element=>element.contains(document.activeElement))).toBe(true);
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0); await expect(page.locator('.inbox-story-more > summary')).toBeFocused();

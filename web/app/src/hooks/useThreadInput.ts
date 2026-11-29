@@ -20,11 +20,12 @@ export function useThreadInput(project: string, job: string, enabled = true, sou
   const snapshot = useMemo(() => {
     if (!thread || !unified) return undefined;
     const input = thread.page?.current_input;
+    const requestIdentity = input ? input.form.request_id ?? thread.page?.current_input_entry_id : undefined;
     const status = thread.error ? 'unavailable' : thread.page ? 'current' : 'loading';
     return {
       details: thread.error ? undefined : input, readableDetails: input,
-      version: input ? input.form.request_id ?? thread.page?.snapshot_token : undefined,
-      readableVersion: input?.form.request_id, error: thread.error, loading: status === 'loading',
+      version: requestIdentity ?? (input ? thread.page?.snapshot_token : undefined),
+      readableVersion: requestIdentity, error: thread.error, loading: status === 'loading',
       discovery: {status, error:thread.error}, refresh:thread.refresh,
     } as const;
   }, [thread, unified]);

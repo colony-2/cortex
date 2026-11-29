@@ -217,7 +217,11 @@ test('successor discovery retains the old draft while saved changes advance, the
   await page.setViewportSize({ width: 1360, height: 1000 });
   const oracle = await (await request.get('/fixture/moving')).json();
   const legacyRequests: string[] = [];
-  page.on('request', r => { if (/\/changes(?:\/diff)?(?:\?|$)/.test(r.url())) legacyRequests.push(r.url()); });
+  const separateDetailReads: string[] = [];
+  page.on('request', request => {
+    if (/\/changes(?:\/diff)?(?:\?|$)/.test(request.url())) legacyRequests.push(request.url());
+    if (new URL(request.url()).pathname === `/api/projects/${tenant}/user-inputs/moving`) separateDetailReads.push(request.url());
+  });
   await openChanges(page, 'moving');
   const response = page.getByRole('textbox', { name: 'Your response', exact: true });
   await response.fill('Old draft');
@@ -225,18 +229,16 @@ test('successor discovery retains the old draft while saved changes advance, the
   expect(await download(page)).not.toEqual(Buffer.from(oracle.all));
   expect(new URL(page.url()).searchParams.get('request_id')).toBe('moving-first');
 
-  // Delay the real successor details after discovery, without manufacturing its
-  // identity or the saved workspace response. The old reader must stay readable.
   let releaseSuccessor!: () => void;
   const successorGate = new Promise<void>(resolve => { releaseSuccessor = resolve; });
   let successorReads = 0;
-  await page.route(`**/api/projects/${tenant}/user-inputs/moving`, async route => {
-    const details = await route.fetch();
-    if (details.status() === 200 && (await details.json()).form.request_id === 'moving-second') {
+  await page.route(`**/api/projects/${tenant}/jobs/moving/conversation?*`, async route => {
+    const snapshot = await route.fetch();
+    if (snapshot.status() === 200 && (await snapshot.json()).current_input?.form.request_id === 'moving-second') {
       successorReads++;
       await successorGate;
     }
-    await route.fulfill({ response: details });
+    await route.fulfill({ response: snapshot });
   });
   try {
     const accepted = await page.request.post(`/api/projects/${tenant}/reviews/moving/respond`, {
@@ -246,12 +248,12 @@ test('successor discovery retains the old draft while saved changes advance, the
     const advanced = await request.post('/fixture/moving/advance');
     expect(advanced.ok(), await advanced.text()).toBeTruthy();
     await expect.poll(() => successorReads).toBe(1);
-    await expect(response).toBeDisabled();
     await expect(response).toHaveValue('Old draft');
     await page.getByRole('button', { name: 'Refresh changes', exact: true }).click();
     await expect(page.getByLabel('Unified diff').last()).toBeVisible();
     expect(await download(page)).toEqual(Buffer.from(oracle.all));
     await expect(response).toHaveValue('Old draft');
+    expect(new URL(page.url()).searchParams.get('request_id')).toBe('moving-first');
     await response.scrollIntoViewIfNeeded();
     await capture(page, info, 'input-successor-saved-diff-pending.png');
   } finally {
@@ -259,9 +261,12 @@ test('successor discovery retains the old draft while saved changes advance, the
   }
   await expect(page.getByText('This linked review is no longer current')).toBeVisible();
   expect(successorReads).toBe(1);
+  await expect(response).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Changes', exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.getByText('This linked review is no longer current')).toBeVisible();
+  await expect(response).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.get('request_id')).toBe('moving-first');
   await page.getByRole('button', { name: 'Open current review', exact: true }).click();
   await expect(response).toBeEnabled();
   await expect(response).toHaveValue('');
@@ -271,6 +276,7 @@ test('successor discovery retains the old draft while saved changes advance, the
   await expect(page.getByLabel('Unified diff').last()).toBeVisible();
   expect(await download(page)).toEqual(Buffer.from(oracle.all));
   expect(legacyRequests).toEqual([]);
+  expect(separateDetailReads).toEqual([]);
   await response.scrollIntoViewIfNeeded();
   await capture(page, info, 'input-successor-saved-diff-current.png');
 });
