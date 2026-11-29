@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 
 // A keyboard can shrink or pan the visual viewport without resizing the layout
 // viewport. Keep the open composer in that visible area without remounting it.
-export function useComposerViewport(): CSSProperties {
+export function useComposerViewport(focusWithin = '.new-goal-composer, .inbox-composer'): CSSProperties {
   const read = () => ({
     '--composer-height': `${window.visualViewport?.height ?? window.innerHeight}px`,
     '--composer-top': `${window.visualViewport?.offsetTop ?? 0}px`,
@@ -14,7 +14,7 @@ export function useComposerViewport(): CSSProperties {
     const update = () => setStyle(read());
     const revealFocus = () => {
       const focused = document.activeElement;
-      if (focused instanceof HTMLElement && focused.closest('.new-goal-composer, .inbox-composer')) {
+      if (focused instanceof HTMLElement && focused.closest(focusWithin)) {
         focused.scrollIntoView({ block: 'nearest' });
       }
     };
@@ -32,6 +32,6 @@ export function useComposerViewport(): CSSProperties {
       viewport?.removeEventListener('resize', resize);
       viewport?.removeEventListener('scroll', update);
     };
-  }, []);
+  }, [focusWithin]);
   return style;
 }

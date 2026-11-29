@@ -9,6 +9,7 @@ import { DraftImages, markdownImages } from '../utils/promptImages';
 import { hasPromptContent } from '../utils/goalPrompt';
 import ComposerWindow from './ComposerWindow';
 import { validateAttachmentNames } from '../utils/goalAttachments';
+import { fileDropHandlers } from '../utils/fileDrop';
 
 export default function ComposeJob({ open, onClose, id, onRemove, active = true, onActivate, onSendingChange }: {
   open: boolean;
@@ -99,8 +100,13 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
     // The Select schedules its own focus restoration when a popup option is clicked.
     window.setTimeout(() => subjectInput.current?.focus(), 0);
   };
+  const addFiles = (attached: File[]) => {
+    if (sending.current || !attached.length) return;
+    const next = [...files, ...attached];
+    try { validateAttachmentNames([...next, ...images.files()]); setFiles(next); setError(undefined); } catch (reason) { setError((reason as Error).message); }
+  };
   return <ConfigProvider tooltip={{ classNames: { root: 'inbox-composer-desktop-tooltip' } }}><ComposerWindow open={open} label="New message" title={subject.trim() || 'New message'} active={active} busy={busy} onActivate={onActivate} onClose={close}>
-    {collapsed => <form hidden={collapsed} onPointerDown={onActivate} onSubmit={event => { event.preventDefault(); void send(); }} onKeyDownCapture={event => {
+    {collapsed => <form hidden={collapsed} {...fileDropHandlers(addFiles, !busy)} onPointerDown={onActivate} onSubmit={event => { event.preventDefault(); void send(); }} onKeyDownCapture={event => {
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
         event.preventDefault();
         event.stopPropagation();
@@ -126,12 +132,10 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
         <div id={`${fieldId}-formatting`} ref={setFormattingContainer} hidden={!formattingOpen} />
         <div className="inbox-compose-actions">
           <Tooltip title="Send (Ctrl or ⌘ + Enter)"><Button type="primary" shape="round" htmlType="submit" aria-label="Send" aria-keyshortcuts="Control+Enter Meta+Enter" aria-busy={busy} loading={busy} disabled={busy || !!inbox.registry.error}>Send</Button></Tooltip>
-          <Tooltip title="Formatting options" styles={{ root: { pointerEvents: 'none' } }}><Button type="text" aria-label="Formatting options" aria-expanded={formattingOpen} aria-controls={`${fieldId}-formatting`} disabled={busy} onMouseDown={event => event.preventDefault()} onClick={() => setFormattingOpen(value => !value)}>Aa</Button></Tooltip>
+          <Tooltip title={formattingOpen ? null : 'Formatting options'}><Button type="text" aria-label="Formatting options" aria-expanded={formattingOpen} aria-controls={`${fieldId}-formatting`} disabled={busy} onMouseDown={event => event.preventDefault()} onClick={() => setFormattingOpen(value => !value)}>Aa</Button></Tooltip>
           <input ref={fileInput} hidden type="file" multiple disabled={busy} aria-label="Job attachments" onChange={event => {
-            if (sending.current) return;
-            const next = [...files, ...Array.from(event.target.files ?? [])];
-            try { validateAttachmentNames([...next, ...images.files()]); setFiles(next); setError(undefined); } catch (reason) { setError((reason as Error).message); }
-            event.target.value = '';
+            addFiles(Array.from(event.currentTarget.files ?? []));
+            event.currentTarget.value = '';
           }} />
           <Tooltip title="Attach files"><Button type="text" icon={<PaperClipOutlined aria-hidden />} aria-label="Attach files" disabled={busy} onClick={() => fileInput.current?.click()} /></Tooltip>
           <Tooltip title="Discard draft"><Button className="inbox-compose-discard" type="text" icon={<DeleteOutlined aria-hidden />} aria-label="Discard draft" disabled={busy} onClick={() => { if (onRemove) remove(); else { reset(); onClose(); } }} /></Tooltip>

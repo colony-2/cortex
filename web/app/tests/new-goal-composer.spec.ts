@@ -79,6 +79,40 @@ test('CX-01 CX-02 CX-03 desktop size and phone takeover preserve one draft acros
   await page.screenshot({ path: testInfo.outputPath('desktop-composer-tooltip.png'), animations: 'disabled' });
 });
 
+test('CX-03 first phone layout fits after desktop header hover', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const dialog = await openComposer(page);
+  await page.getByRole('link', { name: 'Settings', exact: true }).hover();
+  const settingsTooltip = page.getByRole('tooltip', { name: 'Settings', exact: true });
+  const settingsPopup = page.locator('.ant-tooltip').filter({ has: settingsTooltip });
+  await expect(settingsTooltip).toBeInViewport();
+  await expect(settingsPopup).toHaveCSS('position', 'fixed');
+  await expect(settingsPopup).toHaveCSS('opacity', '1');
+  await page.screenshot({ path: testInfo.outputPath('desktop-settings-tooltip.png'), animations: 'disabled' });
+
+  const resize = await page.evaluateHandle(() => ({
+    layout: new Promise(resolve => window.addEventListener('resize', () => {
+      const width = innerWidth;
+      const scrollWidth = document.documentElement.scrollWidth;
+      const outside = scrollWidth > width ? [...document.querySelectorAll('body *')].flatMap(element => {
+        const bounds = element.getBoundingClientRect();
+        return bounds.width && bounds.right > width ? [{ className: element.getAttribute('class'), right: bounds.right }] : [];
+      }) : [];
+      const visibleTooltips = [...document.querySelectorAll('[role="tooltip"]')].filter(element =>
+        element.getBoundingClientRect().width > 0 && getComputedStyle(element).visibility !== 'hidden'
+      ).map(element => element.textContent);
+      resolve({ width, scrollWidth, outside, visibleTooltips });
+    }, { once: true })),
+  }));
+  await page.setViewportSize({ width: 320, height: 844 });
+  const layout = await resize.evaluate(result => result.layout);
+  await resize.dispose();
+  await attachJSON(testInfo, 'first-phone-layout', layout);
+  expect(layout, 'Phone takeover must fit without lingering desktop hints').toMatchObject({ width: 320, scrollWidth: 320, visibleTooltips: [] });
+  await expect.poll(() => dialog.boundingBox()).toEqual({ x: 0, y: 0, width: 320, height: 844 });
+  await page.screenshot({ path: testInfo.outputPath('phone-after-header-hover.png'), animations: 'disabled' });
+});
+
 test('CX-04 CX-06 long content scrolls under reachable actions and Escape restores opener focus', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 400 });
   await page.goto('/project/composer/jobs');
@@ -507,8 +541,19 @@ for (const [label, markdown] of [
   const dialog = await openComposer(page);
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
   await prompt.fill('Marker'); await prompt.press('ControlOrMeta+a');
+  const formattingHint = page.getByRole('tooltip', { name: 'Formatting options', exact: true });
+  if (label === 'Italic') {
+    await formattingToggle(dialog).hover();
+    await expect(formattingHint).toBeVisible();
+    await expect(page.locator('.ant-tooltip').filter({ has: formattingHint })).toHaveCSS('pointer-events', 'none');
+  }
   await openFormatting(dialog);
+  if (label === 'Italic') await expect(formattingHint).toBeHidden();
   await dialog.getByRole('button', { name: label, exact: true }).click();
+  if (label === 'Italic') {
+    await expect(page.getByRole('tooltip', { name: 'Italic', exact: true })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('rich-italic.png'), animations: 'disabled' });
+  }
   if (label === 'Link') {
     await expect(prompt.locator('a')).toHaveAttribute('href', 'https://example.com');
     await page.screenshot({ path: testInfo.outputPath('rich-link.png'), animations: 'disabled' });

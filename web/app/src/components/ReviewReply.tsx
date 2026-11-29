@@ -9,6 +9,7 @@ import { useReviewV2 } from '../hooks/useReviewV2';
 import { useCompact } from '../hooks/useCompact';
 import { reviewReplyKey, type ReviewReplyTarget } from '../hooks/useReviewReplyDock';
 import { reviewInboxPath, reviewThreadPath } from '../utils/reviewDocumentLocation';
+import { fileDropHandlers } from '../utils/fileDrop';
 import QuickReviewAction from './QuickReviewAction';
 import ComposerWindow from './ComposerWindow';
 import ReviewV2Settings from './ReviewV2Settings';
@@ -177,6 +178,11 @@ export default function ReviewReply({ tenant,job,reviewId,controller,onPopout,do
   const contributionError=selected?reviewV2ContributionError(request,selected,feedback,files.length):undefined;
   const draftConflict=(policy?.mode==='forbidden'&&feedback!=='')||(!allowUploads&&files.length>0)?contributionError:undefined;
   const ready=phase==='actionable';
+  const addFiles = (attached: File[]) => {
+    if (!allowUploads || !ready || submitBusy.current || !attached.length) return;
+    setFiles(previous=>[...previous,...attached]);
+    setSubmitError('');
+  };
   const check=(id:string,note:string,uploads:File[])=>{
     const selected=request.directions.find(d=>d.id===id);
     const contributionError=selected?reviewV2ContributionError(request,selected,note,uploads.length):undefined;
@@ -235,7 +241,7 @@ export default function ReviewReply({ tenant,job,reviewId,controller,onPopout,do
         return <div key={id}>{setting?.label??id}: <code>{JSON.stringify(value)}</code> · {direction&&setting?.applies_to.includes(direction)?'Will be sent with this action':`Retained locally; applies to ${setting?.applies_to.map(id=>request.directions.find(d=>d.id===id)?.label??id).join(', ')}`}</div>;
       })}
       {!composing&&(feedback!==''||files.length>0)&&<p>Unsent feedback draft retained. Choose a feedback action to edit it.</p>}
-      {composing && <section aria-label="Response composer" className="review-v2-composer">
+      {composing && <section aria-label="Response composer" className="review-v2-composer" {...fileDropHandlers(addFiles, allowUploads && ready)}>
         <header className={`review-v2-composer-header${docked ? ' inbox-compose-fields' : ''}`}>
           <Dropdown trigger={['click']} disabled={!ready} menu={{
             selectable:true, selectedKeys:[selected.id],
@@ -266,10 +272,8 @@ export default function ReviewReply({ tenant,job,reviewId,controller,onPopout,do
             aria-label={`Send · ${selected.label}`} aria-keyshortcuts="Control+Enter Meta+Enter" onClick={()=>void submit(selected.id)}>Send</Button></Tooltip>
           {allowUploads && <>
             <input ref={fileInput} aria-label="Attach notes" id={filesId} type="file" multiple hidden onChange={event=>{
-              const attached=Array.from(event.currentTarget.files??[]);
-              if(attached.length) setFiles(previous=>[...previous,...attached]);
+              addFiles(Array.from(event.currentTarget.files??[]));
               event.currentTarget.value='';
-              setSubmitError('');
             }} />
             <Tooltip title="Attach notes"><Button type="text" icon={<PaperClipOutlined aria-hidden />} aria-label="Attach files to response" onClick={()=>fileInput.current?.click()} /></Tooltip>
           </>}

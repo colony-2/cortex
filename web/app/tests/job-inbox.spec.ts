@@ -1,8 +1,25 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
 import { authorizeV2, reviewV2BrowserFixture, v2Selected } from './helpers/reviewV2';
 import { cellFixture } from './helpers/cells';
 import { openTenantSwitcher } from './helpers/inbox';
 import { jobStatusValue } from '../src/utils/jobStatus';
+
+async function dropFiles(target: Locator, ...names: string[]) {
+  const consumed = await target.evaluate((element, names) => {
+    const dataTransfer = new DataTransfer();
+    for (const name of names) dataTransfer.items.add(new File(['Attachment content'], name, { type: 'text/plain' }));
+    const options = { bubbles: true, cancelable: true, dataTransfer };
+    return ['dragover', 'drop'].map(type => !element.dispatchEvent(new DragEvent(type, options)));
+  }, names);
+  expect(consumed).toEqual([true, true]);
+}
+
+async function capture(page: Page, name: string) {
+  if (!process.env.CORTEX_INBOX_SCREENSHOTS) return;
+  mkdirSync(process.env.CORTEX_INBOX_SCREENSHOTS, { recursive: true });
+  await page.screenshot({ path: `${process.env.CORTEX_INBOX_SCREENSHOTS}/${name}.png`, animations: 'disabled' });
+}
 
 async function inboxFixture(page: Page, withRequirements = false) {
   const review = await reviewV2BrowserFixture(page, true);
@@ -11,7 +28,7 @@ async function inboxFixture(page: Page, withRequirements = false) {
     const cell = cells[index < 8 ? 0 : (index - 8) % 39 + 1];
     return { tenant_id: 'v2', job_id: index === 0 ? 'one' : `job-${index}`, goal_id: 'same-goal', cell_id: cell.id, cell_name: cell.name, repo: cell.repo, execution: withRequirements && index === 0 ? { status: 'specified', source: 'yield', published: true, demand: { effective: { base: 'linux', resources: { cpu: '4', memory: '8Gi' }, capabilities: ['browser'] } } } : undefined, title: index === 0 ? 'Make reviews easier to read' : `Improve ${cell.name} workflow`, prompt: 'Keep the current request in focus and the conversation close by.', status: index < 24 ? 'READY' : 'COMPLETED', store: index < 24 ? 'ACTIVE' : 'ARCHIVED', archived_at: index < 24 ? undefined : '2026-11-21T12:00:00Z', created_at: '2026-11-20T10:00:00Z', inboxArchived: index >= 44 };
   });
-  const state = { jobs, submissions: [] as any[], jobReads: [] as URLSearchParams[], withoutReviews: new Set<string>() };
+  const state = { jobs, submissions: [] as any[], submittedFilenames: [] as string[][], jobReads: [] as URLSearchParams[], withoutReviews: new Set<string>() };
   await page.route(/\/jobs\/one(?:\?.*)?$/, route => route.fulfill({ json: jobs[0] }));
   await page.route(/\/api\/projects\/v2\/cells(?:\/[^/?]+)?(?:\?.*)?$/, route => {
     const selected = new URL(route.request().url()).pathname.split('/')[5];
@@ -31,7 +48,12 @@ async function inboxFixture(page: Page, withRequirements = false) {
   });
   await page.route('**/api/projects/v2/jobs', async route => {
     if (route.request().method() !== 'POST') return route.fallback();
-    const body = route.request().postDataJSON(); state.submissions.push(body);
+    const request = route.request();
+    if (request.headers()['content-type']?.startsWith('multipart/form-data')) {
+      const body = request.postData()!;
+      state.submissions.push(JSON.parse(body.match(/name="submission"\r\n\r\n([^\r]*)/)![1]));
+      state.submittedFilenames.push(JSON.parse(body.match(/name="filenames"\r\n\r\n([^\r]*)/)![1]));
+    } else state.submissions.push(request.postDataJSON());
     return route.fulfill({ json: { tenant_id: 'v2', job_id: `submitted-${state.submissions.length}`, goal_id: 'opaque', cell_id: 'cell-platform', cell_name: 'platform', repo: cells[0].repo } });
   });
   await page.route('**/api/projects/v2/user-inputs/pending', route => route.fulfill({ json: state.jobs.filter(job => !job.inboxArchived && !state.withoutReviews.has(job.job_id) && job.status === 'READY' && (job.job_id !== 'one' || review.state.pending)).map(job => ({ ...job, id: job.job_id, client_payload_revision: 1, request_id: job.job_id === 'one' ? review.state.native : `request-${job.job_id}`, requested_at: withRequirements && job.job_id === 'one' ? '2026-11-22T14:00:00Z' : '2026-11-21T14:00:00Z' })) }));
@@ -391,7 +413,7 @@ test('opens a closed review inline and retains its attachment preview across thr
   expect(reads).toHaveLength(before);
 });
 
-test('popped-out review replies share the dock and keep their draft through navigation', async ({ page }) => {
+test('attachment drops in inline and popped-out replies survive navigation', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const fixture = await inboxFixture(page);
   await page.route('**/api/projects/other/jobs?*', route => route.fulfill({ json: { jobs: [] } }));
@@ -404,21 +426,37 @@ test('popped-out review replies share the dock and keep their draft through navi
   const field = 'Question or requested change (required)';
   await page.getByRole('button', { name: 'New message', exact: true }).click();
   const firstBounds = (await first.boundingBox())!;
+  await first.getByRole('button', { name: 'Minimize composer' }).click();
   await page.getByRole('link', { name: 'platform: Make reviews easier to read', exact: true }).click();
   await v2Selected(page, 0);
+  const inline = page.getByRole('region', { name: 'Response composer', exact: true });
+  await page.getByRole('button', { name: 'Another recipe choice', exact: true }).click();
+  await expect(inline.getByRole('button', { name: 'Attach files to response' })).toHaveCount(0);
+  await dropFiles(inline.getByRole('textbox'), 'not-allowed.txt');
+  await expect(inline.getByText(/not-allowed\.txt/)).toHaveCount(0);
+  await inline.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: 'Ask a question', exact: true }).click();
   await page.getByLabel(field, { exact: true }).fill(feedback);
   await page.getByLabel('Attach notes', { exact: true }).setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Attached notes') });
+  await dropFiles(inline.getByLabel(field, { exact: true }), 'inline.txt');
+  await expect(inline.getByText(/inline\.txt/)).toBeVisible();
+  await expect(inline.getByText(/not-allowed\.txt/)).toHaveCount(0);
+  await inline.getByRole('button', { name: 'Send · Ask a question' }).scrollIntoViewIfNeeded();
+  await capture(page, 'reply-inline-attachments');
   await expect(page.getByText('Draft', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Pop out reply', exact: true }).click();
   await expect(docked.getByLabel(field, { exact: true })).toHaveValue(feedback);
   await expect(docked.getByText(/notes\.txt/)).toBeVisible();
+  await first.getByRole('button', { name: 'Expand composer' }).click();
   expect((await first.boundingBox())!.x).toBe(firstBounds.x);
   const replyBounds = (await docked.boundingBox())!;
   expect(replyBounds.x + replyBounds.width).toBeLessThan(firstBounds.x);
   expect(replyBounds.height).toBe(firstBounds.height);
   const sendBounds = (await docked.getByRole('button', { name: 'Send · Ask a question', exact: true }).boundingBox())!;
   expect(replyBounds.y + replyBounds.height - sendBounds.y - sendBounds.height).toBeLessThan(24);
+  await dropFiles(docked.locator('.review-v2-composer-header'), 'docked.txt');
+  await expect(docked.getByText(/docked\.txt/)).toBeVisible();
+  await capture(page, 'reply-docked-attachments');
   await page.getByRole('navigation', { name: 'Inboxes' }).getByRole('link', { name: 'All', exact: true }).click();
   await expect(docked.getByLabel(field, { exact: true })).toHaveValue(feedback);
   await expect(page.getByRole('link', { name: 'platform: Make reviews easier to read', exact: true }).getByText('Draft', { exact: true })).toBeVisible();
@@ -429,15 +467,22 @@ test('popped-out review replies share the dock and keep their draft through navi
   await expect(docked.getByLabel(field, { exact: true })).toHaveValue(feedback);
   await docked.getByRole('button', { name: 'Maximize composer', exact: true }).click();
   await expect(docked).toHaveClass(/maximized/);
+  await dropFiles(docked.locator('.review-reply-footer'), 'maximized.txt');
+  await expect(docked.getByText(/maximized\.txt/)).toBeVisible();
   await docked.getByRole('button', { name: 'Restore composer size', exact: true }).click();
   await docked.getByRole('button', { name: 'Return reply to thread', exact: true }).click();
   await expect(page).toHaveURL(/\/jobs\/one\/story\?/);
   await expect(docked).toHaveCount(0);
   await first.getByRole('button', { name: 'Minimize composer' }).click();
-  const inline = page.getByRole('region', { name: 'Response composer', exact: true });
   await expect(inline.getByLabel(field, { exact: true })).toHaveValue(feedback);
-  await expect(inline.getByText(/notes\.txt/)).toBeVisible();
+  for (const name of ['notes.txt', 'inline.txt', 'docked.txt', 'maximized.txt']) {
+    await expect(inline.getByText(`${name} (`, { exact: false })).toBeVisible();
+  }
+  const send = page.waitForRequest('**/reviews/one/respond');
   await inline.getByLabel(field, { exact: true }).press('Control+Enter');
+  expect((await send).postData()?.match(/filename="[^"]+"/g)).toEqual([
+    'filename="notes.txt"', 'filename="inline.txt"', 'filename="docked.txt"', 'filename="maximized.txt"',
+  ]);
   await expect.poll(() => fixture.state.submits.length).toBe(1);
   expect(fixture.state.submits[0].response.feedback).toBe(feedback);
 });
@@ -587,7 +632,50 @@ for (const width of [390, 767, 768, 800]) test(`responsive inbox and story at ${
   if (width === 390) await page.screenshot({ path: test.info().outputPath('inbox-review-phone.png') });
 });
 
-test('New message docks independent composers, saves drafts and sends the restored message', async ({ page }) => {
+for (const width of [390, 1440]) test(`archive confirmation uses the correct layout at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  const fixture = await inboxFixture(page);
+  Object.assign(fixture.jobs[24], { completion_status: 'success' });
+  const archived: string[] = [];
+  await page.route(/\/jobs\/(one|job-24)$/, route => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
+    archived.push(id);
+    fixture.jobs.find(job => job.job_id === id)!.inboxArchived = true;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/project/v2/jobs?inbox=all');
+  const select = page.getByRole('checkbox', { name: 'Select job one', exact: true });
+  const archive = page.getByRole('button', { name: 'Archive selected' });
+  await select.check();
+  await archive.click();
+  const dialog = page.getByRole('dialog', { name: 'Archive job?' });
+  await expect(dialog.getByRole('textbox', { name: 'Cancellation message (optional)' })).toBeVisible();
+  await expect(dialog).not.toHaveClass(/zoom-(appear|enter)/);
+  if (width < 768) {
+    await expect.poll(() => dialog.boundingBox()).toEqual({ x: 0, y: 0, width, height: 844 });
+    await expect.poll(() => dialog.locator('.ant-modal-content').boundingBox()).toEqual({ x: 0, y: 0, width, height: 844 });
+    const footer = (await dialog.locator('.ant-modal-footer').boundingBox())!;
+    expect(footer.y + footer.height).toBe(844);
+  } else {
+    const bounds = (await dialog.boundingBox())!;
+    expect(bounds.x).toBeGreaterThan(0);
+    expect(bounds.width).toBeLessThan(width);
+    expect(bounds.y).toBeGreaterThan(0);
+  }
+  await expect(dialog.getByRole('button', { name: 'Archive job', exact: true })).toBeInViewport();
+  expect(archived).toEqual([]);
+  await capture(page, `archive-${width}-confirmation`);
+  await dialog.getByRole('button', { name: 'Keep jobs' }).click();
+  await expect(dialog).toHaveCount(0);
+  await select.uncheck();
+  await page.getByRole('checkbox', { name: 'Select job job-24', exact: true }).check();
+  await archive.click();
+  await expect.poll(() => archived).toEqual(['job-24']);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('attachment drops in New message follow picker validation and survive draft restore', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const fixture = await inboxFixture(page);
   await page.goto('/project/v2/jobs');
@@ -610,6 +698,19 @@ test('New message docks independent composers, saves drafts and sends the restor
   await expect(first.getByRole('toolbar', { name: 'Text formatting' })).toBeVisible();
   await first.getByRole('button', { name: 'Markdown source', exact: true }).click();
   await first.getByLabel('Message', { exact: true }).fill('First line\n\nSecond line');
+  await first.getByLabel('Job attachments', { exact: true }).setInputFiles({ name: 'picked.txt', mimeType: 'text/plain', buffer: Buffer.from('Picked') });
+  await dropFiles(first.getByLabel('Subject', { exact: true }), 'picked.txt');
+  await expect(first.getByRole('alert')).toContainText('already attached');
+  await dropFiles(first.getByLabel('Subject', { exact: true }), 'brief.txt', 'checklist.txt');
+  await expect(first.getByRole('list', { name: 'Attachments' }).getByRole('listitem')).toHaveCount(3);
+  await expect(first.getByRole('alert')).toHaveCount(0);
+  const interceptedText = await first.getByLabel('Subject', { exact: true }).evaluate(element => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/plain', 'ordinary text drag');
+    return ['dragover', 'drop'].map(type => !element.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer })));
+  });
+  expect(interceptedText).toEqual([false, false]);
+  await capture(page, 'new-message-docked-attachments');
   await newMessage.click();
   await expect(composers).toHaveCount(2);
   const second = composers.last();
@@ -621,6 +722,8 @@ test('New message docks independent composers, saves drafts and sends the restor
   await expect(composers).toHaveCount(1);
   await first.getByRole('button', { name: 'Maximize composer' }).click();
   await expect(first).toHaveClass(/maximized/);
+  await dropFiles(first.getByLabel('Message', { exact: true }), 'wide.txt');
+  await expect(first.getByText('wide.txt', { exact: true })).toBeVisible();
   await page.route('**/api/projects/v2/jobs', route => route.abort('connectionreset'), { times: 1 });
   await first.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(first.getByRole('status')).toHaveText('request failed');
@@ -631,6 +734,7 @@ test('New message docks independent composers, saves drafts and sends the restor
   await expect(page.getByText('Discard this draft')).toHaveCount(0);
   await page.getByRole('button', { name: 'Inbox request', exact: true }).click();
   await expect(composers.getByLabel('Message', { exact: true })).toContainText(/First line[\s\S]*Second line/);
+  await expect(composers.getByRole('list', { name: 'Attachments' }).getByRole('listitem')).toHaveCount(4);
   await composers.getByLabel('Message', { exact: true }).press('Control+Enter');
   await expect(page.getByText('Message sent', { exact: true })).toBeVisible();
   await expect(composers).toHaveCount(0);
@@ -638,6 +742,7 @@ test('New message docks independent composers, saves drafts and sends the restor
   await expect.poll(() => fixture.submissions.length).toBe(1);
   expect(fixture.submissions[0].title).toBe('Inbox request');
   expect(fixture.submissions[0].inputs.prompt).toBe('First line\n\nSecond line');
+  expect(fixture.submittedFilenames).toEqual([['picked.txt', 'brief.txt', 'checklist.txt', 'wide.txt']]);
   expect(fixture.submissions[0]).not.toHaveProperty('job_id');
   expect(fixture.submissions[0]).not.toHaveProperty('request_id');
 });
@@ -675,6 +780,9 @@ test('mobile inbox and full-screen composers retain drafts and keep one window v
   await expect(body).toHaveCSS('font-size', '16px');
   await body.fill('Compose at full width.');
   await expect.poll(() => windows.boundingBox()).toEqual(fullScreen);
+  await dropFiles(body, 'mobile-brief.txt');
+  await expect(windows.getByText('mobile-brief.txt', { exact: true })).toBeVisible();
+  await capture(page, 'new-message-mobile-attachments');
   await windows.getByRole('button', { name: 'Close composer' }).click();
   await expect(windows.getByLabel('Subject', { exact: true })).toHaveValue('First draft');
   await windows.getByRole('button', { name: 'Close composer' }).click();
@@ -712,11 +820,15 @@ test('mobile inbox and full-screen composers retain drafts and keep one window v
   const editor = reply.getByLabel('Question or requested change (required)');
   await expect(editor).toHaveCSS('font-size', '16px');
   await editor.fill('Keep this mobile reply.');
+  await dropFiles(editor, 'mobile-reply.txt');
+  await expect(reply.getByText(/mobile-reply\.txt/)).toBeVisible();
+  await capture(page, 'reply-mobile-attachments');
   await reply.getByRole('button', { name: 'Close composer' }).click();
   await expect(reply).toHaveCount(0);
   await openFolder('Drafts');
   await page.getByRole('link', { name: /Review response · Keep this mobile reply/ }).click();
   await expect(editor).toHaveValue('Keep this mobile reply.');
+  await expect(reply.getByText(/mobile-reply\.txt/)).toBeVisible();
   await editor.press('Meta+Enter');
   await expect(page.getByText('Response submitted', { exact: true })).toBeVisible();
   await expect(reply).toHaveCount(0);

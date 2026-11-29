@@ -212,8 +212,8 @@ function InboxShell({ defaultTenantId }: { defaultTenantId: string }) {
           onChange={event => showThreadList ? searchThreads(event.target.value) : setSearchDraft(event.target.value)}
           onPressEnter={() => { if (!showThreadList && searchDraft.trim()) searchThreads(searchDraft.trim()); }} />
         <div className="inbox-header-actions">
-          <Tooltip title="Runners"><Link className="inbox-settings" aria-label="Runners" to={`/project/${encodeURIComponent(tenantId)}/runners`}><CloudServerOutlined /></Link></Tooltip>
-          <Tooltip title="Settings" styles={{ root: { position: 'fixed' } }}><Link className="inbox-settings" aria-label="Settings" to={`/project/${encodeURIComponent(tenantId)}/admin`}><SettingOutlined /></Link></Tooltip>
+          <Tooltip title="Runners" classNames={{ root: 'inbox-header-tooltip' }}><Link className="inbox-settings" aria-label="Runners" to={`/project/${encodeURIComponent(tenantId)}/runners`}><CloudServerOutlined /></Link></Tooltip>
+          <Tooltip title="Settings" classNames={{ root: 'inbox-header-tooltip' }}><Link className="inbox-settings" aria-label="Settings" to={`/project/${encodeURIComponent(tenantId)}/admin`}><SettingOutlined /></Link></Tooltip>
           <AccountMenu tenant={tenantId} onSwitchTenant={applyTenant} onLogout={handleLogout} />
         </div>
       </Header>

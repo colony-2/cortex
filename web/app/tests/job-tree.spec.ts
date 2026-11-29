@@ -543,7 +543,36 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
   await dialog.getByRole('textbox',{name:'Cancellation message (optional)'}).fill(' Stop selected job ');
   await expect(dialog).not.toHaveClass(/zoom-(appear|enter)/);
   await expect(page.locator('.ant-modal-mask')).not.toHaveClass(/fade-(appear|enter)/);
+  if (width === 390) {
+   await expect.poll(() => dialog.boundingBox()).toEqual({x:0,y:0,width,height:1000});
+   await expect.poll(() => dialog.locator('.ant-modal-content').boundingBox()).toEqual({x:0,y:0,width,height:1000});
+   const footer = (await dialog.locator('.ant-modal-footer').boundingBox())!;
+   expect(footer.y + footer.height).toBe(1000);
+  } else {
+   const bounds = (await dialog.boundingBox())!;
+   expect(bounds.x).toBeGreaterThan(0);
+   expect(bounds.width).toBeLessThan(width);
+   expect(bounds.y).toBeGreaterThan(0);
+  }
   await capture(page,`cancel-${width}-${route.startsWith('story')?'dag':'tree'}-confirmation`);
+  if (width === 390) {
+   await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, 'height', { configurable: true, value: 280 });
+    viewport.dispatchEvent(new Event('resize'));
+    Object.defineProperty(viewport, 'offsetTop', { configurable: true, value: 35 });
+    viewport.dispatchEvent(new Event('scroll'));
+   });
+   await expect.poll(() => dialog.locator('.ant-modal-content').boundingBox()).toEqual({x:0,y:35,width,height:280});
+   const reason = dialog.getByRole('textbox',{name:'Cancellation message (optional)'});
+   await expect(reason).toBeFocused();
+   await expect(reason).toBeInViewport();
+   const body = dialog.locator('.ant-modal-body');
+   expect(await body.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+   const confirm = (await dialog.getByRole('button',{name:'Cancel job',exact:true}).boundingBox())!;
+   expect(confirm.y + confirm.height).toBeLessThanOrEqual(315);
+   expect(confirm.y).toBeGreaterThan(35);
+  }
   await dialog.getByRole('button',{name:'Cancel job',exact:true}).focus();await page.keyboard.press('Enter');
   await expect(dialog).toHaveCount(0);expect(submitted).toBe(true);
   expect(mutations).toEqual([{tenant:'demo',job:'middle',reason:'Stop selected job'}]);

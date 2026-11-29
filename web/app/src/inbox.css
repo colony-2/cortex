@@ -8,6 +8,7 @@
 .inbox-rail .app-brand { padding-inline:4px; gap:2px; font-size:16px; }
 .inbox-rail .inbox-navigation-toggle.ant-btn { width:24px; }
 .inbox-header-actions { display:flex; align-items:center; gap:4px; padding-inline-start:12px; }
+.ant-tooltip.inbox-header-tooltip { position:fixed; }
 @media (min-width:768px) {
  html:has(.app-shell) { scroll-padding-top:64px; }
  .app-shell .app-header.ant-layout-header { position:sticky; top:0; z-index:35; }
@@ -155,6 +156,7 @@
  .app-shell .app-brand { font-size:18px; padding:0; }
  .inbox-header-actions { grid-row:1; grid-column:2; padding:0; }
  .inbox-thread-search.ant-input-affix-wrapper { grid-row:2; grid-column:1 / -1; max-width:none; }
+ .app-shell .desktop-navigation.ant-layout-sider { display:none; }
  .app-shell .app-content { border-radius:0; }
  .ant-drawer-body:has(.inbox-navigation) { padding:8px; overflow:hidden; }
  .inbox-navigation { height:100%; }
@@ -245,7 +247,7 @@
 .inbox-compose-attachments li { display:flex; align-items:center; gap:6px; min-width:0; max-width:100%; padding-inline:8px 2px; border-radius:6px; background:#eef3f9; }
 .inbox-compose-attachments li > span:not(.anticon) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .inbox-composer footer { flex:none; padding:8px 14px 12px; }
-.ant-tooltip.inbox-composer-desktop-tooltip { position:fixed; }
+.ant-tooltip.inbox-composer-desktop-tooltip { position:fixed; pointer-events:none; }
 .inbox-compose-actions { display:flex; align-items:center; gap:4px; }
 .inbox-compose-actions .inbox-compose-discard { margin-inline-start:auto; }
 .inbox-compose-actions .ant-btn[aria-expanded="true"] { background:#e4edf8; }
@@ -256,7 +258,8 @@
 .inbox-compose-body .goal-editor-surface:focus,
 .inbox-compose-body .goal-editor-surface [contenteditable]:focus { outline:none; box-shadow:none; }
 @media(max-width:767px) {
- .ant-tooltip.inbox-composer-desktop-tooltip { display:none; }
+ .ant-tooltip.inbox-composer-desktop-tooltip,
+ html:has(.inbox-composer.active:not([hidden])) .ant-tooltip.inbox-header-tooltip { display:none; }
  html:has(.inbox-composer.active:not([hidden])) { overflow:hidden; }
  .inbox-composer-dock { inset:auto 0 0; padding-inline:8px; }
  .inbox-composer:not([hidden]) { flex:0 0 min(275px, 100%); }
@@ -274,6 +277,26 @@
  .review-reply-window-body .review-feedback-size::after { font-size:16px; }
  .inbox-composer footer,.review-reply-footer { padding-bottom:max(12px,env(safe-area-inset-bottom)); }
  .inbox-composer .ant-btn { min-height:44px; min-width:44px; }
+ .job-action-dialog-wrap.ant-modal-wrap { overflow:hidden; }
+ .job-action-dialog.ant-modal {
+   top:var(--composer-top,0px); width:100% !important; max-width:none; height:var(--composer-height,100dvh);
+   padding:0; margin:0;
+ }
+ .job-action-dialog.ant-modal .ant-modal-content {
+   display:flex; flex-direction:column; height:var(--composer-height,100dvh); padding:0; border-radius:0; box-shadow:none;
+ }
+ .job-action-dialog .ant-modal-header { flex:none; margin:0; padding:max(16px,env(safe-area-inset-top)) 60px 16px max(16px,env(safe-area-inset-left)); }
+ .job-action-dialog.ant-modal .ant-modal-body {
+   flex:1; min-height:0; max-height:none; overflow:auto; overscroll-behavior:contain;
+   padding:0 max(16px,env(safe-area-inset-right)) 16px max(16px,env(safe-area-inset-left));
+ }
+ .job-action-dialog .ant-modal-footer {
+   flex:none; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin:0; border-top:1px solid #e5e7eb;
+   padding:12px max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+ }
+ .job-action-dialog .ant-modal-footer .ant-btn { min-height:44px; margin-inline-start:0; }
+ .job-action-dialog .ant-modal-close { width:44px; height:44px; top:max(8px,env(safe-area-inset-top)); right:max(8px,env(safe-area-inset-right)); }
+ .job-action-dialog textarea { font-size:16px; }
 }
 
 @container (max-width: 720px) {
