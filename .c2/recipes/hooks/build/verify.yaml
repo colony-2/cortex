@@ -3,24 +3,26 @@
 id: cortex-build-verify
 version: "1.0.0"
 desc: Verify Cortex on each supported native worker base.
-sequence:
-  - id: ubuntu-amd64
-    include: ./verify-suite.yaml
-    execution_needs:
-      base: 'ubuntu*amd64'
-      packages: &linux-browser-packages
-        - nix:github:NixOS/nixpkgs/2ad48bb4ab952d317de4a966aa0af5822c5d3d34#chromium
-        - nix:github:NixOS/nixpkgs/2ad48bb4ab952d317de4a966aa0af5822c5d3d34#nix
-        - nix:github:NixOS/nixpkgs/2ad48bb4ab952d317de4a966aa0af5822c5d3d34#dejavu_fonts
-  - id: ubuntu-arm64
-    include: ./verify-suite.yaml
-    execution_needs:
-      base: 'ubuntu*arm64'
-      packages: *linux-browser-packages
-  - id: macos-arm64
-    include: ./verify-suite.yaml
-    execution_needs:
-      base: 'macos*arm64'
+parallel:
+  mode: wait_all
+  branches:
+    - id: ubuntu-amd64
+      include: ./verify-suite.yaml
+      execution_needs:
+        base: 'ubuntu*amd64'
+        packages: &linux-browser-packages
+          - nix:github:NixOS/nixpkgs/2ad48bb4ab952d317de4a966aa0af5822c5d3d34#chromium
+          - nix:github:NixOS/nixpkgs/2ad48bb4ab952d317de4a966aa0af5822c5d3d34#nix
+          - nix:github:NixOS/nixpkgs/2ad48bb4ab952d317de4a966aa0af5822c5d3d34#dejavu_fonts
+    - id: ubuntu-arm64
+      include: ./verify-suite.yaml
+      execution_needs:
+        base: 'ubuntu*arm64'
+        packages: *linux-browser-packages
+    - id: macos-arm64
+      include: ./verify-suite.yaml
+      execution_needs:
+        base: 'macos*arm64'
 outputs:
   api_version: c2.build-hook/v1
   status: passed
