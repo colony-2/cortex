@@ -39,7 +39,7 @@ export default function GoalPromptEditor({ id, value = '', onChange, disabled, i
     const button = <Button key={label} aria-label={Icon ? label : undefined} icon={Icon && <Icon aria-hidden />}
       size={formatting ? 'small' : undefined} type={formatting ? 'text' : 'default'} disabled={disabled}
       onMouseDown={event => event.preventDefault()} onClick={action}>{!Icon && label}</Button>;
-    return Icon ? <Tooltip key={label} title={label}>{button}</Tooltip> : button;
+    return Icon ? <Tooltip key={label} title={label} styles={{ root: { pointerEvents: 'none' } }}>{button}</Tooltip> : button;
   };
   const formatButton = ([label, command]: typeof formats[number]) => toolbarButton(label, () => {
     if (!locked()) editor.current?.applyMarkdownFormat(command);

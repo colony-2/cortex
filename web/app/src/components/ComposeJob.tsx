@@ -126,7 +126,7 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
         <div id={`${fieldId}-formatting`} ref={setFormattingContainer} hidden={!formattingOpen} />
         <div className="inbox-compose-actions">
           <Tooltip title="Send (Ctrl or ⌘ + Enter)"><Button type="primary" shape="round" htmlType="submit" aria-label="Send" aria-keyshortcuts="Control+Enter Meta+Enter" aria-busy={busy} loading={busy} disabled={busy || !!inbox.registry.error}>Send</Button></Tooltip>
-          <Tooltip title="Formatting options"><Button type="text" aria-label="Formatting options" aria-expanded={formattingOpen} aria-controls={`${fieldId}-formatting`} disabled={busy} onMouseDown={event => event.preventDefault()} onClick={() => setFormattingOpen(value => !value)}>Aa</Button></Tooltip>
+          <Tooltip title="Formatting options" styles={{ root: { pointerEvents: 'none' } }}><Button type="text" aria-label="Formatting options" aria-expanded={formattingOpen} aria-controls={`${fieldId}-formatting`} disabled={busy} onMouseDown={event => event.preventDefault()} onClick={() => setFormattingOpen(value => !value)}>Aa</Button></Tooltip>
           <input ref={fileInput} hidden type="file" multiple disabled={busy} aria-label="Job attachments" onChange={event => {
             if (sending.current) return;
             const next = [...files, ...Array.from(event.target.files ?? [])];
