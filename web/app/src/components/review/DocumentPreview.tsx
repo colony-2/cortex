@@ -1,8 +1,7 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Button, Radio, Space } from 'antd';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { useEffect } from 'react';
 import { decodeText, TEXT_LIMIT, hexDump, loadDocument, structuredAllowed, type DocumentData } from './document';
 import { formatJSON, jsonLineErrors } from './structured';
 import DocumentOptions from './DocumentOptions';
@@ -27,6 +26,55 @@ function AttachedImage({ id, name, url, onError }: { id: string; name: string; u
 }
 export type PreviewAttachment = { key: string; name: string; url: string; onError?: (error: unknown) => void };
 export type ResolvePreviewAttachment = (reference: string) => PreviewAttachment | undefined;
+
+interface MarkdownPreviewValue {
+  name: string;
+  resolveAttachment?: ResolvePreviewAttachment;
+  navigation?: PreviewNavigation;
+  scrollToFragment: (fragment: string) => void;
+  setLinkNotice: (notice: string) => void;
+}
+
+const MarkdownPreviewContext = createContext<MarkdownPreviewValue | null>(null);
+
+function useMarkdownPreview() {
+  const preview = useContext(MarkdownPreviewContext);
+  if (!preview) throw new Error('Markdown renderers require a document preview');
+  return preview;
+}
+
+function MarkdownParagraph({ children }: { children?: ReactNode }) {
+  return <div className="review-markdown-paragraph">{children}</div>;
+}
+
+function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
+  const { resolveAttachment } = useMarkdownPreview();
+  const attachment = src && !/^(?:[a-z][a-z\d+.-]*:|\/\/|\/)/i.test(src) ? resolveAttachment?.(src) : undefined;
+  if (!attachment) return <span>Blocked external or ambiguous image: {alt || src}</span>;
+  return <AttachedImage key={JSON.stringify([attachment.key, attachment.url, attachment.name])} id={attachment.key} name={attachment.name} url={attachment.url} onError={attachment.onError} />;
+}
+
+function MarkdownLink({ children, href }: { children?: ReactNode; href?: string }) {
+  const { name, navigation, scrollToFragment, setLinkNotice } = useMarkdownPreview();
+  // href has already passed react-markdown's default URL sanitization.
+  const resolve = () => navigation?.resolve(href || '') || resolveArtifactLink(href || '', name, []);
+  const resolution = resolve();
+  if (resolution.kind === 'browser') return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+  if (resolution.kind === 'target' && navigation?.url) {
+    const url = navigation.url(resolution.key);
+    return url ? <a href={url} onClick={event => {
+      if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault(); navigation.open(resolution.key, resolution.fragment, event.currentTarget);
+    }}>{children}</a> : <span>{children} (unavailable)</span>;
+  }
+  return <button type="button" className="review-artifact-link" onClick={event => {
+    const current = resolve();
+    if (current.kind === 'fragment') { scrollToFragment(current.fragment); return; }
+    if (current.kind === 'target' && navigation?.open(current.key, current.fragment, event.currentTarget)) { setLinkNotice(''); return; }
+    setLinkNotice(`Artifact unavailable: ${current.kind === 'unavailable' ? current.reason : 'outside-context'}`);
+  }}>{children}</button>;
+}
+
 interface Props { htmlContext?: HTMLContext; reviewOptions?: { storedBytes?: number; scrollMarkdownTables?: boolean; details?: ReactNode; actions?: ReactNode }; markdownSource?: boolean; setMarkdownSource?: (source: boolean) => void; data: DocumentData; name: string; dual: boolean; setDual: (value: boolean) => void; resolveAttachment?: ResolvePreviewAttachment; navigation?: PreviewNavigation; navigationIntent?: NavigationIntent }
 export default function DocumentPreview({ htmlContext, reviewOptions, data, name, markdownSource = false, setMarkdownSource, dual, setDual, resolveAttachment, navigation, navigationIntent }: Props) {
   const root = useRef<HTMLDivElement>(null);
@@ -76,33 +124,12 @@ export default function DocumentPreview({ htmlContext, reviewOptions, data, name
       : format === 'binary' ? <><p>Binary preview: first 64 KiB at most.</p><SourceView text={hexDump(data.bytes)} label="Binary bytes" /></>
       : format === 'html' ? <HTMLView key={name} data={data} name={name} context={htmlContext} />
       : format === 'svg' ? <MarkupView key={name} data={data} name={name} />
-      : format === 'markdown' && !markdownSource && structured ? <article tabIndex={0} className="review-markdown" aria-label="Rendered document"><Markdown remarkPlugins={[remarkGfm, artifactHeadingIds]} skipHtml components={{
+      : format === 'markdown' && !markdownSource && structured ? <article tabIndex={0} className="review-markdown" aria-label="Rendered document"><MarkdownPreviewContext.Provider value={{ name, resolveAttachment, navigation, scrollToFragment, setLinkNotice }}><Markdown remarkPlugins={[remarkGfm, artifactHeadingIds]} skipHtml components={{
         ...(reviewOptions?.scrollMarkdownTables ? { table: MarkdownTable } : {}),
-        p: ({ children }) => <div className="review-markdown-paragraph">{children}</div>,
-        a: ({ children, href }) => {
-          // href has already passed react-markdown's default URL sanitization.
-          const resolution = navigation?.resolve(href || '') || resolveArtifactLink(href || '', name, []);
-          if (resolution.kind === 'browser') return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
-          if (resolution.kind === 'target' && navigation?.url) {
-            const url = navigation.url(resolution.key);
-            return url ? <a href={url} onClick={event => {
-              if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-              event.preventDefault(); navigation.open(resolution.key, resolution.fragment, event.currentTarget);
-            }}>{children}</a> : <span>{children} (unavailable)</span>;
-          }
-          return <button type="button" className="review-artifact-link" onClick={event => {
-            const current = navigation?.resolve(href || '') || resolveArtifactLink(href || '', name, []);
-            if (current.kind === 'fragment') { scrollToFragment(current.fragment); return; }
-            if (current.kind === 'target' && navigation?.open(current.key, current.fragment, event.currentTarget)) { setLinkNotice(''); return; }
-            setLinkNotice(`Artifact unavailable: ${current.kind === 'unavailable' ? current.reason : 'outside-context'}`);
-          }}>{children}</button>;
-        },
-        img: ({ src, alt }) => {
-          const attachment = src && !/^(?:[a-z][a-z\d+.-]*:|\/\/|\/)/i.test(src) ? resolveAttachment?.(src) : undefined;
-          if (!attachment) return <span>Blocked external or ambiguous image: {alt || src}</span>;
-          return <AttachedImage key={JSON.stringify([attachment.key, attachment.url])} id={attachment.key} name={attachment.name} url={attachment.url} onError={attachment.onError} />;
-        },
-      }}>{data.text}</Markdown></article>
+        p: MarkdownParagraph,
+        img: MarkdownImage,
+        a: MarkdownLink,
+      }}>{data.text}</Markdown></MarkdownPreviewContext.Provider></article>
       : format === 'diff' && structured && mode !== 'source' ? <DiffView text={data.text} dual={dual} />
       : format === 'json' && structured && mode !== 'source' ? json.error ? <><Alert type="warning" message={`JSON preview unavailable: ${json.error}`} />{source}</> : <details open><summary>Formatted JSON — collapse / expand</summary><SourceView text={json.formatted || ''} label="Formatted JSON" /></details>
       : format === 'jsonl' ? <>{!!lineErrors.length && <Alert type="warning" message={lineErrors.slice(0,100).join('; ')} />}{source}</>

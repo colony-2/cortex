@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test, setNativeZoom, captureNativeZoom } from './helpers/nativeZoom';
+import { openCompose } from './helpers/inbox';
 import { authorizeV2, reviewV2BrowserFixture, v2Path, v2Ids, v2Selected, v2Catalog, v2Attachment, v2Preview, v2Primary, v2ClosePreview } from './helpers/reviewV2';
 
 test.beforeEach(async({page,baseURL})=>authorizeV2(page,baseURL!));
@@ -290,6 +291,82 @@ for(const width of [320,390,980])test(`B12/13 long formatted question, code and 
 
 function selectedReview(reviewId: string) {
   return `${v2Path}?${new URLSearchParams({ review_id: reviewId })}`;
+}
+
+const draftScrollModes = ['new message', 'inline reply', 'popped-out reply'] as const;
+for (const {mode, linked} of draftScrollModes.flatMap(mode => [{mode, linked: false}, {mode, linked: true}])) {
+  const variant = linked ? 'linked' : 'unlinked';
+  test(`draft typing keeps the long review steady: ${mode} (${variant} image)`, async ({page}) => {
+    await page.setViewportSize({width: 1440, height: 1000});
+    const fixture = await reviewV2BrowserFixture(page);
+    const chart = '![Attached layout reference](image.png)';
+    await page.route(url => url.pathname.endsWith('/jobs/producer/stored-document') && url.searchParams.get('name') === 'review/plan.md', route => route.fulfill({
+      contentType: 'text/markdown',
+      body: '# Viewer changes\n\n' + 'Compare the material while keeping your response draft.\n\n'.repeat(35)
+        + `## Layout reference\n\n${linked ? `[${chart}](source.txt)` : chart}\n\n## Notes on the layout\n\nThe review continues below the image.`,
+    }));
+    await page.goto(selectedReview(fixture.state.request.review_id));
+    await v2Selected(page, 0);
+    const article = v2Primary(page).getByRole('article', {name: 'Rendered document'});
+    const image = article.getByRole('img', {name: 'image.png'});
+    const heading = article.getByRole('heading', {name: 'Notes on the layout'});
+    await expect(image).toBeVisible();
+    await image.evaluate(element => (element as HTMLImageElement).decode());
+    if (linked) {
+      await expect(article.getByRole('link').filter({has: page.getByRole('img', {name: 'image.png'})})).toHaveAttribute('href', /[?&]name=review%2Fsource\.txt$/);
+    }
+
+    let editor: Locator;
+    if (mode === 'new message') {
+      editor = (await openCompose(page)).getByLabel('Message', {exact: true});
+    } else {
+      await askQuestion(page);
+      if (mode === 'popped-out reply') await page.getByRole('button', {name: 'Pop out reply'}).click();
+      const reply = mode === 'inline reply' ? page.locator('.review-v2-response') : replyWindow(page);
+      editor = reply.getByLabel('Question or requested change (required)', {exact: true});
+    }
+    await editor.click();
+    if (mode !== 'inline reply') {
+      await heading.evaluate(element => element.scrollIntoView({block: 'center'}));
+    }
+    await expect(editor).toBeFocused();
+    await expect(editor).toBeInViewport();
+    await expect(image).toBeInViewport();
+    await expect(heading).toBeInViewport();
+
+    const position = () => article.evaluate(element => {
+      const image = element.querySelector('img')?.getBoundingClientRect();
+      const heading = element.querySelector('#notes-on-the-layout')?.getBoundingClientRect();
+      return {scrollY: window.scrollY, imageTop: image?.top ?? null, imageBottom: image?.bottom ?? null, headingTop: heading?.top ?? null};
+    });
+    const before = await position();
+    expect(before.scrollY).toBeGreaterThan(0);
+    expect(before.headingTop).not.toBeNull();
+    await image.evaluate(element => element.setAttribute('data-draft-test-image', 'original'));
+
+    const imageReads = () => fixture.state.reads.filter(id => id === v2Ids[4]).length;
+    const readsBefore = imageReads();
+    let releaseImage!: () => void;
+    fixture.state.holds.set(v2Ids[4], new Promise<void>(resolve => { releaseImage = resolve; }));
+    try {
+      const draft = 'The review should stay still as I type.';
+      await page.keyboard.type(draft);
+      if (mode === 'new message') await expect(editor).toHaveText(draft);
+      else await expect(editor).toHaveValue(draft);
+      await expect(editor).toBeFocused();
+      expect.soft(await position()).toEqual(before);
+      expect.soft(imageReads()).toBe(readsBefore);
+      await expect(image.and(page.locator('[data-draft-test-image="original"]'))).toBeInViewport({timeout: 1000});
+      await screenshot(page, `draft-scroll-${variant}-${mode.replaceAll(' ', '-')}.png`);
+    } finally {
+      fixture.state.holds.delete(v2Ids[4]);
+      releaseImage();
+    }
+    if (linked) {
+      await image.click();
+      await v2Selected(page, 2);
+    }
+  });
 }
 
 for (const width of [1920, 2560]) test(`review workspace and composer fill the thread at ${width}px`, async ({page}) => {
