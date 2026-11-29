@@ -732,3 +732,26 @@ test.describe('RC-09 native desktop zoom', () => {
     await expect(prompt).toContainText('A substantial prompt');
   });
 });
+
+test('phone Composer Escape restores navigation focus after the drawer finishes closing', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 400 });
+  await page.goto('/project/composer/jobs');
+  const opener = page.getByRole('button', { name: 'Open navigation', exact: true });
+  await opener.click();
+  const drawer = page.getByRole('dialog', { name: 'Navigation', exact: true, includeHidden: true });
+  const documentBody = page.locator('body');
+  await expect(drawer).toBeVisible();
+  await expect(documentBody).toHaveCSS('overflow-y', 'hidden');
+  await drawer.getByRole('button', { name: 'New message', exact: true }).click();
+  const composer = page.getByRole('region', { name: 'New message', exact: true });
+  await expect(composer).toBeVisible();
+  await expect(drawer).toBeHidden();
+  await expect(documentBody).not.toHaveCSS('overflow-y', 'hidden');
+  await expect(page.locator('.app-header')).toHaveAttribute('inert', '');
+  const attach = composer.getByRole('button', { name: 'Attach files', exact: true });
+  await attach.focus();
+  await expect(attach).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(composer).toBeHidden();
+  await expect(opener).toBeFocused();
+});

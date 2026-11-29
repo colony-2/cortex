@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { BrowserRouter, Link, matchPath, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { CloudServerOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MenuOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
 import { Alert, Button, Drawer, Empty, Input, Layout, Spin, Tooltip, Typography } from 'antd';
@@ -69,7 +69,7 @@ function initialTenantId(search: string, pathname: string, defaultTenantId: stri
 }
 
 const reviewDetailPath = '/project/:projectId/reviews/:jobId';
-type DockEntry = { id:string; tenant:string; review?:ReviewReplyTarget };
+type DockEntry = { id:string; tenant:string; review?:ReviewReplyTarget; fromNavigationDrawer?:boolean };
 const sidebarWidth = 256;
 const railWidth = 76;
 
@@ -95,6 +95,17 @@ function InboxShell({ defaultTenantId }: { defaultTenantId: string }) {
   const visibleComposers = composers.filter(entry => entry.review || entry.tenant === tenantId);
   const [sendingComposers, setSendingComposers] = useState<Set<string>>(() => new Set());
   const [activeComposer, setActiveComposer] = useState<string>();
+  const activeEntry = visibleComposers.find(entry => entry.id === activeComposer) ?? visibleComposers[visibleComposers.length-1];
+  const activeId = activeEntry?.id;
+  const backgroundInert = compact && !!activeId;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const restoreNavigationFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!restoreNavigationFocus.current) return;
+    restoreNavigationFocus.current = false;
+    if (compact && !activeId && !menuOpen) menuButton.current?.focus({ preventScroll: true });
+  }, [compact, activeId, menuOpen]);
   const composerDock = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const dock = composerDock.current;
@@ -105,16 +116,17 @@ function InboxShell({ defaultTenantId }: { defaultTenantId: string }) {
     const left = active.getBoundingClientRect().left - dock.getBoundingClientRect().left;
     if (left < 0) dock.scrollLeft += left;
   }, [activeComposer, visibleComposers.length]);
-  const openComposer = (id: string, review?:ReviewReplyTarget) => {
-    setComposers(previous => previous.some(entry => entry.id === id) ? previous : [...previous, {id,tenant:review?.tenant ?? tenantId,review}]);
+  const openComposer = (id: string, review?:ReviewReplyTarget, fromNavigationDrawer = false) => {
+    setComposers(previous => previous.some(entry => entry.id === id) ? previous : [...previous, {id,tenant:review?.tenant ?? tenantId,review,fromNavigationDrawer}]);
     setActiveComposer(id);
   };
   const closeComposer = (id: string) => {
+    if (compact && visibleComposers.length === 1 && activeEntry?.id === id && activeEntry.fromNavigationDrawer) {
+      restoreNavigationFocus.current = true;
+    }
     setComposers(previous => previous.filter(entry => entry.id !== id));
     setActiveComposer(previous => previous === id ? undefined : previous);
   };
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { setMenuOpen(false); }, [useNavigationDrawer, tenantId]);
   useEffect(() => { setCollapsed(false); }, [tenantId]);
   const closeMenu = () => {
@@ -169,7 +181,7 @@ function InboxShell({ defaultTenantId }: { defaultTenantId: string }) {
   };
 
   const rail = !useNavigationDrawer && collapsed;
-  const navigation = <InboxNavigation key={tenantId} rail={rail} draftCount={messageDrafts.length + reviewDrafts.length} onCompose={() => openComposer(createRequestId())} onNavigate={closeMenu}
+  const navigation = <InboxNavigation key={tenantId} rail={rail} draftCount={messageDrafts.length + reviewDrafts.length} onCompose={() => openComposer(createRequestId(), undefined, useNavigationDrawer)} onNavigate={closeMenu}
     onExpand={() => setCollapsed(false)} />;
   const draftsPage = <InboxDraftsPage tenant={tenantId} messages={messageDrafts} reviews={reviewDrafts} sending={sendingComposers}
     openComposer={openComposer} closeComposer={closeComposer} />;
@@ -178,8 +190,7 @@ function InboxShell({ defaultTenantId }: { defaultTenantId: string }) {
     if (sending) next.add(id); else next.delete(id);
     return next;
   });
-  const activeId = visibleComposers.find(entry => entry.id === activeComposer)?.id ?? visibleComposers[visibleComposers.length-1]?.id;
-  const backgroundProps = compact && activeId ? { inert: '' } : {};
+  const backgroundProps = backgroundInert ? { inert: '' } : {};
   return <ReviewReplyDock.Provider value={{
     open: target => openComposer(reviewReplyKey(target),target),
     has: id => composers.some(entry => entry.id === id),
