@@ -109,8 +109,7 @@
 .inbox-row-actions .goal-title-with-copy { display:flex; }
 .inbox-row-actions .goal-copy-region { min-width:0; }
 .inbox-row-actions .ant-btn { font-size:11px; padding:3px; }
-.inbox-story .job-story-header { gap:6px; position:relative; padding-right:120px; }
-.inbox-story-subject { display:flex; align-items:flex-start; gap:8px; min-width:0; --inbox-title-size:21px; }
+.inbox-story-subject { display:flex; flex:1 1 20rem; align-items:flex-start; gap:8px; min-width:0; --inbox-title-size:21px; }
 .inbox-story-heading { display:flex; flex:1; align-items:center; align-content:center; flex-wrap:wrap; gap:4px 12px; min-width:0; min-height:32px; }
 .inbox-story-title { display:flex; align-items:baseline; gap:10px; min-width:0; max-width:100%; }
 .inbox-story-title h3, .inbox-story-cell { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:var(--inbox-title-size); font-weight:500; line-height:1.4; }
@@ -118,11 +117,6 @@
 .inbox-back { display:grid; place-items:center; width:32px; height:32px; flex:none; font-size:22px; color:#617087; }
 .inbox-story-meta { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; max-width:100%; }
 .inbox-story-meta .ant-tag { margin:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
-.inbox-story-more { position:absolute; right:0; top:0; z-index:20; }
-.inbox-story-more > summary { cursor:pointer; list-style:none; padding:8px 10px; border:1px solid #e3e9f2; border-radius:7px; font-size:12px; }
-.inbox-story-more[open] .job-story-actions { position:absolute; top:40px; right:0; display:flex; flex-direction:column; align-items:stretch; gap:6px; width:300px; max-width:calc(100vw - 40px); padding:12px; background:white; box-shadow:0 8px 30px #18314f22; border:1px solid #e3e9f2; border-radius:10px; max-height:65dvh; overflow:auto; }
-.inbox-story .job-story-actions .ant-btn { min-height:32px; }
-.inbox-story-more .job-story-actions > .ant-space { flex-wrap:wrap; max-width:100%; }
 .inbox-story .job-detail-tabs button { font-size:12px; padding:8px 12px; min-height:36px; }
 .inbox-story .job-detail-panel { gap:12px; }
 .thread-message, .inbox-history-middle { border-bottom:1px solid #e3e9f2; min-width:0; }
@@ -141,11 +135,13 @@
 .thread-message-sender { color:#526174; font-size:12px; font-weight:600; }
 .thread-message-subject { margin-top:3px; font-size:14px; }
 .thread-message[open] > summary > .thread-message-subject { white-space:normal; overflow-wrap:anywhere; }
-.inbox-story:has(#job-panel-conversation:not([hidden]) .inbox-original[open]) .inbox-prompt-title { display:none; }
+.inbox-story:has(#job-panel-conversation:not([hidden]) .inbox-original[open]) .inbox-prompt-title { visibility:hidden; }
 .thread-message.has-body-preview[open] > summary { min-height:0; padding-bottom:3px; }
 .thread-message.has-body-preview .job-prompt-markdown > :first-child { margin-block-start:0; }
-.thread-message-body { min-width:0; overflow-wrap:anywhere; padding:8px 14px 14px; }
-.inbox-original.has-body-preview > .thread-message-body { padding-block-start:0; }
+.thread-message-body { min-width:0; overflow-wrap:anywhere; padding:0 14px 14px; }
+.thread-message[open] > .thread-message-body { padding-block-start:1em; }
+.inbox-original.has-body-preview[open] > summary { padding-block-start:3px; }
+.inbox-original.has-body-preview[open] > .thread-message-body { padding-block-start:9px; }
 .thread-message-body > .conversation-step,
 .thread-message-body > .conversation-pair > .conversation-step {
  background:transparent; box-shadow:none; border:0; margin:0;
@@ -173,12 +169,8 @@
  .inbox-list-toolbar { padding:8px 14px 14px; flex-wrap:wrap; gap:8px; }
  .inbox-story { padding:12px !important; }
  .inbox-back { width:44px; height:44px; }
- .inbox-story .job-story-header { padding-right:0; }
  .inbox-story-subject { --inbox-title-size:17px; }
  .inbox-story-heading { min-height:44px; }
- .inbox-story-more { position:relative; inset:auto; align-self:flex-end; }
- .inbox-story .job-story-actions .ant-btn { min-height:44px; }
- .inbox-story-more > summary { font-size:11px; padding:8px 6px; min-height:44px; box-sizing:border-box; }
  .inbox-story .job-detail-tabs { flex-wrap:nowrap; overflow-x:auto; }
  .inbox-story .job-detail-tabs button { white-space:nowrap; }
  .embedded-review .review-actions { padding:10px; }
@@ -337,8 +329,6 @@
 }
 .job-action-icons {display:flex;align-items:center;flex-wrap:wrap;gap:3px}
 .job-action-icons .ant-btn,.job-icon-link {display:inline-flex;align-items:center;justify-content:center;min-width:30px;min-height:30px}
-.inbox-story-more > summary {font-size:19px;line-height:1;padding:6px 9px}
-.inbox-story-more[open] .job-story-actions {width:max-content}
 .tree-detail-actions {flex-wrap:wrap;align-items:center}
 @media (max-width: 767px) {
  .tree-detail-actions .job-action-icons :is(.ant-btn, .job-icon-link) {min-width:44px;min-height:44px}

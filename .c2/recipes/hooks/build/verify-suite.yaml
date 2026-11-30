@@ -616,8 +616,8 @@ sequence:
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
         pnpm install --frozen-lockfile
-        # Fail early on native zoom accessibility before the full migration run.
-        bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.fixtures.config.ts mobile.spec.ts --grep '200% zoom retains Compose' --workers=1 --retries=0 --global-timeout=180000
+        # Fail early on native zoom accessibility and thread layout before the full migration run.
+        bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.fixtures.config.ts mobile.spec.ts job-conversation.spec.ts --grep '200% zoom retains Compose|untitled thread keeps the original first line' --workers=1 --retries=0 --global-timeout=180000
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.fixtures.config.ts goals.spec.ts goal-retirement.spec.ts job-conversation.spec.ts job-lease-timeline.spec.ts mobile.spec.ts --workers=1 --retries=0 --global-timeout=1500000
   - id: inbox-http-browser-tests
     op: command_execution

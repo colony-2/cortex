@@ -124,7 +124,7 @@ test.describe('native browser zoom',()=>{
     const restart=await storyAction(page,'Restart');await restart.click();
     const dialog=page.getByRole('dialog');await expect(dialog.getByRole('combobox',{name:'Restart point'})).toBeVisible();
     await captureNativeZoom(page,info.outputPath('native-200-restart.png'));
-    await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await expect(page.locator('.inbox-story-more > summary')).toBeFocused();
+    await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await expect(restart).toBeFocused();
     await setNativeZoom(page,1);await expect(page.getByRole('button',{name:'Open navigation'})).toHaveCount(0);
   });
 });

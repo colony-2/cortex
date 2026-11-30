@@ -48,10 +48,7 @@ import {
   message,
 } from 'antd';
 import type { DataNode } from 'antd/es/tree';
-import {
-  DownloadOutlined,
-  EllipsisOutlined,
-} from '@ant-design/icons';
+import { DownloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import ReactJson from 'react-json-view';
 import { API_BASE, inputActivityService, type FormResponse, useInputActivity } from '@colony2/shared';
@@ -835,17 +832,7 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
               </div>}
             </div>
           </div>
-          <details className="inbox-story-more"><summary aria-label="More actions" title="More actions"><EllipsisOutlined /><span className="sr-only">More actions</span></summary><div className="job-story-actions" role="group" aria-label="Job actions" onClickCapture={event => {
-            if (!(event.target as HTMLElement).closest('button:not([role="switch"]), a')) return;
-            const menu = event.currentTarget.closest('details');
-            if (menu) {
-              menu.open = false;
-              menu.querySelector('summary')?.focus();
-            }
-          }} onFocusCapture={event => {
-            (event.target.closest('button, a, .ant-select') || event.target).scrollIntoView({ block: 'nearest', inline: 'nearest' });
-          }}>
-
+          <div className="job-story-actions" role="group" aria-label="Job actions">
             <JobActionIcons graph={`/project/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(jobId)}/story?tab=dag`}
               onRefresh={load} onRestart={() => openRestart()} onArchive={() => setArchiveTarget({job, immediate:canArchiveImmediately([jobId], job ? [job] : [])})}
             >
@@ -855,10 +842,11 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
             </JobActionIcons>
             {treeReturnTo && <Link className="compact-touch-link" to={treeReturnTo}>Return to Graph</Link>}
             {activeTab !== 'conversation' && (terminalStatus ? !isFinishedJob(job!) : story?.status === 'running') ? (
-              <Space>
+              <Space wrap>
                 <Text type="secondary">Auto-refresh</Text>
                 <Switch aria-label="Auto-refresh" checked={autoRefresh} onChange={setAutoRefresh} />
                 <Select
+                  aria-label="Refresh interval"
                   value={refreshIntervalMs}
                   onChange={setRefreshIntervalMs}
                   style={{ width: 120 }}
@@ -870,7 +858,7 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
                 />
               </Space>
             ) : null}
-          </div></details>
+          </div>
         </div>
 
         {!job && (!metadata || metadata.status === 'loading') && <Text role="status" aria-label="Job details loading">Loading job details...</Text>}

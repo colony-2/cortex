@@ -36,17 +36,32 @@ test('CC-022 CT-014,015,028–031 real SQLite reviews survive restart, archive a
   await page.goto('/project/history-browser/jobs/reviews/story');
   await expect(page.locator(`[data-occurrence="${firstID}"]`).first()).toBeVisible();
   const current = page.locator(`.inbox-history-message[data-occurrence="${firstID}"]`);
+  const body = current.locator(':scope > .thread-message-body');
+  const heading = body.getByRole('heading', { name: 'first-review' });
   await expect(current).toHaveAttribute('open', '');
-  await expect(current.getByRole('heading', { name: 'first-review' })).toBeVisible();
+  await expect(heading).toBeVisible();
   await expect(page.getByRole('region', { name: 'Job completion' })).toHaveCount(0);
   expect(reads).toEqual([job + '/conversation?thread=true']);
-  const idle = await page.waitForResponse(response => {
+  const idleResponse = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname === job + '/conversation' && url.searchParams.has('since_snapshot');
   });
+  const measure = async () => ({
+    message: await current.boundingBox(),
+    body: await body.boundingBox(),
+    heading: await heading.boundingBox(),
+    bodyPadding: await body.evaluate(element => getComputedStyle(element).paddingBlockStart),
+  });
+  await page.evaluate(async () => { await document.fonts.ready; });
+  const before = await measure();
+  const idle = await idleResponse;
   expect(idle.status()).toBe(204);
-  await expect(current.locator(':scope > .thread-message-body')).toHaveCSS('padding-top', '8px');
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(current).toHaveAttribute('open', '');
+  await expect(heading).toBeVisible();
+  const after = await measure();
+  await info.attach('idle-refresh-layout', { body: JSON.stringify({ before, after }, null, 2), contentType: 'application/json' });
+  expect(after).toEqual(before);
   await accept('first-review', 'Approved first original');
   const second = await list();
   expect(second.entries).toHaveLength(2);

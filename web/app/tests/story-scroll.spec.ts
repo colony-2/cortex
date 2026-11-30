@@ -117,12 +117,10 @@ test.describe('touch', () => {
 test('JS-SC-008,009,010,011,013,014,015 navigation and resize', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 }); await page.emulateMedia({ reducedMotion: 'reduce' }); await open(page);
   // Scheduled polling is covered below; isolate navigation/resize-triggered reads.
-  const actions = page.locator('.inbox-story-more');
-  await actions.locator(':scope > summary').click();
+  const actions = page.getByRole('group', { name: 'Job actions' });
   const polling = actions.getByRole('switch', { name: 'Auto-refresh', exact: true });
   await polling.uncheck();
   await expect(polling).not.toBeChecked();
-  await actions.locator(':scope > summary').click();
   const row = page.getByRole('region', { name: 'Execution story tree' }).getByText('row-10', { exact: true }); await row.scrollIntoViewIfNeeded();
   const before = await page.evaluate(() => scrollY); await row.click();
   expect(await page.evaluate(() => scrollY)).toBe(before);

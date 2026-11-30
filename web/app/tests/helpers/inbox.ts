@@ -1,15 +1,11 @@
 import { expect, type Page } from '@playwright/test';
 
-export async function storyAction(page: Page, name: string | RegExp) {
-  const disclosure = page.locator('.inbox-story-more');
-  if (!await disclosure.evaluate(node => (node as HTMLDetailsElement).open)) await disclosure.locator(':scope > summary').click();
-  return disclosure.getByRole('button', { name: name === 'Refresh' ? /Refresh$/ : name, exact: typeof name === 'string' && name !== 'Refresh' });
+export async function storyAction(page: Page, name: string | RegExp, includeHidden = false) {
+  return page.getByRole('group', { name: 'Job actions', exact: true, includeHidden })
+    .getByRole('button', { name, exact: typeof name === 'string', includeHidden });
 }
 export async function storyLink(page: Page, name: string) {
-  const disclosure = page.locator('.inbox-story-more');
-  await expect(disclosure).toBeAttached();
-  if (!await disclosure.evaluate(node => (node as HTMLDetailsElement).open)) await disclosure.locator(':scope > summary').click();
-  const link = disclosure.getByRole('link', { name, exact: true });
+  const link = page.getByRole('group', { name: 'Job actions' }).getByRole('link', { name, exact: true });
   await expect(link).toBeVisible();
   return link;
 }

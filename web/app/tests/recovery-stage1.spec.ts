@@ -47,13 +47,13 @@ async function capture(page:Page,name:string,preserveViewport=false){
  });
  await page.screenshot({path:path.join(directory,name+'.png'),fullPage:true,animations:'disabled'});
 }
-async function showActions(page:Page, sourceAvailable=true){
- await page.locator('.inbox-story-more > summary').click();
+async function pauseAutoRefresh(page:Page, sourceAvailable=true){
+ await expect(page.getByRole('group', { name: 'Job actions' })).toBeVisible();
  const refresh = page.getByRole('switch',{name:'Auto-refresh'});
  if(sourceAvailable && await refresh.isVisible()) await refresh.uncheck();
 }
 async function open(page:Page, sourceAvailable=true){
- await showActions(page, sourceAvailable);
+ await pauseAutoRefresh(page, sourceAvailable);
  await page.getByRole('button',{name:'Restart',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Restart Job'});
  await dialog.getByRole('combobox',{name:'Restart point'}).click();
@@ -120,7 +120,7 @@ test(`R18 accepted fresh restart of a running job from ${entry} navigates withou
  let dialog;
  if(entry==='header') dialog=await open(page);
  else {
-  await showActions(page);
+  await pauseAutoRefresh(page);
   await page.getByRole('tab',{name:'Trace',exact:true}).click();
   await page.getByRole('tree').getByText('Validation',{exact:true}).click();
   await page.getByRole('button',{name:'Restart job',exact:true}).click();
@@ -259,24 +259,23 @@ for (const width of [1280, 390, 320]) {
   await page.setViewportSize({ width, height: 900 });
   await page.goto('/project/recovery/jobs/source/story');
   await page.getByRole('tab',{name:'Execution',exact:true}).click();
-  await page.locator('.inbox-story-more > summary').click();
-  const menu = page.getByRole('group', { name: 'Job actions', exact: true });
-  const bounds = await menu.boundingBox();
+  const actions = page.getByRole('group', { name: 'Job actions', exact: true });
+  const refresh = actions.getByRole('switch', { name: 'Auto-refresh', exact: true });
+  await expect(refresh).toBeChecked();
+  await refresh.uncheck();
+  const bounds = await actions.boundingBox();
   expect(bounds).not.toBeNull();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
-  expect(await menu.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
-  const refresh = menu.getByRole('switch', { name: 'Auto-refresh', exact: true });
-  await expect(refresh).toBeChecked();
-  await refresh.uncheck();
+  expect(await actions.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   await expect(refresh).not.toBeChecked();
   await refresh.check();
   await expect(refresh).toBeChecked();
-  await menu.getByTitle('5s', { exact: true }).click();
+  await actions.getByRole('combobox', { name: 'Refresh interval', exact: true }).press('ArrowDown');
   await page.locator('.ant-select-dropdown:visible').getByText('10s', { exact: true }).click();
-  await expect(menu.getByTitle('10s', { exact: true })).toBeVisible();
+  await expect(actions.getByTitle('10s', { exact: true })).toBeVisible();
   if (width !== 320) await capture(page, width === 390 ? 'inbox-actions-phone' : 'inbox-actions-desktop', true);
-  await menu.getByRole('button', { name: 'Restart', exact: true }).click();
+  await actions.getByRole('button', { name: 'Restart', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Restart Job' })).toBeVisible();
  });
 }

@@ -85,9 +85,8 @@ test('TREE-015,018 story opens and returns to original tree entry',async({page})
  await expect(page).toHaveURL(/entry\/story$/);
  await expect(await storyLink(page,'Graph')).toHaveAttribute('href','/project/demo/jobs/entry/story?tab=dag');
  const returnLink = await storyLink(page,'Return to Graph');
- if(process.env.CORTEX_TREE_SCREENSHOTS){mkdirSync(process.env.CORTEX_TREE_SCREENSHOTS,{recursive:true});await page.screenshot({path:process.env.CORTEX_TREE_SCREENSHOTS+'/dag-story-menu.png',fullPage:true,animations:'disabled'});}
+ if(process.env.CORTEX_TREE_SCREENSHOTS){mkdirSync(process.env.CORTEX_TREE_SCREENSHOTS,{recursive:true});await page.screenshot({path:process.env.CORTEX_TREE_SCREENSHOTS+'/dag-story-actions.png',fullPage:true,animations:'disabled'});}
  await returnLink.click();
- await expect(page.locator('.inbox-story-more')).toHaveJSProperty('open',false);
  await expect(page).toHaveURL(/entry\/story\?tab=dag$/);
  await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('4 loaded jobs');
 });
@@ -223,7 +222,6 @@ test('DAG-07 identity changes dispose loaded state; DAG-09,10 recipe returns tar
  await page.getByRole('complementary',{name:'Selected job details'}).getByRole('link',{name:'Open thread'}).click();
  await expect(page).toHaveURL(/root\/story$/);
  await (await storyLink(page,'Graph')).click();
- await expect(page.locator('.inbox-story-more')).toHaveJSProperty('open',false);
  await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('4 loaded jobs');
  await expect(page.getByRole('complementary',{name:'Selected job details'}).locator('dd').nth(1)).toHaveText('root');
  await expect(page.getByLabel('Zoom',{exact:true})).toHaveText('100%');

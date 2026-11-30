@@ -1,4 +1,4 @@
-import { originalRequest } from './helpers/inbox';
+import { originalRequest, storyAction } from './helpers/inbox';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { jobIdentity } from './helpers/cells';
@@ -141,7 +141,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844}]) {
         opener=page.getByRole('link',{name:'docs/bar.md',exact:true});await opener.click();
         backgroundChanged=true;
         // Refresh behind the modal without changing its attachment scope.
-        await page.locator('.inbox-story-more button[aria-label="Refresh"]').evaluate((el:HTMLButtonElement)=>el.click());
+        await (await storyAction(page, 'Refresh', true)).evaluate(el => el.click());
         await expect(page.getByRole('tab',{name:'Outbox (4)',includeHidden:true})).toBeAttached();
       }
       const scope=viewer==='story'?page.getByRole('dialog'):page.locator('.review-document-preview');

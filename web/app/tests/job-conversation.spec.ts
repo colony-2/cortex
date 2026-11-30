@@ -606,7 +606,7 @@ test('CV-022 CV-030 changed attempt aborts old preview and ignores late bytes',a
  await page.goto('/project/demo/jobs/job/story');
  await page.getByRole('link',{name:'report.md',exact:true}).click();await requested;
  attempt=2;
- await page.locator('.inbox-story-more').getByRole('button', { name: 'Refresh', exact: true, includeHidden: true }).evaluate(el => el.click());
+ await (await storyAction(page, 'Refresh', true)).evaluate(el => el.click());
  await expect(page.getByRole('dialog')).toHaveCount(0);
  release();
  await page.getByRole('link',{name:'report.md',exact:true}).click();
@@ -678,29 +678,92 @@ test('CV-028 polling uses the complete conversation without a separate job-statu
  await expect(page.getByLabel('Current job activity')).toContainText('Running');
 });
 
-for (const width of [1440, 390]) test(`JS-001,002,026–028 safe disclosed prompt and compact actions at ${width}px`, async ({page}, info) => {
+for (const width of [1440, 390]) test(`JS-001,002,026–028 visible thread actions and expanded message spacing at ${width}px`, async ({page}, info) => {
   await page.setViewportSize({width,height:900});
   const prompt='# Release plan\n\n'+('A complete paragraph explaining the requested work. '.repeat(20))+'\n\n- Preserve history\n- Keep retries\n\n```text\n'+('long-token-'.repeat(80))+'\n```\n\n<img src="https://bad.example/raw.png">\n\n![remote](https://bad.example/remote.png) [unsafe](javascript:alert(1))\n\n## Ending content';
   const remote:string[]=[]; page.on('request',request=>{if(request.url().includes('bad.example'))remote.push(request.url());});
-  await page.route(url => url.pathname === '/api/projects/demo/jobs/job',route=>route.fulfill({json:{...jobIdentity,tenant_id:'demo',job_id:'job',goal_id:'goal',title:'Review a complete saved prompt '+ 'long-title-'.repeat(12),prompt,status:'RUNNING',store:'ACTIVE'}}));
+  await page.route(url => url.pathname === '/api/projects/demo/jobs/job',route=>route.fulfill({json:{...jobIdentity,tenant_id:'demo',job_id:'job',goal_id:'goal',title:'Review a complete saved prompt '+ 'long-title-'.repeat(12),prompt,status:'RUNNING',store:'ACTIVE',submitted_at:'2026-11-28T10:00:00Z',metadata:{cortex_submitted_by:'Taylor'}}}));
   await page.goto('/project/demo/jobs/job/story');
-  await originalRequest(page);
-  await expect(page.getByRole('heading',{name:'Ending content'})).toBeVisible();
-  await storyAction(page, 'Restart');
   const actions=page.getByRole('group',{name:'Job actions'});
-  const boxes=await actions.locator(':scope > *').evaluateAll(nodes=>nodes.map(node=>{const r=node.getBoundingClientRect();return {top:r.top,height:r.height};}));
-  expect(boxes.every(box=>box.height>0)).toBe(true);
-  for(const label of ['Restart','Archive','Cancel job']){
-    const button=actions.getByRole('button',{name:label,exact:true}); await button.focus(); await expect(button).toBeFocused();
-    const box=await button.boundingBox(); expect(box!.height).toBeGreaterThanOrEqual(width <= 767 ? 44 : 32); expect(box!.x).toBeGreaterThanOrEqual(0); expect(box!.x+box!.width).toBeLessThanOrEqual(width);
+  await expect(page.getByLabel('More actions',{exact:true})).toHaveCount(0);
+  for(const label of ['Graph','Refresh','Restart','Archive','Cancel job']){
+    const action=actions.getByRole(label==='Graph' ? 'link' : 'button',{name:label,exact:true});
+    await expect(action).toBeInViewport({ratio:1});
+    const box=(await action.boundingBox())!;
+    const minSize=width <= 767 ? 44 : 32;
+    expect(box.width).toBeGreaterThanOrEqual(minSize);
+    expect(box.height).toBeGreaterThanOrEqual(minSize);
   }
+  const message=page.locator('.inbox-original');
+  const summary=message.locator(':scope > summary');
+  const metadata=summary.locator('.thread-message-meta');
+  const promptBody=await originalRequest(page);
+  await expect(promptBody.getByRole('heading',{name:'Ending content'})).toBeVisible();
+  const firstLine=(await promptBody.getByRole('heading',{name:'Release plan',exact:true}).boundingBox())!;
+  const openOffset=firstLine.y-(await message.boundingBox())!.y;
+  const metaBox=(await metadata.boundingBox())!;
+  const openGap=firstLine.y-(metaBox.y+metaBox.height);
+  expect(openGap).toBeGreaterThanOrEqual(12);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
-  await expect(page.getByRole('region',{name:'Job prompt'}).locator('img,script')).toHaveCount(0);
+  await expect(promptBody.locator('img,script')).toHaveCount(0);
   expect(remote).toEqual([]);
   await expect(page.getByRole('button',{name:/Back to Goals|Download chapters/})).toHaveCount(0);
-  await actions.evaluate(element=>element.scrollLeft=0);
+  await page.mouse.move(0,0);
   await page.screenshot({path:info.outputPath(`prompt-actions-${width}.png`),fullPage:true,animations:'disabled'});
-  if (process.env.CORTEX_INBOX_REPAIR_CAPTURE) await page.screenshot({path:`${process.env.CORTEX_INBOX_REPAIR_CAPTURE}/inbox-actions-${width === 390 ? 'phone' : 'desktop'}.png`,animations:'disabled'});
+  const captures=process.env.CORTEX_INBOX_REPAIR_CAPTURE;
+  if (captures) await page.screenshot({path:`${captures}/thread-expanded-${width === 390 ? 'phone' : 'desktop'}.png`,animations:'disabled'});
+  await summary.click();
+  await expect(promptBody).toBeHidden();
+  const preview=summary.locator('.thread-message-subject');
+  await expect(preview).toBeVisible();
+  const collapsedMeta=(await metadata.boundingBox())!;
+  const previewBox=(await preview.boundingBox())!;
+  const collapsedOffset=previewBox.y-(await message.boundingBox())!.y;
+  const collapsedGap=previewBox.y-(collapsedMeta.y+collapsedMeta.height);
+  expect(collapsedGap).toBeLessThanOrEqual(4);
+  expect(openOffset).toBeCloseTo(collapsedOffset,0);
+  if (captures && width===390) {
+    await page.mouse.move(0,0);
+    await page.screenshot({path:`${captures}/thread-collapsed-phone.png`,animations:'disabled'});
+  }
+});
+
+for (const width of [1440, 390]) test(`untitled thread keeps the original first line in place at ${width}px`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 900 });
+  const prompt = 'Review the release plan and keep its original context. '.repeat(18).trim();
+  const job = { ...jobIdentity, tenant_id: 'demo', job_id: 'job', title: '', prompt, status: 'RUNNING', store: 'ACTIVE' };
+  await page.route('**/jobs/job', route => route.fulfill({ json: job }));
+  await page.route('**/conversation?*', route => route.fulfill({ json: {
+    tenant_id: 'demo', job_id: 'job', entries: [], snapshot_token: 's', input_artifacts: [],
+    activity: { availability: 'available', value: job },
+  } }));
+  await page.goto('/project/demo/jobs/job/story');
+
+  const header = page.getByTestId('job-story-header');
+  const fallbackTitle = header.getByRole('heading', { name: /^Review the release plan/ });
+  const summary = page.locator('.inbox-original > summary');
+  const preview = summary.locator('.thread-message-subject');
+  const body = page.getByRole('region', { name: 'Job prompt', exact: true });
+  const firstParagraph = body.getByText(prompt, { exact: true });
+  await expect(firstParagraph).toBeVisible();
+  await summary.click();
+  await expect(fallbackTitle).toBeVisible();
+  await expect(preview).toBeVisible();
+  await expect(body).toBeHidden();
+
+  const linePageTop = (element: Element) => element.getBoundingClientRect().top + window.scrollY;
+  const collapsedTop = await preview.evaluate(linePageTop);
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: info.outputPath('untitled-collapsed.png'), animations: 'disabled' });
+  await summary.click();
+  await expect(fallbackTitle).toBeHidden();
+  await expect(firstParagraph).toBeVisible();
+  const expandedTop = await firstParagraph.evaluate(linePageTop);
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: info.outputPath('untitled-expanded.png'), animations: 'disabled' });
+  await info.attach('first-line-page-top', { body: JSON.stringify({ width, collapsedTop, expandedTop }), contentType: 'application/json' });
+
+  expect(Math.abs(expandedTop - collapsedTop), 'first line shift in page pixels').toBeLessThanOrEqual(1);
 });
 
 test('JS-015,020–023 AR-010,011 Archive retries retain cancellation and return to inbox', async ({page}, info) => {
@@ -741,7 +804,7 @@ test('JS-010,036,037 header Restart submits before Trace and retries the saved r
   const payloads:unknown[]=[];
   await page.route(url => url.pathname === '/api/projects/demo/jobs/job',route=>route.fulfill({json:{...jobIdentity,tenant_id:'demo',job_id:'job',title:'Restart fixture',prompt:'Restart before loading Trace.',status:'RUNNING',store:'ACTIVE'}}));
   await page.route('**/api/projects/demo/jobs/job/story',route=>{storyReads++;return route.fulfill({json:{job_id:'job',status:'completed',restart_scopes:[{scope_id:'recorded',chapter_ordinal:3,title:'Recorded restart'}],root:null}});});
-  await page.route('**/api/projects/demo/jobs/job/restart-points',route=>route.fulfill({json:[{scope_id:'recorded',chapter_ordinal:3,title:'Recorded restart'}]}));
+  await page.route('**/api/projects/demo/jobs/job/restart-points',route=>route.fulfill({json:[{scope_id:'submission',chapter_ordinal:0,title:'Original submission'},{scope_id:'recorded',chapter_ordinal:3,title:'Recorded restart'}]}));
   await page.route('**/api/projects/demo/jobs/job/restart',route=>{
     restarts++;payloads.push(route.request().postDataJSON());
     return restarts===1?route.fulfill({status:503,body:'Temporary restart failure'}):route.fulfill({json:{job_id:'restarted'}});
@@ -751,7 +814,8 @@ test('JS-010,036,037 header Restart submits before Trace and retries the saved r
   const restart=await storyAction(page, 'Restart'); await restart.click(); const dialog=page.getByRole('dialog');
   await expect(dialog.getByRole('button',{name:'Restart',exact:true})).toBeEnabled();
   await expect(page.locator('#execution-story-tree')).toHaveCount(0);
-  await dialog.getByRole('combobox',{name:'Restart point'}).click(); await page.getByText(/Recorded restart · Chapter 3/).click();
+  await dialog.getByRole('combobox',{name:'Restart point'}).press('ArrowDown');
+  await page.locator('.ant-select-dropdown:visible').getByText(/Recorded restart · Chapter 3/).click();
   await expect(page.getByRole('listbox')).toBeHidden();
   await page.screenshot({path:info.outputPath('header-restart.png'),animations:'disabled'});
   await dialog.getByRole('button',{name:'Restart',exact:true}).click();
@@ -769,6 +833,7 @@ for(const width of [1440,390]) test(`JS-004,005,010,036 summary deep link and sh
   await page.setViewportSize({width,height:900});
   await page.route('**/api/projects/demo/jobs/job/story',route=>route.fulfill({json:{job_id:'job',status:'completed',recipe:{name:'release-checks',source:'fixture.yaml'},started_at:'2026-11-01T10:00:00Z',finished_at:'2026-11-01T10:02:15Z',invocation_sequence:42,root:null}}));
   await page.route('**/api/projects/demo/jobs/job/restart-points', route => route.fulfill({ json: [
+    { scope_id: 'submission', chapter_ordinal: 0, title: 'Original submission' },
     { scope_id: 'recorded', chapter_ordinal: 3, title: 'Recorded restart', started_at: '2026-11-01T10:00:00Z' },
   ] }));
   await page.goto('/project/demo/jobs/job/story?tab=summary');
@@ -788,8 +853,7 @@ for(const width of [1440,390]) test(`JS-004,005,010,036 summary deep link and sh
     await expect(dialog.getByRole('button',{name:'Restart',exact:true})).toBeEnabled();
     await expect.poll(()=>dialog.evaluate(element=>element.contains(document.activeElement))).toBe(true);
     await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0); await expect(page.locator('.inbox-story-more > summary')).toBeFocused();
-    await expect(page.locator('.inbox-story-more')).not.toHaveAttribute('open');
+    await expect(dialog).toHaveCount(0); await expect(opener).toBeFocused();
     await expect(page.getByRole('tab',{name:tab,exact:true})).toHaveAttribute('aria-selected','true');
   }
 });

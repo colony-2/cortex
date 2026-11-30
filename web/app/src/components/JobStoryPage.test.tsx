@@ -1,6 +1,6 @@
 import { message } from 'antd';
 import { StrictMode } from 'react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within, configure } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import JobStoryPage from './JobStoryPage';
@@ -17,22 +17,12 @@ import { inputActivityService, getConversation, getFinalDocuments, getTreeNode, 
 configure({ asyncUtilTimeout: 5000 });
 vi.setConfig({ testTimeout: 15000 });
 const inputState = vi.hoisted(() => ({ pendingInputs: [] as any[], refresh: vi.fn(), setCurrentProjectId: vi.fn() }));
-const scrollIntoView = vi.fn();
-let compactSurfaces: MutationObserver;
+let originalMessage: MutationObserver;
 beforeEach(() => {
-  compactSurfaces = new MutationObserver(() => document.querySelectorAll('details.inbox-story-more, details.inbox-original').forEach(node => node.setAttribute('open', '')));
-  compactSurfaces.observe(document.body, { childList: true, subtree: true });
+  originalMessage = new MutationObserver(() => document.querySelectorAll('details.inbox-original').forEach(node => node.setAttribute('open', '')));
+  originalMessage.observe(document.body, { childList: true, subtree: true });
 });
-afterEach(() => compactSurfaces.disconnect());
-const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
-// jsdom omits this browser API; portal focus also reaches the header's handler.
-beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
-});
-afterAll(() => {
-  if (originalScrollIntoView) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView);
-  else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
-});
+afterEach(() => originalMessage.disconnect());
 vi.mock('@colony2/shared', async (importOriginal) => {
  const actual = await importOriginal<typeof import('@colony2/shared')>();
  const {useLayoutEffect} = await import('react');
@@ -109,7 +99,6 @@ function mount(search = '?tab=execution', response: unknown = story) {
 }
 beforeEach(() => {
   vi.mocked(clearCrashConcern).mockReset().mockResolvedValue(undefined);
-  scrollIntoView.mockClear();
   sessionStorage.clear();
   inputActivityService.clearCaches();
   inputState.pendingInputs = [];
@@ -1081,13 +1070,12 @@ it('keeps story cancellation confirmed by default and retries only after an expl
   });
   const trigger = await screen.findByRole('button', { name: 'Cancel job', exact: true });
   act(() => trigger.focus());
-  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
   fireEvent.click(trigger);
   let dialog = screen.getByRole('dialog');
   await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
   expect(changes).toEqual([]);
   fireEvent.click(within(dialog).getByRole('button', { name: 'Keep jobs', exact: true }));
-  await waitFor(() => expect(screen.getByLabelText('More actions', { selector: 'summary' })).toHaveFocus());
+  await waitFor(() => expect(trigger).toHaveFocus());
   expect(changes).toEqual([]);
   fireEvent.click(trigger);
   dialog = screen.getByRole('dialog');

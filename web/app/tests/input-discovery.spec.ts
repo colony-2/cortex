@@ -78,7 +78,8 @@ test('direct links show neutral absence and a race returns 204 once',async({page
  fixture.state.pending=true;
  // Advertise a match then complete it immediately before its content is read.
  await page.route('**/user-inputs/one',r=>{fixture.state.details++;return r.fulfill({status:204,body:''});});
- await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ const thread=page.getByRole('tabpanel',{name:'Thread',exact:true});
+ await thread.getByRole('button',{name:'Refresh',exact:true}).click();
  await expect.poll(()=>fixture.state.details).toBe(1);
  await page.waitForTimeout(5500);expect(fixture.state.details).toBe(1);
 });
