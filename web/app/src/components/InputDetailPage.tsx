@@ -221,6 +221,7 @@ export function InputRequestReader({ projectId, embedded = false, metadata }: In
           action={<Button onClick={openCurrentReview}>Open current review</Button>} /> : reviews ? <>
         {(selection?.kind === 'selected' && selection.unavailable || unavailableWarning === requestIdentity) && <Alert showIcon type="warning" message="The linked document is unavailable. Showing the starting document, if one is attached." />}
         <ReviewWorkspace key={requestIdentity} projectId={projectId} jobId={jobId}
+          diffSelection={selectedInput.details?.form.request_id === details.form.request_id && selectedInput.entryId ? { entry_id: selectedInput.entryId } : details.form.request_id ? { request_id: details.form.request_id } : undefined}
           documentMetadata={details.form.document_metadata} overviewDocumentId={details.form.overview_document_id}
           selection={{ documentId: selection?.kind === 'selected' ? selection.documentId : undefined, onSelect: selectDocument }}
           requestId={details.form.request_id!} documents={details.form.documents || {}} response={

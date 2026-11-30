@@ -3,6 +3,7 @@ import { APIError } from '../api';
 
 export interface ChangesDiagnostic { version: number; code: string; detail?: string }
 export interface WorkspaceDiffSelectors { task?: string; scope?: string; attempt?: number; workspace?: string; boundary?: 'before' | 'after' }
+export type ReviewDiffSelection = { entry_id: string; request_id?: never } | { request_id: string; entry_id?: never };
 export interface WorkspaceDiffProducer { job_id: string; task: string; attempt: number }
 export interface WorkspaceDiffMetadata {
   version: 1; status: 'available' | 'empty' | 'unavailable';
@@ -81,17 +82,28 @@ function validate(value: unknown, tenant: string, job: string, selectors: Worksp
   return value as unknown as WorkspaceDiffPreview;
 }
 
+async function readDiff(tenant: string, job: string, endpoint: string, selection: object, signal: AbortSignal): Promise<unknown> {
+  const query = new URLSearchParams(Object.entries(selection).map(([key, value]) => [key, String(value)]));
+  const url = `${API_BASE}/projects/${encodeURIComponent(tenant)}/jobs/${encodeURIComponent(job)}/${endpoint}${query.size ? `?${query}` : ''}`;
+  const response = await fetch(url, { signal });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new ChangesReadError(body.error || 'Could not read saved workspace diff.', response.status, body.diagnostic);
+  }
+  try { return await response.json(); } catch { return invalid(); }
+}
+
 export const reviewChangesService = {
   async workspaceDiff(tenant: string, job: string, selectors: WorkspaceDiffSelectors, signal: AbortSignal): Promise<WorkspaceDiffPreview> {
-    const query = new URLSearchParams(Object.entries(selectors).map(([k,v]) => [k, String(v)]));
-    const url = `${API_BASE}/projects/${encodeURIComponent(tenant)}/jobs/${encodeURIComponent(job)}/workspace-diff${query.size ? `?${query}` : ''}`;
-    const response = await fetch(url, { signal });
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      throw new ChangesReadError(body.error || 'Could not read saved workspace diff.', response.status, body.diagnostic);
-    }
-    let body: unknown;
-    try { body = await response.json(); } catch { return invalid(); }
-    return validate(body, tenant, job, selectors);
+    return validate(await readDiff(tenant, job, 'workspace-diff', selectors, signal), tenant, job, selectors);
+  },
+  async reviewDiff(tenant: string, job: string, selection: ReviewDiffSelection, signal: AbortSignal): Promise<WorkspaceDiffPreview> {
+    const body = await readDiff(tenant, job, 'review-workspace-diff', selection, signal);
+    if (!record(body) || !record(body.review) || Object.keys(body.review).length !== 1 ||
+        Object.entries(selection).some(([key, value]) => body.review[key] !== value) || !record(body.metadata?.requested)) invalid();
+    const { task, scope, attempt, workspace, boundary } = body.metadata.requested;
+    if (nonblank(task) === nonblank(scope) || !Number.isSafeInteger(attempt) || attempt < 1 || !nonblank(workspace) ||
+        (boundary !== 'before' && boundary !== 'after')) invalid();
+    return validate(body, tenant, job, { ...(task ? { task } : { scope }), attempt, workspace, boundary });
   },
 };

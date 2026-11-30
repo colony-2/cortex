@@ -17,7 +17,7 @@ async function noOverflow(page: Page) {
 test.beforeEach(async ({ page, context, baseURL }) => {
   await page.route('**/input-artifacts', route => route.fulfill({json:{artifacts:[]}}));
   await page.route('**/children?*', route => route.fulfill({json:{jobs:[]}}));
-  await page.route('**/workspace-diff*', route => route.fulfill({json:{status:'absent',comparisons:[]}}));
+  await page.route('**/review-workspace-diff?*', route => route.fulfill({json:{error:'No retained review boundary',diagnostic:{version:1,code:'review_diff_unavailable'}},status:422}));
   await page.route('**/conversation?*', route => route.fulfill({ status: 501, json: { error: 'Fixture has no retained history', code: 'history_unsupported' } }));
   await context.addCookies([{ name: 'colony2:user:email', value: 'phone@example.com', url: baseURL! }]);
   await page.addInitScript(() => {

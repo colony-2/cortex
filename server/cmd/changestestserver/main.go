@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,6 +47,7 @@ type fixture struct {
 	Head       string   `json:"head"`
 	Commits    []string `json:"commits"`
 	All        string   `json:"all"`
+	Earlier    string   `json:"earlier,omitempty"`
 	SourceTask string   `json:"source_task,omitempty"`
 	StateTask  string   `json:"state_task,omitempty"`
 	worker     wf.ExecutionWorker
@@ -61,6 +63,31 @@ type recordedWorker struct {
 }
 
 func (recordedWorker) Name() string { return "changes:recorded" }
+
+type reviewGenerationWorker struct{}
+
+func (reviewGenerationWorker) Name() string { return "input:generate_form" }
+func (reviewGenerationWorker) Run(_ wf.TaskContext, data jobdb.TaskData) (jobdb.TaskData, error) {
+	raw, err := data.GetData()
+	if err != nil {
+		return nil, err
+	}
+	var invocation workerops.ActivityInvocationRequest
+	if err = json.Unmarshal(raw, &invocation); err != nil {
+		return nil, err
+	}
+	git := invocation.GitTaskContext
+	state := coretask.WorkspaceState{Repository: git.BaseRepo, ScopeID: git.Workspace.ScopeID, Cell: git.Workspace.Cell, BaseCommit: git.ResolvedBaseHash, HeadCommit: git.PersistHash}
+	envelope, err := coretask.NewOutputEnvelope(coretask.OutputKindActivityInvocationOutput, map[string]any{
+		"workspace_before": state, "workspace_after": state, "workspace_scope_id": state.ScopeID,
+		"git": contextual.GitCommitContext{ParentHash: state.BaseCommit, PersistHash: state.HeadCommit}, "output": invocation.Input,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return jobdb.NewTaskData(envelope)
+}
+
 func (w recordedWorker) Run(_ wf.TaskContext, data jobdb.TaskData) (jobdb.TaskData, error) {
 	raw, err := data.GetData()
 	if err != nil {
@@ -154,6 +181,13 @@ func seed(ctx context.Context, rt jobdb.WorkflowRuntime, dir, scenario string, d
 		return nil, err
 	}
 	observerStart := len(f.Steps)
+	const earlierStep = 1
+	if scenario == "v2-occurrences" {
+		manifest.Earlier = string(patches[earlierStep])
+	}
+	if scenario == "moving" {
+		manifest.Earlier = string(patches[2])
+	}
 	if scenario == "v2-handoff" || scenario == "v2-handoff-control" {
 		last := f.Steps[len(f.Steps)-1]
 		last.Bundle = nil
@@ -192,6 +226,8 @@ func seed(ctx context.Context, rt jobdb.WorkflowRuntime, dir, scenario string, d
 		}
 	}
 	manifest.worker = wf.ExecutionWorker{JobType: "recipe", Execute: func(c wf.ExecutionContext, data wf.JobData) (wf.JobData, error) {
+		var incoming jobdb.Artifact
+		var active gitstate.GlobalGitTaskContext
 		publish := func(request string) error {
 			form := input.InputForm{Kind: "review", RequestID: scenario + "-" + request, Title: "Review " + scenario + " changes", Documents: map[string]artifacts.Ref{"overview": doc}, Fields: []input.FormField{
 				{ID: "response", Type: input.FieldTypeParagraphText, Question: "Your response", Required: true},
@@ -200,21 +236,40 @@ func seed(ctx context.Context, rt jobdb.WorkflowRuntime, dir, scenario string, d
 			if strings.HasPrefix(scenario, "v2") {
 				form = v2Form
 				form.RequestID = scenario + "-" + request
+				if scenario == "v2-occurrences" {
+					form.Request = maps.Clone(v2Form.Request.(map[string]any))
+					form.Request.(map[string]any)["review_id"] = form.RequestID
+				}
 			}
 			raw, _ := json.Marshal(form)
-			_, e := c.DoTask(wf.TaskCall{Site: request, TaskType: "input:collect_user_input", ContractVersion: 1, Command: raw}, func(context.Context) (jobdb.TaskData, error) {
+			prepare := func(context.Context) (jobdb.TaskData, error) {
 				var value map[string]any
 				if e := json.Unmarshal(raw, &value); e != nil {
 					return nil, e
 				}
-				req := workerops.ActivityInvocationRequest{Input: value}
-				req.GitTaskContext.Workspace = &contextual.WorkspaceContext{ScopeID: "review-documents"}
-				return workerops.NewInvocationTaskData(req)
-			})
+				req := workerops.ActivityInvocationRequest{Input: value, GitTaskContext: active}
+				if scenario == "v2-occurrences" && request == "unmappable" {
+					req.GitTaskContext.Workspace = nil
+				}
+				if incoming == nil || req.GitTaskContext.Workspace == nil {
+					return workerops.NewInvocationTaskData(req)
+				}
+				key, err := incoming.ArtifactKey()
+				if err != nil {
+					return nil, err
+				}
+				req.RestoreArtifact = &key
+				return jobdb.NewTaskData(req, incoming)
+			}
+			if scenario == "v2-occurrences" && request != "unmappable" {
+				if _, err := c.DoTask(wf.TaskCall{Site: request + "-generate", TaskType: "input:generate_form", ContractVersion: 1, Command: raw}, prepare); err != nil {
+					return err
+				}
+			}
+			_, e := c.DoTask(wf.TaskCall{Site: request, TaskType: "input:collect_user_input", ContractVersion: 1, Command: raw}, prepare)
 			return e
 		}
 
-		var incoming jobdb.Artifact
 		for i, step := range f.Steps {
 			g := gitstate.GlobalGitTaskContext{BaseRepo: opt.Repository, BaseRef: "main", ParentHash: step.State.BaseCommit, ResolvedBaseHash: step.State.BaseCommit, PersistHash: step.State.HeadCommit, Workspace: &contextual.WorkspaceContext{Cell: opt.Cell, ScopeID: "main"}}
 			if worker.missingObserverParent && i >= observerStart {
@@ -223,6 +278,7 @@ func seed(ctx context.Context, rt jobdb.WorkflowRuntime, dir, scenario string, d
 			if step.State.EmptyBase {
 				g.Workspace.Initial = "empty"
 			}
+			active = g
 			out, e := c.DoTask(wf.TaskCall{Site: "workspace", TaskType: worker.Name(), ContractVersion: 1, Command: json.RawMessage(strconv.Quote(fmt.Sprint(i)))}, func(context.Context) (jobdb.TaskData, error) {
 				payload := map[string]any{"context": g, "index": i}
 				if i >= observerStart {
@@ -256,9 +312,14 @@ func seed(ctx context.Context, rt jobdb.WorkflowRuntime, dir, scenario string, d
 					return nil, e
 				}
 			}
+			if scenario == "v2-occurrences" && i == earlierStep {
+				if e := publish("first"); e != nil {
+					return nil, e
+				}
+			}
 		}
-		for _, request := range []string{"first", "second"} {
-			if scenario == "moving" && request == "first" {
+		for _, request := range []string{"first", "second", "unmappable"} {
+			if (scenario == "moving" || scenario == "v2-occurrences") && request == "first" || scenario != "v2-occurrences" && request == "unmappable" {
 				continue
 			}
 			if e := publish(request); e != nil {
@@ -275,7 +336,10 @@ func seed(ctx context.Context, rt jobdb.WorkflowRuntime, dir, scenario string, d
 		return nil, err
 	}
 	manifest.tasks = []wf.TaskWorker{worker}
-	run, err := wf.GetJobForRun(ctx, rt, wf.GetJobForRunRequest{JobKey: jobdb.JobKey{TenantId: tenant, JobId: scenario}, JobWorker: manifest.worker, TaskWorkers: []wf.TaskWorker{worker}, WorkerID: "changes-browser", LeaseDuration: time.Minute})
+	if scenario == "v2-occurrences" {
+		manifest.tasks = append(manifest.tasks, reviewGenerationWorker{})
+	}
+	run, err := wf.GetJobForRun(ctx, rt, wf.GetJobForRunRequest{JobKey: jobdb.JobKey{TenantId: tenant, JobId: scenario}, JobWorker: manifest.worker, TaskWorkers: manifest.tasks, WorkerID: "changes-browser", LeaseDuration: time.Minute})
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +397,7 @@ func main() {
 		log.Fatal(err)
 	}
 	fixtures := map[string]*fixture{}
-	for _, scenario := range []string{"linear", "revert", "merge", "empty", "missing", "paged", "large", "moving", "v2", "v2-paged", "v2-empty", "v2-zoom", "v2-handoff", "v2-handoff-control"} {
+	for _, scenario := range []string{"linear", "revert", "merge", "empty", "missing", "paged", "large", "moving", "v2", "v2-paged", "v2-empty", "v2-zoom", "v2-handoff", "v2-handoff-control", "v2-occurrences"} {
 		f, e := seed(ctx, db, dir, scenario, artifacts.NewStoredRef(key))
 		if e != nil {
 			log.Fatalf("%s: %v", scenario, e)

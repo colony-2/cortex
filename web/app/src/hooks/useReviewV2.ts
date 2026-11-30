@@ -116,6 +116,15 @@ export function useReviewV2(tenant: string, job: string, selected: string, initi
     const current = selectedInput.details ?? undefined;
     try {
       const next = reconcileReviewV2(selected,current,saved?.detail,saved?.job ?? contextJob,provisional.current,latest.current, selectedInput.discovery.status === 'current' && !selectedInput.loading && !selectedInput.error);
+      const history = saved?.detail;
+      if (current && reviewV2FromForm(current.form)?.review_id === selected) {
+        const entryId = selectedInput.entryId;
+        next.diffSelection = entryId ? { entry_id: entryId } : current.form.request_id ? { request_id: current.form.request_id } : undefined;
+      } else if (history && reviewV2FromForm(history.raw_form)?.review_id === selected) {
+        next.diffSelection = history.entry_id ? { entry_id: history.entry_id } : history.request_id ? { request_id: history.request_id } : undefined;
+      } else {
+        next.diffSelection = latest.current?.diffSelection;
+      }
       if (inFlight.current) {next.phase = 'sending'; next.current = undefined;}
       latest.current = next; setView(next);
       setError([saved?.limitations, selectedInput.error, selectedInput.discovery.error].filter(Boolean).join(' '));

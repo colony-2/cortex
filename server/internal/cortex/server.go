@@ -147,6 +147,7 @@ func (s *Server) buildRouter(inputService ops.ManagementService) http.Handler {
 	api.HandleFunc("/projects/{projectId}/jobs/{jobId}/events", s.handleJobLeaseEvents).Methods(http.MethodGet, http.MethodOptions)
 	// The saved comparison reader authorizes the selected job and original source.
 	api.HandleFunc("/projects/{projectId}/jobs/{jobId}/workspace-diff", s.handleWorkspaceDiff).Methods(http.MethodGet, http.MethodOptions)
+	api.HandleFunc("/projects/{projectId}/jobs/{jobId}/review-workspace-diff", s.handleReviewWorkspaceDiff).Methods(http.MethodGet, http.MethodOptions)
 	api.HandleFunc("/projects/{projectId}/jobs/{jobId}/changes", s.handleRetiredChanges).Methods(http.MethodGet, http.MethodOptions)
 	api.HandleFunc("/projects/{projectId}/jobs/{jobId}/changes/diff", s.handleRetiredChanges).Methods(http.MethodGet, http.MethodOptions)
 	api.HandleFunc("/projects/{projectId}/job-inbox-counts", s.handleInboxCounts).Methods(http.MethodGet, http.MethodOptions)

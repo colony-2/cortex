@@ -313,17 +313,17 @@ The Runners overview shows each configured provider’s health, active instance 
 ### Reviewing saved changes
 
 The Review v2 reader opens on Documents beside the catalog and discussion.
-Changes reads the latest saved cumulative diff for the main workspace, from its
-recorded active base to its head. It shows repository and compact base/head labels,
+Changes reads the saved cumulative diff for the selected review occurrence, from
+its active workspace's recorded base to its head. It shows repository and compact base/head labels,
 Unified and Side by side layouts, Source, file navigation and Download saved diff.
-Refresh changes reads the latest persisted state; tabs and refresh preserve review
+Refresh changes and Retry read that same occurrence; tabs and refresh preserve review
 drafts, attachments, settings and document display state.
 
 An unchanged task can reuse an earlier saved patch when its recorded comparison
 and exact incoming snapshot prove the original source. The download retains that
 producer's identity; the patch does not need to appear in the review's documents.
 
-This is saved code, not a live checkout or a statement about an earlier approval.
+This is saved code, not a live checkout or a statement that anyone approved it.
 Empty comparisons and missing evidence have different messages. Binary notices
 explain that their contents were not included. Text previews stop at 2 MiB; the
 download opens the exact original saved artifact even when a preview is shortened.
@@ -339,7 +339,21 @@ With a selected point, omitted workspace follows its recorded active workspace.
 Without a point, it selects main. Every comparison remains cumulative to that
 point. Duplicate, unknown and conflicting selectors fail with HTTP 400.
 Unavailable comparisons return explicit metadata with HTTP 200; operational
-failures remain errors. The Review v2 screen uses latest without selectors.
+failures remain errors. The review UI uses `GET /api/projects/{tenant}/jobs/{job}/review-workspace-diff`
+with a retained `entry_id`, or a `request_id` when it uniquely identifies a retained
+occurrence. It uses the recorded form-generation result (`after`), or, only when
+there was no separate generation, the first recorded collection wait (`before`).
+Cortex checks that wait against the native collection's retained records across
+attempts. If c2j's review locator omits the first wait (for instance, because its
+frozen form is missing), Changes is unavailable rather than using a later wait.
+It never uses the job-level latest comparison.
+
+c2j's saved-diff API accepts native task/scope, attempt, boundary and workspace
+selectors, not review IDs or arbitrary chapter ordinals. If those selectors
+cannot name the retained occurrence precisely (for example, multiple waits for
+the same attempt), or the recorded boundary lacks workspace evidence or saved
+patch bytes, Changes is unavailable and offers no download. This does not make
+previously inaccessible legacy reviews browsable.
 
 Upgrade the server/web together with c2j's saved-diff reader. The old `/changes`
 and `/changes/diff` routes return HTTP 410 with migration guidance; commit/range
@@ -501,7 +515,7 @@ late submissions.
 The Changes acceptance suite uses the embedded production UI and real saved
 diff files recorded in native recipe jobs over HTTP/SQLite. Producing checkouts
 are deleted before reads. It compares original downloads with independent Git
-oracles, forbids history requests, exercises v2 and legacy reviews, refresh
+oracles, checks earlier and later review occurrences in a single job, exercises v2 and legacy reviews, refresh
 races, missing/empty/large/binary states, phone and native 200% zoom, and keeps
 review submissions and receipts working. Run it separately on port 18086:
 

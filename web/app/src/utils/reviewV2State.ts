@@ -1,12 +1,13 @@
-import { parseReviewV2, stringifyJobJSON, type HistoryDetail, type ReviewV2Output, type ReviewV2Request, type ReviewV2Turn, type UserInputDetails } from '@colony2/shared';
+import { parseReviewV2, stringifyJobJSON, type HistoryDetail, type ReviewDiffSelection, type ReviewV2Output, type ReviewV2Request, type ReviewV2Turn, type UserInputDetails } from '@colony2/shared';
 import { object } from '../components/conversationPresentation';
 import { isFinishedJob, jobStatus } from './jobStatus';
 import type { RecipeJob } from '@colony2/shared';
 export type ReviewV2Phase = 'actionable' | 'sending' | 'waiting' | 'sent' | 'other' | 'terminal' | 'unavailable';
-export type RecordedReview = Pick<HistoryDetail, 'request_id' | 'raw_form' | 'raw_accepted_output' | 'actor' | 'accepted_response'>;
+export type RecordedReview = Pick<HistoryDetail, 'request_id' | 'raw_form' | 'raw_accepted_output' | 'actor' | 'accepted_response'> & { entry_id?: string };
 export interface ReviewV2View {
   request: ReviewV2Request; current?: UserInputDetails; history?: RecordedReview; phase: ReviewV2Phase;
   documentHistory?: RecordedReview;
+  diffSelection?: ReviewDiffSelection;
   message?: string; conversation: ReviewV2Turn[]; output?: ReviewV2Output; job?: RecipeJob;
 }
 export function reviewV2FromForm(form: unknown): ReviewV2Request | undefined {

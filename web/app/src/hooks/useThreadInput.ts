@@ -24,10 +24,11 @@ export function useThreadInput(project: string, job: string, enabled = true, sou
     const status = thread.error ? 'unavailable' : thread.page ? 'current' : 'loading';
     return {
       details: thread.error ? undefined : input, readableDetails: input,
+      entryId: input ? thread.page?.current_input_entry_id : undefined,
       version: requestIdentity ?? (input ? thread.page?.snapshot_token : undefined),
       readableVersion: requestIdentity, error: thread.error, loading: status === 'loading',
       discovery: {status, error:thread.error}, refresh:thread.refresh,
     } as const;
   }, [thread, unified]);
-  return snapshot ?? separate;
+  return snapshot ?? { ...separate, entryId: undefined };
 }

@@ -12,6 +12,19 @@ function preview(): WorkspaceDiffPreview {
 const signal = () => new AbortController().signal;
 afterEach(() => vi.unstubAllGlobals());
 function serve(p: unknown) { const fetcher = vi.fn().mockImplementation(async () => new Response(JSON.stringify(p))); vi.stubGlobal('fetch', fetcher); return fetcher; }
+it('requires the selected review occurrence and an explicit resolved point', async () => {
+  const selection = { entry_id: 'recorded / first' };
+  const p = { ...preview(), review: selection };
+  const selectors = { task: '/native/task', attempt: 2, workspace: 'main', boundary: 'after' as const };
+  p.metadata.requested = { job_id: 'j', ...selectors };
+  p.metadata.resolved = { ...p.metadata.resolved, task: selectors.task, attempt: selectors.attempt };
+  const fetcher = serve(p);
+  await expect(reviewChangesService.reviewDiff('t', 'j', selection, signal())).resolves.toEqual(p);
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith('/api/projects/t/jobs/j/review-workspace-diff?entry_id=recorded+%2F+first', { signal: expect.any(AbortSignal) });
+  await expect(reviewChangesService.reviewDiff('t', 'j', { entry_id: 'later' }, signal())).rejects.toMatchObject({ code: 'protocol' });
+  serve(preview());
+  await expect(reviewChangesService.reviewDiff('t', 'j', selection, signal())).rejects.toMatchObject({ code: 'protocol' });
+});
 it.each(pathFixtures)('accepts the Go handler download for tenant $tenant', async ({ tenant, producer, download_url }) => {
   const p = preview();
   p.metadata.source!.producer.job_id = producer;

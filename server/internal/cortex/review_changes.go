@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/colony-2/c2j/pkg/jobinspect"
+	coretask "github.com/colony-2/c2j/pkg/task"
 	"github.com/colony-2/jobdb/pkg/jobdb"
 	"github.com/gorilla/mux"
 )
@@ -18,7 +20,7 @@ const changesPreviewBytes = 2 << 20
 
 func (s *Server) configureChanges(runtime jobdb.WorkflowRuntime) {
 	s.workspaceDiff = func(tenant string) (jobinspect.WorkspaceDiffAPI, error) {
-		return &jobinspect.Service{Runtime: runtime, Tenant: tenant, Authorize: func(ctx context.Context, job string) error {
+		return &jobinspect.Service{Runtime: reviewDiffRuntime{runtime}, Tenant: tenant, Authorize: func(ctx context.Context, job string) error {
 			page, err := s.engine.ListJobs(ctx, jobdb.ListJobsRequest{
 				TenantIds: []string{tenant}, JobKeys: []jobdb.JobKey{{TenantId: tenant, JobId: job}}, IncludeHidden: true,
 				Stores: []jobdb.JobStore{jobdb.JobStoreActive, jobdb.JobStoreArchived}, PageSize: 1,
@@ -76,6 +78,8 @@ func writeWorkspaceDiffError(w http.ResponseWriter, err error) {
 	switch diagnostic.Code {
 	case "invalid_request", "point_not_found", "workspace_ambiguous", "workspace_not_found":
 		status = http.StatusBadRequest
+	case "review_diff_unavailable":
+		status = http.StatusUnprocessableEntity
 	case "job_denied", "source_denied", "access_denied", "denied":
 		status = http.StatusForbidden
 	case "unsupported":
@@ -114,11 +118,36 @@ type workspaceDiffPreview struct {
 	Patch           string                    `json:"patch"`
 	PreviewComplete bool                      `json:"preview_complete"`
 	DownloadURL     string                    `json:"download_url,omitempty"`
+	Review          *reviewDiffSelection      `json:"review,omitempty"`
 }
 
 func (s *Server) handleWorkspaceDiff(w http.ResponseWriter, r *http.Request) {
 	changesHeaders(w)
 	request, err := workspaceDiffQuery(r)
+	s.serveWorkspaceDiff(w, r, request, nil, coretask.WorkspaceState{}, err)
+}
+
+func (s *Server) handleReviewWorkspaceDiff(w http.ResponseWriter, r *http.Request) {
+	changesHeaders(w)
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(query) != 1 || len(query["entry_id"])+len(query["request_id"]) != 1 {
+		writeWorkspaceDiffError(w, jobinspect.WorkspaceDiffDiagnostic("invalid_request", "Supply exactly one review occurrence identifier", nil))
+		return
+	}
+	selected := reviewDiffSelection{Entry: query.Get("entry_id"), Request: query.Get("request_id")}
+	if strings.TrimSpace(selected.Entry+selected.Request) == "" {
+		writeWorkspaceDiffError(w, jobinspect.WorkspaceDiffDiagnostic("invalid_request", "Review occurrence identifier cannot be blank", nil))
+		return
+	}
+	key := jobdb.JobKey{TenantId: s.tenantID(r), JobId: mux.Vars(r)["jobId"]}
+	point, err := s.reviewDiffPoint(r.Context(), key, selected)
+	if err == nil {
+		r = r.WithContext(context.WithValue(r.Context(), reviewDiffHistoryKey{}, point.history))
+	}
+	s.serveWorkspaceDiff(w, r, point.WorkspaceDiffRequest, &selected, point.workspace, err)
+}
+
+func (s *Server) serveWorkspaceDiff(w http.ResponseWriter, r *http.Request, request jobinspect.WorkspaceDiffRequest, selected *reviewDiffSelection, expected coretask.WorkspaceState, err error) {
 	if err != nil {
 		writeWorkspaceDiffError(w, err)
 		return
@@ -141,11 +170,20 @@ func (s *Server) handleWorkspaceDiff(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = jobinspect.ValidateWorkspaceDiff(request, metadata)
 	}
+	if selected != nil {
+		var diagnostic *jobinspect.WorkspaceDiffError
+		if errors.As(err, &diagnostic) && (diagnostic.Code == "invalid_request" || diagnostic.Code == "point_not_found" || diagnostic.Code == "workspace_not_found" || diagnostic.Code == "workspace_ambiguous") {
+			err = reviewDiffUnavailable("C2j cannot resolve the review's recorded execution boundary.")
+		}
+		if err == nil && metadata.Status != "unavailable" && !reviewWorkspaceMatches(expected, metadata.Workspace) {
+			err = reviewDiffUnavailable("C2j did not return the review's recorded workspace.")
+		}
+	}
 	if err != nil {
 		writeWorkspaceDiffError(w, err)
 		return
 	}
-	result := workspaceDiffPreview{Metadata: metadata, PreviewComplete: true}
+	result := workspaceDiffPreview{Metadata: metadata, PreviewComplete: true, Review: selected}
 	if metadata.Status != "unavailable" {
 		if body == nil {
 			writeWorkspaceDiffError(w, jobinspect.WorkspaceDiffDiagnostic("protocol", "Saved comparison stream is missing", nil))

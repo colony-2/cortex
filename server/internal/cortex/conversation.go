@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"time"
 
@@ -54,6 +55,7 @@ type conversationInventory struct {
 	taskTimes   map[int64]taskTimes
 	nextOrdinal int64
 	thread      *threadObservation
+	reviewDiff  *reviewDiffHistory
 }
 type inventoryContextKey struct{}
 
@@ -72,6 +74,9 @@ func (r *conversationInventory) GetJob(ctx context.Context, key jobdb.JobKey) (j
 func (r *conversationInventory) ListChapters(ctx context.Context, req jobdb.ListChaptersRequest) ([]jobdb.Chapter, error) {
 	chapters, err := r.JobRunReader.ListChapters(ctx, req)
 	if err == nil && req.JobKey == r.key {
+		if r.reviewDiff != nil && req == (jobdb.ListChaptersRequest{JobKey: r.key}) {
+			r.reviewDiff.chapters = slices.Clone(chapters)
+		}
 		for _, ch := range chapters {
 			r.nextOrdinal = max(r.nextOrdinal, ch.Ordinal+1)
 			if r.taskTimes != nil {

@@ -179,7 +179,7 @@ func TestHelpAndVersionDoNotRequireConfig(t *testing.T) {
 
 func TestTenantURIReachesRealJobDBEndpoints(t *testing.T) {
 	cleanEnv(t)
-	jobdb := httptest.NewServer(testjobdb.Handler(remote.NewServer(toy.New())))
+	jobdb := httptest.NewServer(testjobdb.Handler(remote.NewServer(toy.New(toy.WithProjects(testjobdb.Projects("c2"))))))
 	defer jobdb.Close()
 	cmd := newCommand(Options{}, func(_ *cobra.Command, cfg cortex.Config) error {
 		server, err := cortex.NewRemoteServer(cfg)

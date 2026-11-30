@@ -60,7 +60,7 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
     {!validSelection?<Alert type="warning" message={selection?.kind==='invalid'?'This review link is malformed':'This linked review is unavailable'} action={<Button onClick={()=>navigate({pathname:location.pathname,search:reviewDocumentSearch(location.search,reviewId,undefined,'review_id'),hash:location.hash})}>Open selected review</Button>}/>:<>
     <div className="review-v2-layout">
       <ReviewMessageBody request={request} tenant={tenant} hasDocument={hasDocuments} />
-      {hasDocuments&&<ReviewDocuments attachmentLayout="primary" changes={<ReviewChanges projectId={tenant} jobId={job}/>} projectId={tenant} jobId={job} requestId={reviewId}
+      {hasDocuments&&<ReviewDocuments attachmentLayout="primary" changes={<ReviewChanges projectId={tenant} jobId={job} selection={view.diffSelection}/>} projectId={tenant} jobId={job} requestId={reviewId}
         source={source} documents={documents} documentMetadata={request.document_metadata} overviewDocumentId={request.overview_document_id}
         selection={{ documentId: selection.documentId, onSelect: (id, options) => navigate({
           pathname: location.pathname, search: reviewDocumentSearch(location.search, reviewId, id, 'review_id'), hash: location.hash,

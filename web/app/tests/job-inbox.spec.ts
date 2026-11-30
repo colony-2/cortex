@@ -73,7 +73,7 @@ async function inboxFixture(page: Page, withRequirements = false) {
   await page.route('**/api/projects/v2/user-inputs/pending', route => route.fulfill({ json: pendingJobs().map(job => ({ ...job, id: job.job_id, client_payload_revision: 1, request_id: job.job_id === 'one' ? review.state.native : `request-${job.job_id}`, requested_at: withRequirements && job.job_id === 'one' ? '2026-11-22T14:00:00Z' : '2026-11-21T14:00:00Z' })) }));
   await page.route('**/api/projects/v2/jobs/one/story', route => route.fulfill({ json: { job_id: 'one', status: 'running', root: null } }));
   await page.route('**/api/projects/v2/jobs/one/input-artifacts', route => route.fulfill({ json: { artifacts: [] } }));
-  await page.route('**/api/projects/v2/jobs/one/workspace-diff*', route => route.fulfill({ json: { status: 'absent', comparisons: [] } }));
+  await page.route('**/api/projects/v2/jobs/one/review-workspace-diff?*', route => route.fulfill({ json: { error: 'No retained review boundary', diagnostic: { version: 1, code: 'review_diff_unavailable' } }, status: 422 }));
   await page.route('**/api/projects/v2/jobs/one/conversation?*', route => route.fulfill({ json: {
     tenant_id: 'v2', job_id: 'one', snapshot_token: 'snapshot', snapshot_revision: 1, completeness: 'complete',
     activity: { availability: 'available', value: jobs[0] },

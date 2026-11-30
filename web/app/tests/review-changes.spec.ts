@@ -36,6 +36,69 @@ test.beforeEach(async ({ context, baseURL }) => {
   await context.addCookies([{ name: 'colony2:user:email', value: 'changes@example.test', url: baseURL! }]);
 });
 
+test('review occurrences keep their own saved patch after a later review', async ({ page, request }, info) => {
+  const job = 'v2-occurrences';
+  const fixture = `/fixture/${job}`;
+  const oracle = await (await request.get(fixture)).json();
+  expect(oracle.earlier).not.toBe(oracle.all);
+  const jobDiffReads: string[] = [];
+  page.on('request', read => {
+    if (new URL(read.url()).pathname.endsWith('/workspace-diff')) jobDiffReads.push(read.url());
+  });
+  const root = `/api/projects/${tenant}`;
+  const respond = async (suffix: string) => {
+    const response = await page.request.post(`${root}/reviews/${job}/respond`, { multipart: {
+      submission: JSON.stringify({ request_id: `${job}-${suffix}`, submission_id: `accept-${suffix}`, response: { direction: 'question', feedback: 'Continue with the next saved comparison.', attachments: [], settings: {} } }),
+    } });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    const advanced = await request.post(`${fixture}/advance`);
+    expect(advanced.ok(), await advanced.text()).toBeTruthy();
+  };
+  const selectReview = async (suffix: string) => {
+    await page.goto(`/project/${tenant}/jobs/${job}/story?input=1&review_id=${job}-${suffix}`);
+    await changesAttachment(page).click();
+  };
+  const readPreview = () => page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/review-workspace-diff'));
+  const assertPatch = async (pending: ReturnType<typeof readPreview>, expected: string) => {
+    const response = await pending;
+    const preview = await response.json();
+    expect(response.ok(), JSON.stringify(preview)).toBeTruthy();
+    expect(preview.patch).toBe(expected);
+    await expect(page.getByLabel('Unified diff').last()).toBeVisible();
+    const firstAddition = expected.split('\n').find(line => line.startsWith('+') && !line.startsWith('+++'))!;
+    await expect(page.locator('.diff-add').filter({ hasText: firstAddition }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Source', exact: true }).click();
+    expect(await page.getByLabel('Document source').textContent()).toBe(expected);
+    await page.getByRole('button', { name: 'Show diff', exact: true }).click();
+    expect(await download(page)).toEqual(Buffer.from(expected));
+    return { preview, query: new URL(response.url()).search };
+  };
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await respond('first');
+  const later = readPreview(); await selectReview('second');
+  const laterPatch = await assertPatch(later, oracle.all);
+  expect(laterPatch.preview.metadata.requested.boundary).toBe('after');
+  await capture(page, info, 'review-later-patch.png');
+  const earlier = readPreview(); await selectReview('first');
+  const earlierPatch = await assertPatch(earlier, oracle.earlier);
+  expect(earlierPatch.preview.metadata.requested.boundary).toBe('after');
+  expect(earlierPatch.preview.download_url).not.toBe(laterPatch.preview.download_url);
+  const refreshed = readPreview();
+  await page.getByRole('button', { name: 'Refresh changes' }).click();
+  const refreshedPatch = await assertPatch(refreshed, oracle.earlier);
+  expect(refreshedPatch.query).toBe(earlierPatch.query);
+  expect(refreshedPatch.preview.download_url).toBe(earlierPatch.preview.download_url);
+  await capture(page, info, 'review-earlier-after-refresh.png');
+  await respond('second');
+  await selectReview('unmappable');
+  await expect(page.getByText('No saved workspace diff is available for this recorded point.')).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh changes' }).click();
+  await expect(changesPreview(page).getByRole('alert')).toContainText('No saved workspace diff is available for this recorded point.');
+  await expect(page.getByRole('link', { name: 'Download saved diff' })).toHaveCount(0);
+  await capture(page, info, 'review-unmappable.png');
+  expect(jobDiffReads).toEqual([]);
+});
+
 test('unchanged handoffs recover original saved bytes without attaching the patch to the review', async ({ page, request }, info) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   const job = 'v2-handoff';
@@ -49,7 +112,7 @@ test('unchanged handoffs recover original saved bytes without attaching the patc
   expect(original.metadata.status).toBe('available');
   expect(original.patch).toBe(oracle.all);
   const reads: string[] = [];
-  page.on('request', r => { if (r.url().includes('/workspace-diff')) reads.push(r.url()); });
+  page.on('request', r => { if (r.url().includes('/review-workspace-diff?')) reads.push(r.url()); });
   await openChanges(page, job);
   await expect(page.getByLabel('Unified diff').last()).toBeVisible();
   expect(await download(page)).toEqual(Buffer.from(oracle.all));
@@ -63,7 +126,8 @@ test('unchanged handoffs recover original saved bytes without attaching the patc
   const refreshed = await (await request.get(`${root}/user-inputs/${job}`)).json();
   expect(refreshed.form.request.documents).toEqual(documents);
   expect(reads).toHaveLength(2);
-  for (const read of reads) expect(new URL(read).search).toBe('');
+  expect(new URL(reads[0]).search).toMatch(/^\?(entry_id|request_id)=.+$/);
+  expect(new URL(reads[1]).search).toBe(new URL(reads[0]).search);
   await expect(changesPreview(page)).toBeVisible();
   await capture(page, info, 'saved-diff-unchanged-handoffs.png');
 });
@@ -73,7 +137,7 @@ test('v2 opens saved bytes directly and preserves documents, the review message,
   const oracle = await (await request.get('/fixture/v2')).json();
   const legacyRequests: string[] = [];
   const reads: string[] = [];
-  page.on('request', r => { if (/\/changes(?:\/diff)?(?:\?|$)/.test(r.url())) legacyRequests.push(r.url()); if (r.url().includes('/workspace-diff')) reads.push(r.url()); });
+  page.on('request', r => { if (/\/changes(?:\/diff)?(?:\?|$)/.test(r.url())) legacyRequests.push(r.url()); if (r.url().includes('/review-workspace-diff?')) reads.push(r.url()); });
   await page.goto(review('v2'));
   await page.getByRole('button', { name: 'Ask a question', exact: true }).click();
   const feedback = page.getByLabel('Question or requested change (required)', { exact: true });
@@ -87,7 +151,7 @@ test('v2 opens saved bytes directly and preserves documents, the review message,
   await changesAttachment(page).click();
   await expect(page.getByLabel('Unified diff').last()).toBeVisible();
   expect(await download(page)).toEqual(Buffer.from(oracle.all));
-  expect(legacyRequests).toEqual([]); expect(reads).toHaveLength(1); expect(new URL(reads[0]).search).toBe('');
+  expect(legacyRequests).toEqual([]); expect(reads).toHaveLength(1); expect(new URL(reads[0]).search).toMatch(/^\?(entry_id|request_id)=.+$/);
   await expect(page.getByRole('combobox', { name: /From commit|Through commit/ })).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Commits oldest first' })).toHaveCount(0);
   await expect(page.getByText('Binary file changed. Its contents were not included in this saved diff.')).toBeVisible();
@@ -125,7 +189,7 @@ test('v2 opens saved bytes directly and preserves documents, the review message,
 
 test('empty, missing and document-free reviews have distinct messages and no invented downloads', async ({ page }, info) => {
   const reads: string[] = [];
-  page.on('request', request => { if (request.url().includes('/workspace-diff')) reads.push(request.url()); });
+  page.on('request', request => { if (request.url().includes('/review-workspace-diff?')) reads.push(request.url()); });
   await page.goto(review('v2-empty'));
   await expect(page.getByRole('region', { name: 'Review message' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Selected document' })).toHaveCount(0);
@@ -134,8 +198,7 @@ test('empty, missing and document-free reviews have distinct messages and no inv
   expect(reads).toEqual([]);
   await openChanges(page, 'empty');
   await expect(page.getByText('No file changes in this saved comparison.')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Download saved diff' })).toHaveCount(1); // retained zero-byte file
-  expect(await download(page)).toHaveLength(0);
+  await expect(page.getByRole('link', { name: 'Download saved diff' })).toHaveCount(0);
   await openChanges(page, 'missing');
   await expect(page.getByText('No saved workspace diff is available for this recorded point.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Download saved diff' })).toHaveCount(0);
@@ -143,7 +206,7 @@ test('empty, missing and document-free reviews have distinct messages and no inv
 });
 
 test('metadata-only empty and unexpected text retain honest status and source', async ({ page }) => {
-  await page.route('**/workspace-diff', async route => {
+  await page.route('**/review-workspace-diff?*', async route => {
     const response = await route.fetch(); const data = await response.json();
     data.metadata.status = 'empty'; data.metadata.bytes = 0;
     data.metadata.workspace.head_commit = data.metadata.workspace.base_commit;
@@ -153,8 +216,8 @@ test('metadata-only empty and unexpected text retain honest status and source', 
   await openChanges(page, 'linear');
   await expect(page.getByText('No file changes in this saved comparison.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Download saved diff' })).toHaveCount(0);
-  await page.unroute('**/workspace-diff');
-  await page.route('**/workspace-diff', async route => {
+  await page.unroute('**/review-workspace-diff?*');
+  await page.route('**/review-workspace-diff?*', async route => {
     const response = await route.fetch(); const data = await response.json();
     data.patch = 'Unexpected saved comparison syntax';
     await route.fulfill({ response, json: data });
@@ -186,11 +249,11 @@ test('large saved preview is bounded and the original download remains complete'
 test('refresh failures clear an old download and show upgrade guidance; retry recovers', async ({ page }) => {
   await openChanges(page, 'linear');
   await expect(page.getByLabel('Unified diff').last()).toBeVisible();
-  await page.route('**/workspace-diff', route => route.fulfill({ status: 501, json: { error: 'Upgrade the inspection helper to read saved workspace diffs', diagnostic: { version: 1, code: 'unsupported' } } }));
+  await page.route('**/review-workspace-diff?*', route => route.fulfill({ status: 501, json: { error: 'Upgrade the inspection helper to read saved workspace diffs', diagnostic: { version: 1, code: 'unsupported' } } }));
   await page.getByRole('button', { name: 'Refresh changes' }).click();
   await expect(page.getByText('Upgrade the inspection helper to read saved workspace diffs')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Download saved diff' })).toHaveCount(0);
-  await page.unroute('**/workspace-diff');
+  await page.unroute('**/review-workspace-diff?*');
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.getByLabel('Unified diff').last()).toBeVisible();
 });
@@ -200,7 +263,7 @@ test('obsolete refresh responses cannot replace the current preview or download'
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   let count = 0;
-  await page.route('**/workspace-diff', async route => {
+  await page.route('**/review-workspace-diff?*', async route => {
     if (++count === 1) { const response = await route.fetch(); await gate; await route.fulfill({ response, json: { ...(await response.json()), patch: 'OBSOLETE SAVED PATCH' } }).catch(() => {}); }
     else await route.continue();
   });
@@ -226,7 +289,7 @@ test('successor discovery retains the old draft while saved changes advance, the
   const response = page.getByRole('textbox', { name: 'Your response', exact: true });
   await response.fill('Old draft');
   await expect(page.getByLabel('Unified diff').last()).toBeVisible();
-  expect(await download(page)).not.toEqual(Buffer.from(oracle.all));
+  expect(await download(page)).toEqual(Buffer.from(oracle.earlier));
   expect(new URL(page.url()).searchParams.get('request_id')).toBe('moving-first');
 
   let releaseSuccessor!: () => void;
@@ -251,7 +314,7 @@ test('successor discovery retains the old draft while saved changes advance, the
     await expect(response).toHaveValue('Old draft');
     await page.getByRole('button', { name: 'Refresh changes', exact: true }).click();
     await expect(page.getByLabel('Unified diff').last()).toBeVisible();
-    expect(await download(page)).toEqual(Buffer.from(oracle.all));
+    expect(await download(page)).toEqual(Buffer.from(oracle.earlier));
     await expect(response).toHaveValue('Old draft');
     expect(new URL(page.url()).searchParams.get('request_id')).toBe('moving-first');
     await response.scrollIntoViewIfNeeded();
