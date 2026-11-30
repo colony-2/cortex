@@ -11,7 +11,7 @@ const folderStatuses: Record<string, RecipeJobStatus[]> = { active: ['ACTIVE', '
 
 export async function loadVisibleInboxPage(tenant: string, cell: { id: string; name: string } | undefined, pageToken: string | undefined, signal: AbortSignal, folder?: InboxStatusFolder, displayStatus?: RecipeJobFilterStatus[]) {
   const outcomes = folder === 'successful' ? ['success' as const] : folder === 'failed' ? [...failedJobStatuses] : displayStatus;
-  const page = await listJobs(tenant, { includeHidden: false, pageSize: inboxPageSize, pageToken,
+  const page = await listJobs(tenant, { includeHidden: false, includeLeaseActivity: true, pageSize: inboxPageSize, pageToken,
     ...(outcomes ? { displayStatus: outcomes } : { status: folder ? folderStatuses[folder] : [] }),
     ...(cell && { cellNames: [cell.name] }),
   }, signal);
@@ -63,8 +63,20 @@ function inboxActivity(job: RecipeJobSummary, requestedAt?: string): string | un
     .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
 }
 
-export function inboxDate(job: RecipeJobSummary, requestedAt?: string): string | undefined {
+export function inboxReviewDate(job: RecipeJobSummary, requestedAt?: string): string | undefined {
   return inboxActivity(job, requestedAt) ?? [job.submitted_at, job.created_at].find(isRecordedDate);
+}
+
+function isInboxDate(value?: string): value is string {
+  if (!isRecordedDate(value) || !/^(?!0000)\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return false;
+  const day = value.slice(0, 10);
+  return Date.parse(value) !== 0 && new Date(`${day}T00:00:00Z`).toISOString().startsWith(day);
+}
+
+export function inboxDate(job: RecipeJobSummary): string | undefined {
+  if (isInboxDate(job.last_lease_updated_at)) return job.last_lease_updated_at;
+  return [job.created_at, job.archived_at, job.lease_expires_at].filter(isInboxDate)
+    .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
 }
 
 export function formatInboxUpdate(timestamp: string, today: Date): string {

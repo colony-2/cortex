@@ -108,6 +108,7 @@ export interface RecipeJob {
   available_at: string;
   archived_at?: string;
   lease_expires_at?: string;
+  last_lease_updated_at?: string;
   expires_at?: string;
   next_route?: { jobType: string; taskType?: string };
   task_wait?: {

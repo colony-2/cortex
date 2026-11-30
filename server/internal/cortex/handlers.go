@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/colony-2/c2j/pkg/cellref"
 	"github.com/colony-2/c2j/pkg/jobref"
@@ -112,6 +113,14 @@ func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
 		}
 		includeHidden = values[0] == "true"
 	}
+	includeLeaseActivity := false
+	if values, ok := r.URL.Query()["includeLeaseActivity"]; ok {
+		if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
+			writeHTTPError(w, http.StatusBadRequest, fmt.Errorf("includeLeaseActivity must be true or false"))
+			return
+		}
+		includeLeaseActivity = values[0] == "true"
+	}
 	rootOnly := false
 	if values, ok := r.URL.Query()["rootOnly"]; ok {
 		if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
@@ -169,7 +178,21 @@ func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, withListExecutionRequirements(resp))
+	var leaseActivity map[string]time.Time
+	if includeLeaseActivity && !includeHidden {
+		leaseActivity = readInboxLeaseActivity(r.Context(), s.leaseEvents, tenantID, resp.Jobs, s.logger)
+	}
+	if r.Context().Err() != nil {
+		return
+	}
+	page := withListExecutionRequirements(resp)
+	for index := range page.Jobs {
+		job := &page.Jobs[index]
+		if at, ok := leaseActivity[job.JobID]; ok && job.TenantID == tenantID {
+			job.LastLeaseUpdatedAt = &at
+		}
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (s *Server) handleSubmitJob(w http.ResponseWriter, r *http.Request) {

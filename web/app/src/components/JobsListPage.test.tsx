@@ -30,10 +30,14 @@ it('renders individual job rows without goal grouping and opens exact Conversati
   expect(links).toHaveLength(2);
   expect(links[0]).toHaveAttribute('href','/project/tenant/jobs/one/story');
   expect(links[1]).toHaveAttribute('href','/project/tenant/jobs/two/story');
-  expect(links[0].querySelector('time')).toHaveAttribute('datetime', '2026-11-21T12:00:00Z');
-  expect(links[1].querySelector('time')).toHaveAttribute('datetime', '2026-11-19T00:00:00Z');
+  for (const link of links) expect(link.querySelector('time')).toHaveAttribute('datetime', '2026-11-18T00:00:00Z');
   fireEvent.click(links[0]);
   expect(localStorage.getItem(inboxReadKey(getUserEmail() ?? '', 'tenant', 'one'))).not.toBeNull();
+});
+it('shows Date unavailable even with a submission and a pending review timestamp', async () => {
+  vi.mocked(listJobs).mockResolvedValue({ jobs: [{ ...jobs[0], created_at: '', submitted_at: '2026-11-19T00:00:00Z' }] } as any);
+  mount();
+  expect(await screen.findByText('Date unavailable')).not.toHaveAttribute('datetime');
 });
 it('renders only explicitly hidden jobs in Archive and always as read', async () => {
   mount('/project/tenant/jobs?inbox=archive');

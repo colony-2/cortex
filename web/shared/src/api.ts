@@ -72,6 +72,7 @@ export async function listJobs(
     pageSize?: number;
     pageToken?: string;
     includeHidden?: boolean;
+    includeLeaseActivity?: boolean;
     rootOnly?: boolean;
   } = {},
   signal?: AbortSignal,
@@ -86,6 +87,7 @@ export async function listJobs(
   for (const cell of options.cellNames || []) params.append('cellNames', cell);
   if (options.rootOnly !== undefined) params.set('rootOnly', String(options.rootOnly));
   if (options.includeHidden !== undefined) params.set('includeHidden', String(options.includeHidden));
+  if (options.includeLeaseActivity !== undefined) params.set('includeLeaseActivity', String(options.includeLeaseActivity));
   if (options.pageSize) params.set('pageSize', String(options.pageSize));
   if (options.pageToken) params.set('pageToken', options.pageToken);
   const query = params.toString();

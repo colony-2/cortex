@@ -1,6 +1,8 @@
 package cortex
 
 import (
+	"time"
+
 	"github.com/colony-2/c2j/pkg/execution"
 	"github.com/colony-2/c2j/pkg/recipejob"
 )
@@ -27,13 +29,20 @@ func withExecutionRequirements(job recipejob.RecipeJob) jobWithExecutionRequirem
 	return result
 }
 
-func withListExecutionRequirements(page recipejob.ListRecipeJobsResponse) any {
-	jobs := make([]jobWithExecutionRequirements, len(page.Jobs))
+type jobListItem struct {
+	jobWithExecutionRequirements
+	LastLeaseUpdatedAt *time.Time `json:"last_lease_updated_at,omitempty"`
+}
+
+type jobListResponse struct {
+	Jobs          []jobListItem `json:"jobs"`
+	NextPageToken string        `json:"next_page_token,omitempty"`
+}
+
+func withListExecutionRequirements(page recipejob.ListRecipeJobsResponse) jobListResponse {
+	jobs := make([]jobListItem, len(page.Jobs))
 	for i, job := range page.Jobs {
-		jobs[i] = withExecutionRequirements(job)
+		jobs[i].jobWithExecutionRequirements = withExecutionRequirements(job)
 	}
-	return struct {
-		Jobs          []jobWithExecutionRequirements `json:"jobs"`
-		NextPageToken string                         `json:"next_page_token,omitempty"`
-	}{jobs, page.NextPageToken}
+	return jobListResponse{Jobs: jobs, NextPageToken: page.NextPageToken}
 }

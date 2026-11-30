@@ -29,6 +29,7 @@ async function inboxFixture(page: Page, withRequirements = false) {
     return { tenant_id: 'v2', job_id: index === 0 ? 'one' : `job-${index}`, goal_id: 'same-goal', cell_id: cell.id, cell_name: cell.name, repo: cell.repo, execution: withRequirements && index === 0 ? { status: 'specified', source: 'yield', published: true, demand: { effective: { base: 'linux', resources: { cpu: '4', memory: '8Gi' }, capabilities: ['browser'] } } } : undefined, title: index === 0 ? 'Make reviews easier to read' : `Improve ${cell.name} workflow`, prompt: 'Keep the current request in focus and the conversation close by.', status: index < 24 ? 'READY' : 'COMPLETED', store: index < 24 ? 'ACTIVE' : 'ARCHIVED', archived_at: index < 24 ? undefined : '2026-11-21T12:00:00Z', created_at: '2026-11-20T10:00:00Z', inboxArchived: index >= 44 };
   });
   const state = { jobs, submissions: [] as any[], submittedFilenames: [] as string[][], jobReads: [] as URLSearchParams[], withoutReviews: new Set<string>() };
+  if (withRequirements) Object.assign(jobs[0], { last_lease_updated_at: '2026-11-22T14:00:00Z' });
   await page.route(/\/jobs\/one(?:\?.*)?$/, route => route.fulfill({ json: jobs[0] }));
   await page.route(/\/api\/projects\/v2\/cells(?:\/[^/?]+)?(?:\?.*)?$/, route => {
     const selected = new URL(route.request().url()).pathname.split('/')[5];
@@ -276,12 +277,14 @@ test('All and cell inboxes query one visible page and Archive reads on demand', 
   await nav.getByRole('link', { name: 'platform', exact: true }).click();
   await expect(rows).toHaveCount(8);
   expect(fixture.jobReads.map(params => params.getAll('cellNames'))).toEqual([[], [], ['platform']]);
+  expect(fixture.jobReads.map(params => params.get('includeLeaseActivity'))).toEqual(['true', 'true', 'true']);
   await nav.getByRole('link', { name: 'Reviews', exact: true }).click();
   await expect(rows).toHaveCount(24);
   expect(fixture.jobReads).toHaveLength(3);
   await nav.getByRole('link', { name: 'Archive', exact: true }).click();
   await expect(rows).toHaveCount(8);
   expect(fixture.jobReads.some(params => params.get('includeHidden') === 'true')).toBe(true);
+  expect(fixture.jobReads.slice(3).every(params => !params.has('includeLeaseActivity'))).toBe(true);
 
   await nav.getByRole('link', { name: 'All', exact: true }).click();
   await expect(rows).toHaveCount(2);
@@ -321,7 +324,7 @@ test('the header aligns search with the thread list and preserves sorting when a
   const rows = page.getByRole('list', { name: 'Jobs' }).getByRole('listitem');
   await expect(rows.first()).toContainText('Make reviews easier to read');
   await expect(rows.first()).toContainText('Needs review');
-  for (const [mode, first] of [['Date (oldest first)', 'Finished'], ['Cell', 'cell-01'], ['Status', 'Finished'], ['Date (newest first)', 'Make reviews easier to read']]) {
+  for (const [mode, first] of [['Date (oldest first)', 'Needs review'], ['Cell', 'cell-01'], ['Status', 'Finished'], ['Date (newest first)', 'Make reviews easier to read']]) {
     await page.getByRole('button', { name: 'Sort threads' }).click();
     await page.getByRole('menuitem', { name: mode, exact: true }).click();
     await expect(rows.first()).toContainText(first);
@@ -344,6 +347,65 @@ test('the header aligns search with the thread list and preserves sorting when a
 
 test.describe('compact inbox dates and selection', () => {
   test.use({ locale: 'en-US', timezoneId: 'UTC' });
+
+  test('sorts lease updates and fallback deadlines without changing read state', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 850 });
+    await page.clock.setFixedTime(new Date('2026-11-22T16:30:00Z'));
+    const fixture = await inboxFixture(page);
+    const future = '2026-12-15T12:00:00Z';
+    const firstUpdate = '2026-11-10T12:00:00Z';
+    const secondUpdate = '2026-11-08T12:00:00Z';
+    Object.assign(fixture.jobs[0], { status: 'ACTIVE', title: 'Job using a lease deadline', created_at: '2026-11-01T12:00:00Z', lease_expires_at: future });
+    Object.assign(fixture.jobs[1], { status: 'ACTIVE', title: 'Job with a recorded lease update', last_lease_updated_at: firstUpdate, lease_expires_at: future });
+    Object.assign(fixture.jobs[44], { title: 'Archived job using a lease deadline', lease_expires_at: '2026-12-28T12:00:00Z' });
+    const detailHistory: string[] = [];
+    page.on('request', request => { if (/\/jobs\/[^/]+\/events(?:\?|$)/.test(request.url())) detailHistory.push(request.url()); });
+    await page.goto('/project/v2/jobs?inbox=active');
+    const rows = page.getByRole('list', { name: 'Jobs' }).getByRole('listitem');
+    const fallback = page.getByRole('link', { name: 'platform: Job using a lease deadline' });
+    const refreshed = page.getByRole('link', { name: 'platform: Job with a recorded lease update' });
+    await expect(rows).toHaveCount(2);
+    await expect(rows.locator('time')).toHaveText(['Dec 15', 'Nov 10']);
+    await expect(fallback.getByLabel('Unread')).toBeVisible();
+    await fallback.click();
+    await page.getByRole('link', { name: 'Back to inbox' }).click();
+    await expect(fallback.getByLabel('Unread')).toHaveCount(0);
+    await page.mouse.move(1020, 315);
+    await page.screenshot({ path: test.info().outputPath('inbox-lease-date-fallback.png') });
+
+    const sort = async (direction: 'oldest' | 'newest') => {
+      await page.getByRole('button', { name: 'Sort threads' }).click();
+      await page.getByRole('menuitem', { name: `Date (${direction} first)`, exact: true }).click();
+    };
+    await sort('oldest');
+    await expect(rows.locator('time')).toHaveText(['Nov 10', 'Dec 15']);
+    await sort('newest');
+
+    Object.assign(fixture.jobs[0], { lease_expires_at: '2026-11-09T12:00:00Z' });
+    const reload = () => page.getByRole('button', { name: 'Refresh inbox' }).click();
+    await reload();
+    await expect(rows.locator('time')).toHaveText(['Nov 10', 'Nov 9']);
+    await expect(fallback.getByLabel('Unread')).toHaveCount(0);
+    Object.assign(fixture.jobs[0], { lease_expires_at: future });
+    await reload();
+    await expect(rows.first().locator('time')).toHaveText('Dec 15');
+    Object.assign(fixture.jobs[0], { last_lease_updated_at: secondUpdate });
+    await reload();
+    await expect(rows.locator('time')).toHaveText(['Nov 10', 'Nov 8']);
+    await expect(refreshed.locator('time')).toHaveAttribute('datetime', firstUpdate);
+    await expect(fallback.locator('time')).toHaveAttribute('datetime', secondUpdate);
+    await expect(fallback.getByLabel('Unread')).toHaveCount(0);
+    await page.mouse.move(1020, 315);
+    await page.screenshot({ path: test.info().outputPath('inbox-lease-date-resolved.png') });
+
+    const readsBeforeArchive = fixture.jobReads.length;
+    await page.getByRole('navigation', { name: 'Inboxes' }).getByRole('link', { name: 'Archive', exact: true }).click();
+    await expect(page.getByRole('link', { name: /Archived job using a lease deadline/ }).locator('time')).toHaveText('Dec 28');
+    const archiveReads = fixture.jobReads.slice(readsBeforeArchive);
+    expect(archiveReads).toHaveLength(3);
+    expect(archiveReads.every(params => !params.has('includeLeaseActivity'))).toBe(true);
+    expect(detailHistory).toEqual([]);
+  });
 
   for (const width of [320, 1440]) test(`selection keeps job rows in place at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

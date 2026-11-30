@@ -5,7 +5,7 @@ import { Alert, Button, Checkbox, Dropdown, Empty, Spin, Tag, Tooltip } from 'an
 import { FilterOutlined, InboxOutlined, ReloadOutlined, SortAscendingOutlined } from '@ant-design/icons';
 import { useJobInbox } from '../hooks/useJobInbox';
 import { useCompact } from '../hooks/useCompact';
-import { formatInboxUpdate, inboxDate, type InboxJob } from '../utils/jobInboxData';
+import { formatInboxUpdate, inboxDate, inboxReviewDate, type InboxJob } from '../utils/jobInboxData';
 import { canFilterInbox, inboxFolder, inboxSortOptions, isInInbox, readInboxSort, readInboxStatus, threadTitle, type InboxSelection } from '../utils/jobInbox';
 import { useSavedReviewDrafts } from '../hooks/useReviewDraft';
 import { canArchiveImmediately, isFinishedJob, jobStatus, jobStatusOptions, jobStatusPresentation, jobStatusValue } from '../utils/jobStatus';
@@ -53,7 +53,7 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
         && [job.title, job.prompt, job.cell_name, job.job_id].some(text => matchesSearchTerms(terms, text));
     }).map(job => {
       const pending = pendingByJob.get(job.job_id);
-      const date = inboxDate(job, pending?.requested_at);
+      const date = folder === 'reviews' ? inboxReviewDate(job, pending?.requested_at) : inboxDate(job);
       const time = date === undefined ? undefined : Date.parse(date);
       return { job, date, time, title: threadTitle(job), status: jobStatus(job, !job.inboxArchived && !!pending) };
     }).sort((a, b) => {
@@ -131,7 +131,8 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
               </span>
               <span className="inbox-job-stamp">
                 {compact && folder !== 'reviews' && statusTag}
-                <Tooltip title={date ? new Date(date).toLocaleString(undefined, { timeZoneName: 'long' }) : 'No activity or submission date was recorded'}>
+                <Tooltip title={date ? new Date(date).toLocaleString(undefined, { timeZoneName: 'long' })
+                  : folder === 'reviews' ? 'No activity or submission date was recorded' : 'No job date was recorded'}>
                   <time dateTime={date}>{date ? formatInboxUpdate(date, today) : 'Date unavailable'}</time>
                 </Tooltip>
               </span>

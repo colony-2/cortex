@@ -24,7 +24,7 @@ for (const width of [1440, 390]) test(`Reviews inbox search, sorting, and live u
     ...jobIdentity, id, job_id: id, tenant_id: 'queue', title, requested_at,
     request_id: `request-${id}`, client_payload_revision: 1,
   });
-  const first = row('first', 'First project review', '2026-11-08T12:00:00Z');
+  const first = { ...row('first', 'First project review', '2026-11-08T12:00:00Z'), created_at: '2026-11-07T12:00:00Z' };
   const latest = row('latest', 'Latest project review', '2026-11-10T11:45:00Z');
   let rows = [first, latest, row('unknown', 'Another request')];
   await page.route('**/api/**', route => route.fulfill({ status: 404, json: { error: 'No fixture for this endpoint' } }));
@@ -51,9 +51,12 @@ for (const width of [1440, 390]) test(`Reviews inbox search, sorting, and live u
   const items = list.getByRole('listitem');
   await expect(items).toHaveCount(3);
   await expect(items.first()).toContainText('Latest project review');
+  await expect(items.first().locator('time')).toHaveAttribute('datetime', latest.requested_at!);
   await expect(items.last()).toContainText('Date unavailable');
   const time = items.nth(1).locator('time');
+  await expect(time).toHaveAttribute('datetime', first.requested_at!);
   await expect(time).toContainText('Nov 8');
+  await page.screenshot({ path: test.info().outputPath(`reviews-inbox-${width}.png`) });
   await time.hover();
   await expect(page.getByRole('tooltip')).toContainText('2026');
   const search = page.getByRole('searchbox', { name: 'Search threads' });
