@@ -45,7 +45,7 @@ it.each(['missing','forbidden','wrong-tenant','wrong-job'])('blocks retry after 
  expect(result.current.state('child')).toMatchObject({acknowledged:true,unavailable:true});
  expect(result.current.eligible(node)).toBe(false);
  vi.mocked(getTreeNode).mockResolvedValue({node,observed_at:'now'});
- await act(async () => { await result.current.refresh(node); });
+ await act(async () => { await result.current.refresh(node.job_id); });
  expect(result.current.overlay(node).cancel_requested).toBe(true);
  expect(getTreeNode).toHaveBeenCalledTimes(2);
 });
@@ -54,14 +54,14 @@ it('ignores superseded reads and replies after identity change or unmount', asyn
  vi.mocked(getTreeNode).mockImplementation(()=>new Promise(resolve=>replies.push(resolve)));
  const {result,rerender,unmount} = renderHook(({tenant})=>useJobCancellation(tenant,'opened'),{initialProps:{tenant:'t'}});
  let old!:Promise<unknown>,newer!:Promise<unknown>;
- act(()=>{old=result.current.refresh(node);newer=result.current.refresh(node);});
+ act(()=>{old=result.current.refresh(node.job_id);newer=result.current.refresh(node.job_id);});
  await act(async()=>{replies[1]({node:{...node,status:'COMPLETED',completion_status:'success'},observed_at:'new'});await newer;});
  await act(async()=>{replies[0]({node,observed_at:'old'});await old;});
  expect(result.current.overlay(node).status).toBe('COMPLETED');
- act(()=>{old=result.current.refresh(node);});
+ act(()=>{old=result.current.refresh(node.job_id);});
  rerender({tenant:'other'});
  await act(async()=>{replies[2]({node,observed_at:'late'});await old;});
  expect(result.current.state('child')).toBeUndefined();
- act(()=>{old=result.current.refresh({...node,tenant_id:'other'});});
+ act(()=>{old=result.current.refresh(node.job_id);});
  unmount();await act(async()=>{replies[3]({node,observed_at:'late'});await old;});
 });

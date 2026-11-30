@@ -285,6 +285,7 @@ sequence:
         # Isolate pruned-stream races and cycle-label bounds in verification diagnostics.
         pnpm --filter @colony2/app test src/executionTree/downward.test.ts src/executionTree/layout.test.ts -t 'after refresh prunes|replaced stream|complete label extents'
         pnpm --filter @colony2/app test src/executionTree
+        bash scripts/verify-browser.sh pnpm --filter @colony2/app test:e2e --config playwright.tree.config.ts --grep 'large graph keeps its viewport' --retries=0
         # Exercise compact story navigation and selected-job cancellation before the complete DAG browser gate.
         bash scripts/verify-browser.sh pnpm --filter @colony2/app test:e2e --config playwright.tree.config.ts --grep 'story opens and returns|identity changes dispose loaded state|generic entry keeps standalone return|cancel selected generic job' --retries=0
         bash scripts/verify-browser.sh pnpm --filter @colony2/app test:e2e --config playwright.tree.config.ts --retries=0

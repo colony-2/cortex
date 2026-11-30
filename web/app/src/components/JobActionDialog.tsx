@@ -138,7 +138,7 @@ export default function JobActionDialog({ projectId, jobIds, action, onClose, on
         {pending.map(id => <li key={id}>{id}</li>)}
       </ul>
       {failures.length > 0 && <Alert type="error" showIcon message={`${failures.length} job operation${failures.length === 1 ? '' : 's'} failed`}
-        description={<><p>{onSettled ? 'Status was checked again. Retry is available only while the job is unfinished and no cancellation is recorded.' : 'Only the failed jobs remain selected. Retry to complete the operation.'}</p>
+        description={<><p>{action === 'cancel' && onSettled ? 'Status was checked again. Retry is available only while the job is unfinished and no cancellation is recorded.' : 'Only the failed jobs remain selected. Retry to complete the operation.'}</p>
           {failures.map(failure => <div key={failure.id} style={{ overflowWrap: 'anywhere' }}><strong>{failure.id}:</strong> {failure.error}</div>)}
         </>} />}
     </Space>

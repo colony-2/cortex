@@ -6,7 +6,7 @@ import { AimOutlined, ArrowLeftOutlined, CommentOutlined, InfoCircleOutlined, Re
 import JobActionDialog from '../components/JobActionDialog';
 import { canArchiveImmediately, isFinishedJob } from '../utils/jobStatus';
 import { useJobCancellation } from './useJobCancellation';
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import type { TreeNode } from '@colony2/shared';
 import { dagPath, dagReturnPath } from './navigation';
@@ -32,13 +32,18 @@ function TreePrompt({ prompt }: { prompt: string }) {
     {excerpt && <Button size="small" type="text" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? 'Show less' : 'Show more'}</Button>}
   </div>;
 }
-export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChanged,relationships}:{tenant:string;entry:string;active?:boolean;embedded?:boolean;onJobChanged?:(node:TreeNode)=>void;relationships?:ReactNode}){
+export interface TreeWorkspaceActions {
+  reconcileEntry(scope: string, action: 'cancel' | 'archive', succeeded: string[], failures?: {id:string; error:string}[]): Promise<boolean>;
+}
+export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChanged,relationships,actionsRef}:{tenant:string;entry:string;active?:boolean;embedded?:boolean;onJobChanged?:(node:TreeNode)=>void;relationships?:ReactNode;actionsRef?:Ref<TreeWorkspaceActions>}){
   const inbox=useOptionalJobInbox();
   const [action, setAction] = useState<{job:TreeNode; type:"restart" | "archive"}>();
   const pending=new Set(inbox?.tenant===tenant?inbox.pending.map(input=>input.id):[]);
   const [,update]=useReducer(n=>n+1,0),traversal=useRef<Traversal>();
   const [selected,select]=useState(entry),[collapsed,collapse]=useState(new Set<string>()),[search,setSearch]=useState(''),[zoom,setZoom]=useState(1),[preferredTarget,setPreferredTarget]=useState<string>();
-  const cancellation=useJobCancellation(tenant,entry,onJobChanged),detailHeading=useRef<HTMLHeadingElement>(null),viewport=useRef<HTMLDivElement>(null),selectedCard=useRef<HTMLButtonElement>(null),initiallyRevealed=useRef(false);
+  const [selectedSearchMatch,setSelectedSearchMatch]=useState<string>();
+  const [actionSearchReveals,setActionSearchReveals]=useState(new Set<string>());
+  const cancellation=useJobCancellation(tenant,entry,onJobChanged,retainActionSearchReveal),detailHeading=useRef<HTMLHeadingElement>(null),viewport=useRef<HTMLDivElement>(null),selectedCard=useRef<HTMLButtonElement>(null),initiallyRevealed=useRef(false);
   const workspace = useRef<HTMLDivElement>(null);
   const detailPane = useRef<HTMLElement>(null);
   const pan = useRef<{ pointer: number; x: number; y: number; left: number; top: number }>();
@@ -78,10 +83,7 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
   const controller = traversalForRoute?.tenant === tenant && traversalForRoute?.entry === entry ? traversalForRoute : undefined;
   const discovery = controller?.state;
   const pendingDiscovery = !discovery || discovery.loading || controller?.interrupted;
-  // The traversal retains the previous observation while verifying it. Publish
-  // the replacement diagram and its selected details in the same render.
-  const readingGraph = controller?.interrupted || (discovery?.loading && discovery.previous);
-  const state = readingGraph ? undefined : discovery;
+  const state = controller?.interrupted ? undefined : discovery;
   const graph = state?.graph;
   const hasDiagram = !!graph?.nodes.size && !state?.error;
   useLayoutEffect(() => {
@@ -111,24 +113,32 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
     if(selected===entry)card.scrollIntoView?.({block:'center',inline:'center'});
   });
   const nodes=state?[...state.nodes.values()].map(cancellation.overlay):[],byID=new Map(nodes.map(n=>[n.job_id,n]));
-  const matches=new Set(nodes.filter(n=>search&&[n.job_id,n.cell,n.job_type,n.status,n.completion_status,n.title,n.prompt].some(v=>v?.toLowerCase().includes(search.toLowerCase()))).map(n=>n.job_id));
+  const query = search.toLowerCase();
+  const matchesSearch = (node:TreeNode) => !!query && [node.job_id,node.cell,node.job_type,node.status,node.completion_status,node.title,node.prompt].some(value=>value?.toLowerCase().includes(query));
+  const matches = new Set(nodes.filter(matchesSearch).map(node=>node.job_id));
+  function retainActionSearchReveal(node:TreeNode) {
+    if (matches.has(node.job_id) && !matchesSearch(node)) setActionSearchReveals(previous=>new Set([...previous,node.job_id]));
+  }
+  useImperativeHandle(actionsRef, () => ({
+    reconcileEntry: async (scope, action, succeeded, failures = []) => {
+      if (scope !== JSON.stringify([tenant, entry])) return false;
+      return cancellation.reconcile(entry, action, succeeded, failures);
+    },
+  }));
   const targetRows=graph?[...graph.edges.values()].filter(e=>e.kind==='wait').flatMap(e=>e.rows):[];
   const allTargets=waitTargets(targetRows),waits=controller?.waitView(selected)||{tenant,state:emptyWait(),rows:[],canLoad:false,refresh:()=>{},load:async()=>{}};
   const targets=waitTargets(waits.rows);
-  const reveal=graph?revealPaths(graph,[...matches].map(id=>graph.key(id)).concat(preferredTarget?[preferredTarget]:[])):new Set<string>();
-  const lastCanvasSize = useRef({ width: 320, height: 280 });
+  const revealJobs=new Set([...matches,...actionSearchReveals]);
+  if(selectedSearchMatch===selected)revealJobs.add(selected);
+  const reveal=graph?revealPaths(graph,[...revealJobs].map(id=>graph.key(id)).concat(preferredTarget?[preferredTarget]:[])):new Set<string>();
   const layout=graph?layoutGraph(graph,collapsed,reveal):{positions:new Map(),routes:new Map(),width:320,height:280,parents:new Map()};
-  useLayoutEffect(() => {
-    if (graph) lastCanvasSize.current = { width: layout.width, height: layout.height };
-  }, [graph, layout.width, layout.height]);
-  const {width:canvasWidth,height:canvasHeight}=readingGraph?lastCanvasSize.current:layout;
-  const {positions,routes}=layout,{width,height}=GEOMETRY;
+  const {positions,routes,width:canvasWidth,height:canvasHeight}=layout,{width,height}=GEOMETRY;
   const drawnKeys=new Set(allTargets.filter(t=>positions.has(t.key)).map(t=>t.key));
   const detail=byID.get(selected),cancellationState=detail&&cancellation.state(detail.job_id);
   const detailStatus=detail&&jobStatus(detail,pending.has(detail.job_id)).label;
   useEffect(()=>{if(visible&&detail)controller?.inspect(detail.job_id);},[selected,detail?.job_id,visible,controller]);
   const selectedKey=graph?.key(selected),incoming=graph?[...graph.edges.values()].filter(e=>e.kind==='wait'&&e.target===selectedKey):[];
-  const selectRuntime=(id:string)=>{const consumer=graph&&[...graph.edges.values()].find(e=>e.kind==='wait'&&e.target===graph.key(id));if(consumer)previousConsumer.current=graph!.nodes.get(consumer.source)!.id;select(id);setPreferredTarget(undefined);if(visible)controller?.inspect(id);};
+  const selectRuntime=(id:string)=>{const consumer=graph&&[...graph.edges.values()].find(e=>e.kind==='wait'&&e.target===graph.key(id));if(consumer)previousConsumer.current=graph!.nodes.get(consumer.source)!.id;select(id);setSelectedSearchMatch(previous=>matches.has(id)||previous===id?id:undefined);setPreferredTarget(undefined);if(visible)controller?.inspect(id);};
   const selectTarget=(target:WaitTarget)=>{previousConsumer.current=selected;selectRuntime(target.id);setPreferredTarget(target.key);};
   const showTarget=(target:WaitTarget)=>{setPreferredTarget(target.key);requestAnimationFrame(()=>{const el=[...(viewport.current?.querySelectorAll<HTMLElement>('[data-wait-ref],[data-job-id]')||[])].find(e=>e.dataset.waitRef===target.key||e.dataset.jobId===target.id);el?.scrollIntoView?.({block:'center',inline:'center',behavior:'smooth'});});};
   useEffect(()=>{
@@ -178,7 +188,8 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
             const status=jobStatus(n,pending.has(n.job_id));
             const [fill,border,text]=statusPalette[status.color]||statusPalette.default,time=timing(n,state?.family.has(n.job_id)?root:undefined,now,!state?.family.has(n.job_id));
             const hasKids=[...graph.edges.values()].some(e=>e.source===key&&e.target!==key);
-            return <div key={key} data-job-id={item.id} className={`tree-card ${target?'tree-job-wait-target':''} ${item.id===entry?'tree-entry':''} ${matches.has(item.id)?'tree-match':''}`} style={{left:p.x,top:p.y,width,height,background:fill,borderColor:border,color:text}}><button className="tree-card-select" ref={item.id===entry?selectedCard:undefined} aria-label={`${headline(n)} · ${n.cell||'Unknown cell'}${item.id===entry?' · Opened job':''}`} aria-pressed={selected===item.id} onClick={()=>selectRuntime(item.id)}><span className="tree-cell">{n.cell||'Unknown cell'}</span><strong title={n.title||n.prompt}>{headline(n)}</strong><span className="tree-status">{status.label||'Unknown status'}</span><span>{time.submission}</span><span>{time.span}</span>{item.id===entry&&<span className="tree-opened">Opened job</span>}{target&&<span className="tree-wait-badge">Wait target</span>}</button>{hasKids&&<button className="tree-branch" aria-label={`Toggle branch ${headline(n)}`} aria-expanded={!collapsed.has(key)||reveal.has(key)} onClick={()=>toggle(key)}>{collapsed.has(key)?'Expand':'Collapse'}</button>}</div>;
+            const archived = cancellation.state(item.id)?.archivedFromInbox;
+            return <div key={key} data-job-id={item.id} className={`tree-card ${target?'tree-job-wait-target':''} ${item.id===entry?'tree-entry':''} ${matches.has(item.id)?'tree-match':''}`} style={{left:p.x,top:p.y,width,height,background:fill,borderColor:border,color:text}}><button className="tree-card-select" ref={item.id===entry?selectedCard:undefined} aria-label={`${headline(n)} · ${n.cell||'Unknown cell'}${item.id===entry?' · Opened job':''}${archived?' · Archived from inbox':''}`} aria-pressed={selected===item.id} onClick={()=>selectRuntime(item.id)}><span className="tree-cell">{n.cell||'Unknown cell'}</span><strong title={n.title||n.prompt}>{headline(n)}</strong><span className="tree-status">{status.label||'Unknown status'}{archived?' · Archived':''}</span><span>{time.submission}</span><span>{time.span}</span>{item.id===entry&&<span className="tree-opened">Opened job</span>}{target&&<span className="tree-wait-badge">Wait target</span>}</button>{hasKids&&<button className="tree-branch" aria-label={`Toggle branch ${headline(n)}`} aria-expanded={!collapsed.has(key)||reveal.has(key)} onClick={()=>toggle(key)}>{collapsed.has(key)?'Expand':'Collapse'}</button>}</div>;
           })}
         </div></div></div>}
       </div>
@@ -197,7 +208,7 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
           <Tooltip title="Refresh tree"><Button aria-label="Refresh tree" icon={<ReloadOutlined/>} onClick={()=>controller?.refresh()}/></Tooltip>
           <Tooltip title="Find opened job"><Button aria-label="Find opened job" icon={<AimOutlined/>} disabled={!byID.has(entry)} onClick={findEntry}/></Tooltip>
           {controller && (controller.interrupted || controller.canResume)&&<Button disabled={discovery?.loading} onClick={()=>{if(visibleRef.current)void controller.run();}}>Resume discovery</Button>}
-          <input aria-label="Search loaded jobs" placeholder="Find a job" type="search" value={search} onChange={event=>setSearch(event.target.value)}/>
+          <input aria-label="Search loaded jobs" placeholder="Find a job" type="search" value={search} onChange={event=>{setSearch(event.target.value);setSelectedSearchMatch(undefined);setActionSearchReveals(new Set());}}/>
           {search&&<output>{matches.size} loaded matches</output>}
         </div>
         {!!allTargets.length&&<div className="tree-wait-actions"><button onClick={()=>showTarget(allTargets[0])}>Reveal wait targets</button><span>{drawnKeys.size} of {allTargets.length} loaded targets drawn</span></div>}
@@ -205,9 +216,9 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
         {incoming.length>0&&<section aria-label="Waiting jobs"><h3>Waiting jobs</h3>{incoming.map(edge=><div key={edge.key}><p>Waiting job: {graph?.nodes.get(edge.source)?.id}{edge.previous?' · Previous observation':''}</p>{edge.rows.map(row=><p key={row.key}>Waits for · {row.condition} · Wait {row.waitID}{row.deadline?` · Deadline ${row.deadline}`:''}{row.blockedReason?` · ${row.blockedReason}`:''}</p>)}<button onClick={()=>selectRuntime(graph!.nodes.get(edge.source)!.id)}>Back to waiting job</button></div>)}</section>}
         {detail&&<>
           {state.summaries.has(selected)&&<div role="status"><p>Previous job summary · {state.summaries.get(selected)?.reason||'awaiting verification'}</p><button disabled={state.loading} onClick={()=>void controller?.retrySummary(selected)}>Retry summary</button></div>}
-          <p className="tree-detail-status" role="status">{detailStatus||'Unknown status'}</p>
-          {cancellationState?.busy&&<p role="status">Checking cancellation status…</p>}{cancellationState?.unavailable&&<p role="status">Status unavailable</p>}{cancellationState?.notice&&<p role="status">{cancellationState.notice}</p>}{cancellationState?.error&&<p role="alert">{cancellationState.error}</p>}
-          {(!isFinishedJob(detail)&&!cancellation.eligible(detail)||cancellationState?.unavailable)&&<Button disabled={cancellationState?.busy} onClick={()=>void cancellation.refresh(detail)}>Refresh status</Button>}
+          <p className="tree-detail-status" role="status">{detailStatus||'Unknown status'}{cancellationState?.archivedFromInbox?' · Archived from inbox':''}</p>
+          {cancellationState?.busy&&<p role="status">Checking job status…</p>}{cancellationState?.unavailable&&<p role="status">Status unavailable</p>}{cancellationState?.notice&&<p role="status">{cancellationState.notice}</p>}{cancellationState?.error&&<p role="alert">{cancellationState.error}</p>}
+          {(!isFinishedJob(detail)&&!cancellation.eligible(detail)||cancellationState?.unavailable)&&<Button disabled={cancellationState?.busy} onClick={()=>void cancellation.refresh(detail.job_id)}>Refresh status</Button>}
           <TargetLink tenant={tenant} id={selected} returnTo={returnTo}/>
           <dl>{Object.entries({Tenant:detail.tenant_id,Job:detail.job_id,Title:detail.title||'Unavailable',Cell:detail.cell||'Unknown',Type:detail.job_type,Store:detail.store||'Unavailable','Cancellation requested':detail.cancel_requested?'Yes':'No',Completion:detail.completion_status||'Unknown',Submitted:detail.created_at||'Unavailable',Updated:detail.updated_at||'Unavailable','Logical termination':detail.archived_at||'Unavailable','Runtime parent':detail.parent_job_id||'No recorded parent','Recipe attribution':detail.recipe_parent_job_id||'None recorded','Child coverage':branchText(detail.job_id),'Wait coverage':waits.state.stopped||waits.state.error||state.waits.get(detail.job_id)?.state||'pending'}).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
           {detail.job_type!=='recipe'&&<p>Generic job summary; no recipe story available.</p>}
@@ -231,7 +242,8 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
       styles={{ body: { maxHeight: '72dvh', overflow: 'auto' } }}>{relationships}</Modal>}
     {action?.type === 'restart' && <RestartJobDialog key={action.job.job_id} projectId={tenant} jobId={action.job.job_id} job={action.job} onClose={() => setAction(undefined)} />}
     {action?.type === 'archive' && <JobActionDialog projectId={tenant} jobIds={[action.job.job_id]} action="archive" job={action.job} immediate={canArchiveImmediately([action.job.job_id], [action.job])}
-      onClose={() => setAction(undefined)} onComplete={() => { setAction(undefined); inbox?.refresh(); controller?.refresh(); }} />}
+      onClose={() => setAction(undefined)} onComplete={() => { inbox?.refresh(); }}
+      onSettled={(succeeded, failures) => cancellation.reconcile(action.job.job_id, 'archive', succeeded, failures)} />}
     {cancellation.target&&<JobActionDialog projectId={cancellation.target.tenant_id} jobIds={[cancellation.target.job_id]} action="cancel" scopeText="Cancel this job? Child jobs already submitted will not be cancelled. Running work may take time to stop, and actions already performed will not be undone." disabled={!cancellation.eligible(cancellation.overlay(cancellation.target))&&!cancellation.state(cancellation.target.job_id)?.busy} onBusyChange={cancellation.busy} onSettled={cancellation.settled} onClose={cancellation.close} onComplete={()=>{}} focusFallback={()=>detailHeading.current?.focus({preventScroll:true})}/>}
   </section>;
 }

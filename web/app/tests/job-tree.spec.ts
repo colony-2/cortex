@@ -679,6 +679,237 @@ test('DB06 failed lookup and failed refresh retain readable branches until verif
  await page.locator('[data-job-id="entry"] .tree-card-select').click();await page.route('**/jobs/entry/tree-waits?*',r=>r.fulfill({status:503,json:{error:'Unavailable'}}));await pane.getByRole('button',{name:'Refresh waits'}).click();await expect(pane).toContainText('Previous observation');await expect(page.locator('[data-job-id="dependency"]')).toBeAttached();await capture(page,'recursive-previous-product');
  await page.route('**/jobs/entry/tree-waits?*',r=>r.fulfill({json:waitsPage('entry')}));await pane.getByRole('button',{name:'Retry waits'}).click();await expect(page.locator('.tree-card')).toHaveCount(1);
 });
+for (const scenario of ['cancel', 'archive', 'archive-failure', 'header-archive', 'refresh', 'search-archive', 'header-search-archive', 'header-search-cancel', 'header-search-partial-archive'] as const) {
+ test(`large graph keeps its viewport during ${scenario}`, async ({page}) => {
+  await page.setViewportSize({width:1440,height:960});
+  const searchArchive = scenario === 'search-archive';
+  const headerSearchArchive = scenario === 'header-search-archive';
+  const headerSearchCancel = scenario === 'header-search-cancel';
+  const headerSearchPartialArchive = scenario === 'header-search-partial-archive';
+  const headerSearch = headerSearchArchive || headerSearchCancel || headerSearchPartialArchive;
+  const statusSearch = searchArchive || headerSearch;
+  const headerArchive = scenario === 'header-archive' || headerSearchArchive || headerSearchPartialArchive;
+  const openedId = headerSearch ? 'batch-8-4' : 'entry';
+  const selectedId = 'batch-8-5';
+  const targetId = headerArchive || headerSearchCancel ? openedId : selectedId;
+  const readySearch = headerSearchCancel || headerSearchPartialArchive;
+  const matchStatus = readySearch ? 'READY' : 'ACTIVE';
+  const otherStatus = readySearch ? 'ACTIVE' : 'READY';
+  const root = {...nodes[0],job_id:'entry',title:'Batch execution',status:statusSearch ? otherStatus : 'ACTIVE'};
+  const jobs = [root, ...Array.from({length:10}, (_, lane) =>
+   Array.from({length:6}, (_, depth) => ({...root,
+    job_id:`batch-${lane}-${depth}`, parent_job_id:depth ? `batch-${lane}-${depth-1}` : statusSearch && lane !== 8 ? 'batch-8-0' : root.job_id,
+    title:`Batch ${lane} · step ${depth}`, status:!statusSearch || `batch-${lane}-${depth}` === targetId ? matchStatus : otherStatus,
+   }))).flat()];
+  const archive = scenario !== 'cancel' && !headerSearchCancel;
+  const failed = scenario === 'archive-failure' || headerSearchPartialArchive;
+  const deferred = () => {
+   let release!: () => void;
+   const promise = new Promise<void>(resolve => { release = resolve; });
+   return {promise,release};
+  };
+  const requestGate = deferred(), statusGate = deferred();
+  let mutationStarted = false, mutationSettled = false;
+  let refreshStarted = false;
+  const reads: string[] = [];
+  await page.route('**/jobs/*/tree-*', async route => {
+   const [, id, endpoint] = new URL(route.request().url()).pathname.match(/\/jobs\/([^/]+)\/(tree-[^/]+)$/)!;
+   if (mutationStarted) reads.push(`${id}/${endpoint}`);
+   if (endpoint === 'tree-node') {
+    const node = jobs.find(job => job.job_id === id)!;
+    if (refreshStarted && id === root.job_id) {
+     await statusGate.promise;
+     return route.fulfill({status:503,json:{error:'Temporarily unavailable'}});
+    }
+    if (mutationSettled && id === targetId) {
+     await statusGate.promise;
+     if (readySearch) return route.fulfill({json:{node:{...node,status:'CANCELLED'},observed_at:at}});
+     return route.fulfill({json:{node: archive && !failed ? {...node,status:'COMPLETED',completion_status:'cancelled',archived_at:at,store:'ARCHIVED'} : {...node,cancel_requested:true},observed_at:at}});
+    }
+    return route.fulfill({json:{node,observed_at:at}});
+   }
+   if (endpoint === 'tree-children') return route.fulfill({json:{nodes:jobs.filter(job => 'parent_job_id' in job && job.parent_job_id === id),observed_at:at}});
+   return route.fallback();
+  });
+  if (headerSearch) await page.route(`**/jobs/${openedId}`, async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const status = !mutationSettled ? {status:matchStatus,store:'ACTIVE'} : readySearch ? {status:'CANCELLED',store:'ACTIVE'} :
+     {status:'COMPLETED',completion_status:'cancelled',archived_at:at,store:'ARCHIVED'};
+    return route.fulfill({json:{...jobIdentity,tenant_id:'demo',job_id:openedId,job_type:'recipe',...status}});
+  });
+  await page.route(`**/jobs/${targetId}${archive ? '' : '/cancel'}`, async route => {
+   if (route.request().method() !== (archive ? 'DELETE' : 'POST')) return route.fallback();
+   mutationStarted = true;
+   await requestGate.promise;
+   mutationSettled = true;
+   return route.fulfill(failed ? {status:500,json:{error:'Archive retry required',code:'archive_failed_after_cancel'}} : {status:204});
+  });
+
+  const path = scenario === 'cancel' ? `/project/demo/jobs/${openedId}/tree` : `/project/demo/jobs/${openedId}/story?tab=dag`;
+  await page.goto(path);
+  await expect(page.getByText('Discovery finished',{exact:true})).toBeVisible();
+  await expect(page.locator('.tree-card')).toHaveCount(61);
+  const viewport = page.getByLabel('Execution diagram');
+  const selectedCard = viewport.locator(`[data-job-id="${selectedId}"]`);
+  const selected = selectedCard.locator('.tree-card-select');
+  const affected = viewport.locator(`[data-job-id="${targetId}"]`);
+  const revealedBranch = viewport.locator('path[data-parent="entry"][data-child="batch-8-0"]');
+  const searchTerm = statusSearch ? matchStatus : 'Batch 8';
+  const searchbox = page.getByRole('searchbox',{name:'Search loaded jobs'});
+  await page.getByRole('button',{name:'Zoom in'}).click();
+  if (statusSearch) {
+   await viewport.getByRole('button',{name:'Toggle branch Batch execution',exact:true}).click();
+   await expect(selected).toHaveCount(0);
+  }
+  await searchbox.fill(searchTerm);
+  if (statusSearch) {
+   await expect(page.getByText('1 loaded matches',{exact:true})).toBeVisible();
+   await expect(affected).toHaveClass(/\btree-match\b/);
+   await expect(revealedBranch).toHaveCount(1);
+  }
+  await selected.click();
+  if (readySearch) await viewport.evaluate(element => { element.scrollLeft -= 175; });
+  const readViewport = () => viewport.evaluate(element => ({left:element.scrollLeft,top:element.scrollTop,windowY:window.scrollY}));
+  const before = await readViewport();
+  expect(before.left).toBeGreaterThan(500);
+  expect(before.top).toBeGreaterThan(500);
+  await viewport.evaluate(element => {
+   const canvas = element.querySelector('.tree-canvas')!;
+   const cards = [...canvas.querySelectorAll('.tree-card')];
+   Object.assign(element, {checkMounts: () => canvas.isConnected && cards.every(card => card.isConnected)});
+  });
+  const checkViewport = async () => {
+   expect(await viewport.evaluate(element => (element as HTMLElement & {checkMounts: () => boolean}).checkMounts?.())).toBe(true);
+   await expect(page.locator('.tree-card')).toHaveCount(61);
+   await expect(selected).toHaveAttribute('aria-pressed','true');
+   await expect(page.getByLabel('Zoom',{exact:true})).toHaveText('120%');
+   await expect(searchbox).toHaveValue(searchTerm);
+   await expect.poll(readViewport).toEqual(before);
+   await expect(page).toHaveURL(path);
+  };
+
+  if (scenario === 'refresh') {
+   refreshStarted = true;
+   await page.getByRole('button',{name:'Refresh tree',exact:true}).click();
+   await expect(page.getByText('Discovering…',{exact:true})).toBeVisible();
+   await checkViewport();
+   statusGate.release();
+   await expect(page.getByText('Partial discovery',{exact:true})).toBeVisible();
+   await checkViewport();
+   return;
+  }
+  if (headerArchive || headerSearchCancel) {
+   await page.getByRole('group',{name:'Job actions',exact:true}).getByRole('button',{name:archive ? 'Archive' : 'Cancel job',exact:true}).click();
+  } else {
+   await page.getByRole('group',{name:'Selected job actions'}).getByRole('button',{name:archive ? 'Archive' : 'Cancel job',exact:true}).click();
+  }
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button',{name:archive ? 'Archive job' : 'Cancel job',exact:true}).click();
+  await expect.poll(() => mutationStarted).toBe(true);
+  await checkViewport();
+  if (headerSearch) {
+   await expect(page.getByText('1 loaded matches',{exact:true})).toBeVisible();
+   await expect(affected).toHaveClass(/\btree-match\b/);
+   await expect(revealedBranch).toHaveCount(1);
+   if (headerSearchArchive) await capture(page,'large-graph-header-search-archive-pending');
+  }
+  if (scenario === 'archive') await capture(page,'large-graph-archive-pending');
+  requestGate.release();
+  await expect.poll(() => reads[0]).toBe(`${targetId}/tree-node`);
+  await checkViewport();
+  if (headerSearchPartialArchive) {
+   await expect(page.getByText('1 loaded matches',{exact:true})).toBeVisible();
+   await expect(affected).toHaveClass(/\btree-match\b/);
+   await expect(revealedBranch).toHaveCount(1);
+  }
+  statusGate.release();
+  if (failed) {
+   await expect(dialog).toContainText('Archive retry required');
+   await expect(dialog.getByRole('button',{name:'Archive job',exact:true})).toBeEnabled();
+   if (headerSearchPartialArchive) {
+    await expect(page.getByText('0 loaded matches',{exact:true})).toBeVisible();
+    await expect(revealedBranch).toHaveCount(1);
+   }
+   await expect(affected.locator('.tree-status')).toHaveText(headerSearchPartialArchive ? 'Cancelled' : 'Cancellation requested');
+   await checkViewport();
+   await capture(page,headerSearchPartialArchive ? 'large-graph-header-search-partial-archive-retry' : 'large-graph-archive-failed');
+   await dialog.getByRole('button',{name:'Close',exact:true}).filter({hasText:'Close'}).click();
+  } else {
+   await expect(dialog).toHaveCount(0);
+   if (statusSearch) {
+    await expect(page.getByText('0 loaded matches',{exact:true})).toBeVisible();
+    await expect(revealedBranch).toHaveCount(1);
+   }
+   await expect(affected.locator('.tree-status')).toHaveText(archive ? 'Cancelled · Archived' : headerSearchCancel ? 'Cancelled' : 'Cancellation requested');
+  }
+  await checkViewport();
+  expect(reads).toEqual([`${targetId}/tree-node`]);
+  if (statusSearch) {
+   await expect(viewport.locator('.tree-match')).toHaveCount(0);
+   if (headerSearch) {
+    await expect(selectedCard.locator('.tree-status')).toHaveText(readySearch ? 'Running' : 'Ready');
+    await expect(page.getByTestId('job-story-header').getByLabel('Job status',{exact:true})).toHaveText('Cancelled');
+   }
+   await capture(page,`large-graph-${scenario}-settled`);
+   await searchbox.clear();
+   await expect(selected).toHaveCount(0);
+  }
+  if (scenario === 'archive' || scenario === 'cancel') await capture(page,`large-graph-${scenario}-settled`);
+ });
+}
+
+test('Graph tab stays in place when header archive precedes initial discovery', async ({page}) => {
+ const id = 'entry';
+ const running = {...nodes[0],job_id:id,title:'Held discovery snapshot'};
+ let releaseInitial!: () => void;
+ const initial = new Promise<void>(resolve => { releaseInitial = resolve; });
+ const reads: string[] = [];
+ let archived = false;
+ await page.route('**/jobs/*/tree-*', async route => {
+  const [, id, endpoint] = new URL(route.request().url()).pathname.match(/\/jobs\/([^/]+)\/(tree-[^/]+)$/)!;
+  if (endpoint === 'tree-node') {
+   reads.push(`${id}/${endpoint}`);
+   const snapshot = archived ? {...running,status:'COMPLETED',completion_status:'cancelled',archived_at:at,store:'ARCHIVED'} : running;
+   if (reads.length === 1) await initial;
+   return route.fulfill({json:{node:snapshot,observed_at:at}});
+  }
+  if (endpoint === 'tree-children') {
+   reads.push(`${id}/${endpoint}`);
+   return route.fulfill({json:{nodes:[],observed_at:at}});
+  }
+  return route.fallback();
+ });
+ await page.route('**/jobs/entry', route => {
+  if (route.request().method() === 'DELETE') {
+   archived = true;
+   return route.fulfill({status:204});
+  }
+  const status = archived ? {status:'COMPLETED',completion_status:'cancelled',archived_at:at,store:'ARCHIVED'} : {status:'ACTIVE',store:'ACTIVE'};
+  return route.fulfill({json:{...jobIdentity,tenant_id:'demo',job_id:id,job_type:'recipe',...status}});
+ });
+ const path = '/project/demo/jobs/entry/story?tab=dag';
+ await page.goto(path);
+ const viewport = page.getByLabel('Execution diagram');
+ const card = viewport.locator('[data-job-id="entry"]');
+ await expect.poll(() => reads.slice()).toEqual(['entry/tree-node']);
+ await expect(card).toHaveCount(0);
+ await page.getByRole('button',{name:'Zoom in'}).click();
+ await page.getByRole('group',{name:'Job actions',exact:true}).getByRole('button',{name:'Archive',exact:true}).click();
+ const dialog = page.getByRole('dialog');
+ await dialog.getByRole('button',{name:'Archive job',exact:true}).click();
+ await expect(dialog).toHaveCount(0);
+ expect(archived).toBe(true);
+ releaseInitial();
+ await expect(page.getByText('Discovery finished',{exact:true})).toBeVisible();
+ await expect(card.locator('.tree-status')).toHaveText('Cancelled · Archived');
+ await expect(page.getByTestId('job-story-header').getByLabel('Job status',{exact:true})).toHaveText('Cancelled');
+ await expect(card.locator('.tree-card-select')).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByLabel('Zoom',{exact:true})).toHaveText('120%');
+ await expect(page).toHaveURL(path);
+ expect(reads).toEqual(['entry/tree-node','entry/tree-node','entry/tree-children']);
+ await capture(page,'graph-header-archive-stale-discovery');
+});
+
 test('DB07 exact wait job DAG and execution return preserve the original destination',async({page})=>{
  await recursiveFixture(page);await page.goto('/project/demo/jobs/entry/tree');await page.locator('[data-job-id="dependency"] .tree-card-select').click();const pane=page.getByRole('complementary',{name:'Selected job details'});await pane.locator('a[href="/project/demo/jobs/dependency/tree"]').click();await expect(page).toHaveURL('/project/demo/jobs/dependency/tree');await expect(page.getByRole('link',{name:'Back to waiting job graph'})).toHaveAttribute('href','/project/demo/jobs/entry/story?tab=dag');
 });

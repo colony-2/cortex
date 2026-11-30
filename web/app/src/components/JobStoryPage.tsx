@@ -11,7 +11,7 @@ import { reviewThreadPath } from '../utils/reviewDocumentLocation';
 import { InputRequestReader } from './InputDetailPage';
 import ReviewV2 from './ReviewV2';
 import { dagReturnPath } from '../executionTree/navigation';
-import { TreeWorkspace } from '../executionTree/TreePage';
+import { TreeWorkspace, type TreeWorkspaceActions } from '../executionTree/TreePage';
 import InboxPanel, { inboxCount } from './InboxPanel';
 import JobLeaseTimeline from './JobLeaseTimeline';
 import { launchPath } from '../runners/paths';
@@ -340,6 +340,7 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
     lastPending.current = pendingHistoryRevision;
   }, [currentProjectId, projectId, discoveryStatus, pendingHistoryRevision]);
   const dagIdentity = JSON.stringify([projectId, jobId]);
+  const treeActions = useRef<TreeWorkspaceActions>(null);
   const [dagVisited, setDagVisited] = useState<string>();
   useEffect(() => { if (activeTab === 'dag') setDagVisited(dagIdentity); }, [activeTab, dagIdentity]);
   const storyDemand = activeTab === 'execution';
@@ -838,7 +839,11 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
             >
               {requestId === null && <CancelJobButton iconOnly projectId={projectId} jobId={jobId}
                 disabled={!jobId || !!job && !!terminalStatus && isFinishedJob(job)}
-                onCancelled={async () => { if (alive.current) await Promise.all([load(), refreshPendingInputs()]); }} />}
+                onCancelled={async () => {
+                  if (!alive.current) return;
+                  if (activeTab === 'dag') await treeActions.current?.reconcileEntry(dagIdentity, 'cancel', [jobId]);
+                  else await Promise.all([load(), refreshPendingInputs()]);
+                }} />}
             </JobActionIcons>
             {treeReturnTo && <Link className="compact-touch-link" to={treeReturnTo}>Return to Graph</Link>}
             {activeTab !== 'conversation' && (terminalStatus ? !isFinishedJob(job!) : story?.status === 'running') ? (
@@ -904,7 +909,7 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
         </section>
         <section role="tabpanel" id="job-panel-dag" aria-labelledby="job-tab-dag" hidden={activeTab !== 'dag'} tabIndex={0} className="job-detail-panel">
           {(activeTab === 'dag' || dagVisited === dagIdentity) && <>
-            <TreeWorkspace key={dagIdentity} tenant={projectId} entry={jobId!} active={activeTab === 'dag'} embedded onJobChanged={node => { if (node.tenant_id === projectId && node.job_id === jobId) { void loadMetadata(); void refreshPendingInputs(); } }}
+            <TreeWorkspace key={dagIdentity} tenant={projectId} entry={jobId!} active={activeTab === 'dag'} embedded actionsRef={treeActions} onJobChanged={node => { if (node.tenant_id === projectId && node.job_id === jobId) { void loadMetadata(); void refreshPendingInputs(); } }}
               relationships={job && <JobRelationships projectId={projectId} jobId={jobId!} job={job} />} />
           </>}
         </section>
@@ -1384,11 +1389,13 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
 
       {archiveTarget && <JobActionDialog projectId={projectId} jobIds={[jobId]} action="archive"
         job={archiveTarget.job} immediate={archiveTarget.immediate}
+        onSettled={activeTab === 'dag' ? async (succeeded, failures) =>
+          (await treeActions.current?.reconcileEntry(dagIdentity, 'archive', succeeded, failures)) ?? false : undefined}
         onClose={() => { if (alive.current) setArchiveTarget(undefined); }}
         onComplete={() => {
           if (!alive.current) return;
           inbox?.refresh();
-          navigate(returnTo);
+          if (activeTab !== 'dag') navigate(returnTo);
           // Activity refresh is independent of the successful archive and return.
           void refreshPendingInputs().catch(() => {});
         }} />}

@@ -18,11 +18,13 @@ it('DAG-05,06,07 retains presentation while paused, and isolates keyed tenant/jo
  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'saved'}});
  fireEvent.click(screen.getByRole('button',{name:'Zoom in'}));
  const count=vi.mocked(getTreeNode).mock.calls.length;
+ const card=document.querySelector('[data-job-id="one"]');
+ expect(card).not.toBeNull();
  rerender(view('t','one',false)); rerender(view('t','one'));
  expect(screen.getByRole('searchbox')).toHaveValue('saved');
  expect(screen.getByLabelText('Zoom',{exact:true})).toHaveTextContent('120%');
  expect(getTreeNode).toHaveBeenCalledTimes(count+1);
- expect(document.querySelector('[data-job-id="one"]')).toBeNull();
+ expect(document.querySelector('[data-job-id="one"]')).toBe(card);
  rerender(view('other','two'));
  await waitFor(()=>expect(screen.getByRole('complementary')).toHaveTextContent('two'));
  expect(signals.slice(0,count).every(signal=>signal.aborted)).toBe(true);
