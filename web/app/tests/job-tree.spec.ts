@@ -237,7 +237,7 @@ test('DAG-07 identity changes dispose loaded state; DAG-09,10 recipe returns tar
   const summary=page.getByRole('tabpanel',{name:'Trace',exact:true});
   await expect(summary.getByRole('heading',{name:'Run Summary'})).toBeVisible();
   await expect(summary.locator('details')).toHaveCount(0);
-  await expect(summary.getByText('COMPLETED', {exact:true})).toBeVisible();
+  await expect(summary.locator('.story-summary-disclosure').getByText('COMPLETED', {exact:true})).toBeVisible();
   await expect(summary.getByRole('tree')).toBeVisible();
   await expect(page.getByRole('tab',{name:'Summary',exact:true})).toHaveCount(0);
   if(process.env.CORTEX_TREE_SCREENSHOTS) await page.screenshot({path:process.env.CORTEX_TREE_SCREENSHOTS+'/summary-direct.png',fullPage:true});

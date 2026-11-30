@@ -892,6 +892,7 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
           currentIsReview={pendingIsReview || !!threadReviewId}
           currentReviewId={threadReviewId}
           currentRequestTime={pendingInputDetails?.startTime}
+          currentRequestTitle={pendingTitle || undefined}
           currentRequestLabel={pendingLabel} currentSubjectIsPrompt={!pendingTitle && !!pendingLabel} openCurrent={threadWantsInput || threadParams.has('review_id')} currentRequestId={threadRequestId === null && (!threadReviewId || threadReviewId === currentReviewId) ? pendingInputDetails?.form.request_id : undefined} cellName={job?.cell_name} onInventory={receiveInventory} onBack={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('occurrenceId'); next.delete('requestId'); return next; })} tenant={projectId} job={jobId} occurrence={threadParams.get('occurrenceId') ?? undefined}
           autoRefresh={activeTab === 'conversation'} requestId={threadParams.get('requestId') ?? undefined}
           refreshKey={historyRevision} onOpen={entry => setSearchParams(previous => {

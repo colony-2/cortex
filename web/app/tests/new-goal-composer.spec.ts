@@ -42,7 +42,8 @@ test('CX-01 CX-02 CX-03 desktop size and phone takeover preserve one draft acros
   await expect.poll(() => dialog.boundingBox()).toEqual({ x: 24, y: 20, width: 1392, height: 860 });
   await expect(prompt).toContainText(/Build a clearer release dashboard/);
   await expect(dialog.getByRole('button', { name: 'Remove requirements.md' })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Restore composer size' }).click();
+  await page.mouse.move(1, 1);
+  await dialog.getByRole('button', { name: 'Restore composer size' }).press('Enter');
   await expect.poll(async () => (await dialog.boundingBox())?.width).toBe(440);
   await page.screenshot({ path: testInfo.outputPath('desktop-composer.png'), animations: 'disabled' });
   await dialog.getByRole('button', { name: 'Discard draft' }).hover();

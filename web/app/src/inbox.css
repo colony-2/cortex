@@ -129,11 +129,13 @@
 .thread-message-meta { display:flex; align-items:center; gap:8px; min-width:0; }
 .thread-message-label.ant-tag { flex:none; margin:0; font-size:11px; line-height:16px; }
 .thread-message-time { margin-inline-start:auto; flex:none; color:#526174; font-size:11px; white-space:nowrap; }
-.thread-message-sender, .thread-message-subject {
- display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+.thread-message-sender, .thread-message-subject { display:block; }
+.thread-message-sender, .thread-message:not([open]) > summary > .thread-message-subject {
+ overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 .thread-message-sender { color:#526174; font-size:12px; font-weight:600; }
 .thread-message-subject { margin-top:3px; font-size:14px; }
+.thread-message[open] > summary > .thread-message-subject { white-space:normal; overflow-wrap:anywhere; }
 .inbox-story:has(#job-panel-conversation:not([hidden]) .inbox-original[open]) .inbox-prompt-title { display:none; }
 .thread-message.has-body-preview[open] > summary { min-height:0; padding-bottom:3px; }
 .thread-message.has-body-preview .job-prompt-markdown > :first-child { margin-block-start:0; }

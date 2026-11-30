@@ -90,7 +90,7 @@ export function ConversationTimeline({page, entries, onOpen}: {page?: HistoryPag
   })}</>;
 }
 const RepeatedReview = createContext(false);
-type ThreadItem = { key: string; occurrence?: string; reviewId?: string; sender: string; subject: string; subjectIsBodyPreview?: boolean; label?: MessageLabel; time?: { value?: unknown; reported?: boolean }; node: ReactNode; ariaLabel?: string; forceOpen?: boolean };
+type ThreadItem = { key: string; occurrence?: string; reviewId?: string; sender: string; subject: string; expandedSubject?: string; subjectIsBodyPreview?: boolean; label?: MessageLabel; time?: { value?: unknown; reported?: boolean }; node: ReactNode; ariaLabel?: string; forceOpen?: boolean };
 type InitialMessage = Omit<ThreadItem, 'key' | 'occurrence'> & { showAttachments?: boolean; onExpand?: () => void };
 
 export function FoldedConversationTimeline({
@@ -127,6 +127,7 @@ export function FoldedConversationTimeline({
       label = isReview ? reviewContributionLabel(direction) : 'Answer';
     }
     items.push({key: JSON.stringify([entry.entry_id, part]), occurrence: entry.entry_id, sender, subject: messagePreview(preview), subjectIsBodyPreview: response || (!title && !!prompt),
+      expandedSubject: response ? undefined : title || undefined,
       reviewId: !response && typeof review?.review_id === 'string' ? review.review_id : undefined,
       time: response ? acceptedTime(entry) : { value: entry.requested_at?.present ? entry.requested_at.raw : undefined },
       label, node: !response && isReview && tenant && job
@@ -190,7 +191,7 @@ export function FoldedConversationTimeline({
     const priorReview = !!item.reviewId && latestReview.get(item.reviewId) !== item.key;
     // A permalink already displays the selected request above the timeline.
     const defaultOpen = item.forceOpen || (item.key === lastKey && (!selectedOccurrence || item.occurrence !== selectedOccurrence));
-    return <ThreadMessage key={item.key} occurrence={item.occurrence} ariaLabel={item.ariaLabel} sender={item.sender} subject={item.subject} subjectIsBodyPreview={item.subjectIsBodyPreview} label={item.label} time={item.time} defaultOpen={defaultOpen}>
+    return <ThreadMessage key={item.key} occurrence={item.occurrence} ariaLabel={item.ariaLabel} sender={item.sender} subject={item.subject} expandedSubject={item.expandedSubject} subjectIsBodyPreview={item.subjectIsBodyPreview} label={item.label} time={item.time} defaultOpen={defaultOpen}>
       <RepeatedReview.Provider value={priorReview}>{item.node}</RepeatedReview.Provider>
     </ThreadMessage>;
   }
@@ -210,12 +211,13 @@ export function FoldedConversationTimeline({
     {tail.map(row)}
   </div>;
 }
-function ThreadMessage({ sender, subject, subjectIsBodyPreview, label, time, children, occurrence, ariaLabel, onExpand, defaultOpen = false, className = 'inbox-history-message' }: {
-  sender: string; subject: string; subjectIsBodyPreview?: boolean; label?: MessageLabel; time?: ThreadItem['time']; children: ReactNode; occurrence?: string; ariaLabel?: string; onExpand?: () => void; defaultOpen?: boolean; className?: string;
+function ThreadMessage({ sender, subject, expandedSubject, subjectIsBodyPreview, label, time, children, occurrence, ariaLabel, onExpand, defaultOpen = false, className = 'inbox-history-message' }: {
+  sender: string; subject: string; expandedSubject?: string; subjectIsBodyPreview?: boolean; label?: MessageLabel; time?: ThreadItem['time']; children: ReactNode; occurrence?: string; ariaLabel?: string; onExpand?: () => void; defaultOpen?: boolean; className?: string;
 }) {
   const [expanded, setExpanded] = useState<boolean>();
   const [visited, setVisited] = useState(false);
   const open = expanded ?? defaultOpen;
+  const displaySubject = open ? expandedSubject ?? subject : subject;
   useEffect(() => {
     if (open) {
       setVisited(true);
@@ -234,7 +236,7 @@ function ThreadMessage({ sender, subject, subjectIsBodyPreview, label, time, chi
           {label && <ThreadMessageLabel label={label} />}
           <ThreadMessageTime {...time} />
         </span>
-        {subject && !(open && subjectIsBodyPreview) && <span className="thread-message-subject" title={subject}>{subject}</span>}
+        {displaySubject && !(open && subjectIsBodyPreview) && <span className="thread-message-subject" title={displaySubject}>{displaySubject}</span>}
     </summary>
     {(open || visited) && <div className="thread-message-body">{children}</div>}
   </details>;
@@ -411,7 +413,7 @@ export function CurrentActivity({ metadata, freshness, inline = false, dependenc
   </Card>;
 }
 type ConversationProps = {
-  children?: ReactNode; initial?: InitialMessage; currentRequestLabel?: string; currentSubjectIsPrompt?: boolean; currentRequestTime?: string; currentReviewId?: string; currentIsReview?: boolean; openCurrent?: boolean; folded?: boolean; currentRequestId?: string; cellName?: string;
+  children?: ReactNode; initial?: InitialMessage; currentRequestLabel?: string; currentRequestTitle?: string; currentSubjectIsPrompt?: boolean; currentRequestTime?: string; currentReviewId?: string; currentIsReview?: boolean; openCurrent?: boolean; folded?: boolean; currentRequestId?: string; cellName?: string;
   onSnapshot?: (snapshot:ThreadSnapshot) => void;
   onInventory?: (rows: HistoryPage['input_artifacts']) => void;
   tenant: string; job: string; occurrence?: string; requestId?: string; onOpen: (entry: string) => void; onBack?: () => void; refreshKey?: unknown;
@@ -423,7 +425,7 @@ const recentThreads = new Map<string, HistoryPage>();
 export default function JobConversation(props: ConversationProps) {
   return <Conversation key={JSON.stringify([props.tenant,props.job])} {...props}/>;
 }
-function Conversation({ tenant, job, onInventory, onSnapshot, occurrence, requestId, onOpen, onBack, refreshKey, folded=false, currentRequestId, cellName, children, initial, metadata, currentRequestLabel, currentSubjectIsPrompt, currentRequestTime, currentReviewId, currentIsReview, openCurrent, autoRefresh = false, refreshIntervalMs = 5000 }: ConversationProps) {
+function Conversation({ tenant, job, onInventory, onSnapshot, occurrence, requestId, onOpen, onBack, refreshKey, folded=false, currentRequestId, cellName, children, initial, metadata, currentRequestLabel, currentRequestTitle, currentSubjectIsPrompt, currentRequestTime, currentReviewId, currentIsReview, openCurrent, autoRefresh = false, refreshIntervalMs = 5000 }: ConversationProps) {
   const [page, setPage] = useState<HistoryPage>();
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [error, setError] = useState('');
@@ -556,6 +558,7 @@ function Conversation({ tenant, job, onInventory, onSnapshot, occurrence, reques
     reviewId: currentReviewId, forceOpen: openCurrent, occurrence: activeRequest?.entry_id,
     time: { value: activeRequest?.requested_at?.present ? activeRequest.requested_at.raw : currentRequestTime },
     sender: cellName || 'Cell', subject: currentRequestLabel || 'Waiting for your response', subjectIsBodyPreview: currentSubjectIsPrompt, label: currentIsReview ? 'Review' : 'Question', node: children,
+    expandedSubject: currentRequestTitle,
   } : undefined;
   if (onSnapshot && !page && !error) return <p role="status">Loading history…</p>;
   const selected = occurrence ?? requestId;

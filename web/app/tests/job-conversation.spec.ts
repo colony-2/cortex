@@ -1,5 +1,5 @@
 import { storyAction, originalRequest, expandHistory } from './helpers/inbox';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { jobIdentity } from './helpers/cells';
 
 test.beforeEach(async ({ page, context, baseURL }) => {
@@ -56,6 +56,98 @@ test('prompt-only messages show their preview when collapsed and their full text
   await expect(current.locator('summary')).not.toContainText('Which release');
   await current.locator('summary').click();
   await expect(current.locator('summary')).toContainText('Which release');
+});
+
+function threadTitleLineCount(subject: Locator) {
+  return subject.evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return new Set(Array.from(range.getClientRects(), rect => rect.top)).size;
+  });
+}
+
+async function expectExpandedThreadTitle(subject: Locator, title: string) {
+  await expect(subject).toHaveText(title);
+  await expect.poll(() => threadTitleLineCount(subject)).toBeGreaterThan(1);
+  await expect.poll(() => subject.evaluate(element => {
+    const card = element.closest('details')!;
+    const header = element.closest('summary')!;
+    return [element, header, card, document.documentElement].every(node => node.scrollWidth <= node.clientWidth);
+  })).toBe(true);
+}
+
+async function expectCollapsedThreadTitle(subject: Locator, title: string) {
+  await expect(subject).toHaveText(title.slice(0, 117).trimEnd() + '…');
+  await expect(subject).toHaveCSS('text-overflow', 'ellipsis');
+  await expect.poll(() => threadTitleLineCount(subject)).toBe(1);
+}
+
+for (const [variant, title] of [
+  ['words', 'Coordinate the regional rollout and confirm that each support team has reviewed the updated deployment checklist, rollback plan, and customer communications'],
+  ['unbroken', 'releasereference' + 'a1b2c3d4'.repeat(17)],
+]) {
+  test(`recorded Thread titles wrap on mobile (${variant})`, async ({page}, info) => {
+    await page.setViewportSize({width:390, height:844});
+    const entry = {
+      entry_id:'rollout', kind:'input', state:'answered', title:{present:true, raw:title},
+      summary:{present:false}, requested_at:{present:false}, locator:{invocation_id:'rollout'},
+      form_fields:{question:'Is the rollout ready to proceed?'},
+      accepted_response:{present:true, raw:'Ready to proceed.'}, actor:{provenance:'automation_receipt'},
+    };
+    await page.route('**/conversation?*', route => route.fulfill({json:{
+      tenant_id:'demo', job_id:'job', entries:[entry], snapshot_token:'s', completeness:'complete',
+      events:[
+        {entry_id:entry.entry_id, kind:'request_generation', ordinal:1},
+        {entry_id:entry.entry_id, kind:'response_acceptance', ordinal:2},
+      ],
+      activity:{availability:'available', value:{...jobIdentity, tenant_id:'demo', job_id:'job', status:'COMPLETED', store:'ARCHIVED'}},
+    }}));
+    await page.goto('/project/demo/jobs/job/story');
+    const request = page.locator('details.thread-message[data-occurrence="rollout"]').filter({hasText:'Question'});
+    const summary = request.locator('summary');
+    const subject = summary.locator('.thread-message-subject');
+    await expectCollapsedThreadTitle(subject, title);
+    await summary.click();
+    await expect(request).toHaveAttribute('open', '');
+    await expectExpandedThreadTitle(subject, title);
+    if (variant === 'words') {
+      await page.screenshot({path:info.outputPath('thread-title-expanded-390.png'), fullPage:true, animations:'disabled'});
+    }
+
+    await summary.click();
+    await expect(request).not.toHaveAttribute('open', '');
+    await expectCollapsedThreadTitle(subject, title);
+    await expect(request.getByLabel('Recorded request step')).toBeHidden();
+    if (variant === 'words') {
+      await page.screenshot({path:info.outputPath('thread-title-collapsed-390.png'), fullPage:true, animations:'disabled'});
+    }
+  });
+}
+
+test('pending Thread titles wrap on mobile', async ({page}, info) => {
+  await page.setViewportSize({width:390, height:844});
+  const title = 'Review the final rollout checklist and confirm that the support teams are ready before we notify customers about the upcoming regional deployment';
+  const question = 'Which rollout window should we use?';
+  await page.route('**/conversation?*', route => route.fulfill({json:{
+    tenant_id:'demo', job_id:'job', entries:[], snapshot_token:'s', input_artifacts:[],
+    activity:{availability:'available', value:{...jobIdentity, tenant_id:'demo', job_id:'job', status:'READY', store:'ACTIVE', title:'Regional rollout', prompt:'Prepare the regional deployment.'}},
+    current_input:{jobId:'job', status:'pending', startTime:'', form:{type:'short_answer', title, question}},
+  }}));
+  await page.goto('/project/demo/jobs/job/story');
+  const request = page.locator('details.inbox-history-message').filter({hasText:'Question'});
+  const summary = request.locator('summary');
+  const subject = summary.locator('.thread-message-subject');
+  const answer = request.getByLabel(question, {exact:true});
+  await expect(request).toHaveAttribute('open', '');
+  await expectExpandedThreadTitle(subject, title);
+  await expect(answer).toBeVisible();
+  await page.screenshot({path:info.outputPath('pending-thread-title-expanded-390.png'), fullPage:true, animations:'disabled'});
+
+  await summary.click();
+  await expect(request).not.toHaveAttribute('open', '');
+  await expectCollapsedThreadTitle(subject, title);
+  await expect(answer).toBeHidden();
+  await page.screenshot({path:info.outputPath('pending-thread-title-collapsed-390.png'), fullPage:true, animations:'disabled'});
 });
 
 test('CT-001–007 default, panel visibility, keyboard navigation and URL restoration', async ({ page }, info) => {
