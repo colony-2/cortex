@@ -73,17 +73,17 @@ test('R17 R18 restart of a running job reaches the service, retains conflict dra
  await page.goto('/project/recovery/jobs/source/story');
  const dialog=await open(page);await patch(dialog);
  await expect(dialog.getByRole('button',{name:'Restart',exact:true})).toBeEnabled();
- await expect(dialog.getByText('Restart as a new goal')).toBeVisible();
+ await expect(dialog.getByText('Restart as an independent job')).toBeVisible();
  await capture(page,'01-running-restart-enabled');
  const reads=f.reads.length;
  await dialog.getByRole('button',{name:'Restart',exact:true}).click();
  await expect(dialog.getByText('Restart failed',{exact:true})).toBeVisible();
  expect(f.reads.length).toBe(reads);expect(f.posts).toHaveLength(1);
- expect(JSON.parse(f.posts[0]).goal.mode).toBe('new');
+ expect(JSON.parse(f.posts[0]).intent).toBe('independent');
  expect(f.cancellations).toEqual([]);
  await expect(dialog.getByText(/Controlled admission conflict/)).toBeVisible();
  await expect(dialog.getByText('Validation boundary · Chapter 12 · -',{exact:true})).toBeVisible();
- await expect(dialog.getByText('Restart as a new goal',{exact:true})).toBeVisible();
+ await expect(dialog.getByText('Restart as an independent job',{exact:true})).toBeVisible();
  await expect(dialog.getByPlaceholder('e.g. "james@example.com"')).toHaveValue('retained browser draft');
  await capture(page,'02-running-conflict-retained-draft');
  // Explicit cancellation stays independent, and a pending cancellation adds no veto.
@@ -134,14 +134,14 @@ test(`R18 accepted fresh restart of a running job from ${entry} navigates withou
  await expect(page).toHaveURL(/jobs\/accepted-successor\/story/);
  await expect(dialog).toBeHidden();
  expect(f.posts).toHaveLength(1);
- expect(JSON.parse(f.posts[0])).toMatchObject({scope_id:'retained-boundary',goal:{mode:'new'}});
+ expect(JSON.parse(f.posts[0])).toMatchObject({scope_id:'retained-boundary',intent: 'independent'});
  expect(f.reads.length).toBe(reads);expect(f.cancellations).toEqual([]);
  expect(await page.evaluate(()=>sessionStorage.getItem('json-patch-v2:cortex:restart:recovery:source'))).toBeNull();
 });
 
 }
 
-test('R06 R09 denied details permit explicit new goal and lost responses retain the draft',async({page})=>{
+test('R06 R09 denied details permit explicit independent restart and lost responses retain the draft',async({page})=>{
  const f=await fixture(page);await page.setViewportSize({width:1280,height:1100});
  await page.goto('/project/recovery/jobs/source/story');const dialog=await open(page);await patch(dialog);
  f.cancelError(403);await dialog.getByRole('button',{name:'Cancel source'}).click();
@@ -161,7 +161,7 @@ test('R06 R09 denied details permit explicit new goal and lost responses retain 
  await dialog.getByRole('button',{name:'Restart',exact:true}).click();
  await expect(dialog.getByText('Restart failed',{exact:true})).toBeVisible();
  await expect(dialog.getByRole('button',{name:'Retry saved request'})).toBeEnabled();
- expect(JSON.parse(f.posts[0]).goal.mode).toBe('new');expect(f.cancellations).toHaveLength(1);
+ expect(JSON.parse(f.posts[0]).intent).toBe('independent');expect(f.cancellations).toHaveLength(1);
 });
 
 test('C1-M01 M05 M06 M08 X02 X03 V03 inbox return, recorded identity and explicit goal-link retirement',async({page})=>{

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"testing"
 
 	"github.com/colony-2/c2j/pkg/recipejob"
@@ -16,7 +17,7 @@ import (
 	"github.com/gorilla/mux"
 )
 
-func TestJobsListGoalMetadataAndStatusPagination(t *testing.T) {
+func TestJobsListIgnoresGoalAndPaginatesStatus(t *testing.T) {
 	runtime, err := sqliteruntime.StartEmbeddedRuntime(testjobdb.Context(context.Background()))
 	if err != nil {
 		t.Fatal(err)
@@ -37,11 +38,11 @@ func TestJobsListGoalMetadataAndStatusPagination(t *testing.T) {
 		var job recipejob.RecipeJob
 		if i == 0 {
 			job = postJSON[recipejob.RecipeJob](t, base+"/jobs", map[string]any{"job_id": fmt.Sprintf("attempt-%02d", i), "cell": "alpha", "repo": "github.com/acme/boo-alpha", "inputs": map[string]any{"prompt": "Build a useful tool", "type": "build"}})
-			goal = job.GoalID
+			goal = "old-bookmark"
 		} else {
-			job = submitPrimaryFixture(t, srv, "goals-test", fmt.Sprintf("attempt-%02d", i), "alpha", goal, map[string]interface{}{"prompt": "Build a useful tool", "type": "build"})
+			job = submitPrimaryFixture(t, srv, "goals-test", fmt.Sprintf("attempt-%02d", i), "alpha", "", map[string]interface{}{"prompt": "Build a useful tool", "type": "build"})
 		}
-		if job.Prompt != "Build a useful tool" || job.GoalID != goal {
+		if job.Prompt != "Build a useful tool" {
 			t.Fatalf("submission metadata: %#v", job)
 		}
 		outcome := "failed_app"
@@ -56,11 +57,14 @@ func TestJobsListGoalMetadataAndStatusPagination(t *testing.T) {
 	}
 	query := "/jobs?status=all&goal=" + url.QueryEscape(goal) + "&pageSize=25"
 	first := getJSON[page](t, base+query)
+	if plain := getJSON[page](t, base+"/jobs?status=all&pageSize=25"); !reflect.DeepEqual(first, plain) {
+		t.Fatal("retired goal query changed the page or cursor")
+	}
 	if len(first.Jobs) != 25 || first.Next == "" {
 		t.Fatalf("pagination: %#v", first)
 	}
 	for _, job := range first.Jobs {
-		if job.Prompt != "Build a useful tool" || job.CellName != "alpha" || job.SubmittedAt == nil || job.RepositorySource == "" {
+		if job.GoalID != "" || job.Prompt != "Build a useful tool" || job.CellName != "alpha" || job.SubmittedAt == nil || job.RepositorySource == "" {
 			t.Fatalf("list metadata missing: %#v", job)
 		}
 	}
@@ -68,8 +72,8 @@ func TestJobsListGoalMetadataAndStatusPagination(t *testing.T) {
 	if len(last.Jobs) != 1 || last.Next != "" {
 		t.Fatalf("last page: %#v", last)
 	}
-	// Completed unsuccessful predecessors retain primary membership. Display
-	// status intersects cell/goal scope before result pagination.
+	// Display
+	// status intersects cell scope before result pagination.
 	filteredQuery := "/jobs?displayStatus=CANCELLED&cellNames=alpha&goal=" + url.QueryEscape(goal) + "&pageSize=1"
 	filtered := getJSON[page](t, base+filteredQuery)
 	for len(filtered.Jobs) == 0 && filtered.Next != "" {
@@ -126,7 +130,7 @@ func TestJobsListMultipleCellsBeforePagination(t *testing.T) {
 		name, status string
 		want         map[string]bool
 	}{
-		{"all statuses", "status=all", map[string]bool{"alpha-one": true, "beta-one": true, "alpha-two": true}},
+		{"all statuses", "status=all", map[string]bool{"alpha-one": true, "beta-one": true, "alpha-two": true, "other-goal": true}},
 		{"display status intersection", "displayStatus=CANCELLED", map[string]bool{"alpha-one": true, "beta-one": true}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

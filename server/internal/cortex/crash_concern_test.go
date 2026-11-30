@@ -200,7 +200,7 @@ func TestClearCrashConcernRemoteFailures(t *testing.T) {
 			if w.Code != want || count != 1 {
 				t.Fatalf("%d %s calls %d", w.Code, w.Body, count)
 			}
-			if status >= 500 && (!strings.Contains(w.Body.String(), "upstream diagnostic") || strings.Contains(w.Body.String(), "unsupported_crash_concern")) {
+			if status >= 500 && (!strings.Contains(w.Body.String(), "runtime_io") || strings.Contains(w.Body.String(), "unsupported_crash_concern")) {
 				t.Fatal(w.Body)
 			}
 		})

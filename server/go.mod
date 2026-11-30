@@ -3,8 +3,8 @@ module github.com/colony-2/colony2/server
 go 1.26
 
 require (
-	github.com/colony-2/c2j v0.0.129-0.20261122000941-33bb99f65fce
-	github.com/colony-2/jobdb v0.0.94-0.20261119021921-f885723cc03c
+	github.com/colony-2/c2j v0.0.129-0.20261123032342-4cda8074018e
+	github.com/colony-2/jobdb v0.0.99-0.20261121090504-28ba72a3ea5a
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/mux v1.8.1
 	github.com/spf13/cobra v1.10.2

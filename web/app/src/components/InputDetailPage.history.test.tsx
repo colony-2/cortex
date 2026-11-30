@@ -104,6 +104,7 @@ it('H09-11 preserves drafts, uploads and details through exact A/B/C history; no
   await waitFor(() => expect(submit).toHaveBeenCalledWith('tenant', 'job', 'r', expect.objectContaining({ fields: { decision: 'revise', feedback: 'Draft stays' }, attachments: { attachment: file } })));
   await screen.findByRole('heading', { name: 'Reviews inbox' });
   await screen.findByText('Response submitted successfully');
+  expect(router.state.location.pathname).toBe('/project/tenant/jobs');
   expect(router.state.location.search).toBe('?q=foo+bar&cellId=platform&sort=title&order=descend&inbox=reviews');
 });
 it.each(['?request_id=old&document_id=a', '?request_id=r&request_id=r&document_id=a', '?document_id=a&document_id=a'])('H12-14 withholds stale/invalid review and replaces only after recovery: %s', async search => {

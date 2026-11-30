@@ -203,7 +203,7 @@ export interface JobLeaseEvent {
   cell: string;
   cellId: string;
   cellRepo: string;
-  goalId: string;
+  goalId?: string;
   jobType: string;
   route: { jobType: string; taskType?: string };
   leaseId: string;

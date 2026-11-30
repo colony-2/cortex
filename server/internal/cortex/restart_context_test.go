@@ -101,12 +101,12 @@ func TestRestartRunningSourceServiceConflict(t *testing.T) {
 	source[0].JobKey.JobId = "source"
 	source[0].Status = jobdb.JobStatusActive
 	engine := &compactListEngine{pages: map[string]jobdb.ListJobsResponse{"": {Jobs: source}}}
-	service := &replayForwardService{err: errors.Join(jobdb.ErrGoalConflict, errors.New("goal is closed; choose a new goal"))}
+	service := &replayForwardService{err: errors.Join(jobdb.ErrConflict, errors.New("source restart conflict"))}
 	server := &Server{engine: engine, story: service}
 	w := httptest.NewRecorder()
-	req := mux.SetURLVars(httptest.NewRequest("POST", "/restart", strings.NewReader(`{"request_id":"fresh","scope_id":"point","goal":{"mode":"continue"}}`)), map[string]string{"projectId": "tenant", "jobId": "source"})
+	req := mux.SetURLVars(httptest.NewRequest("POST", "/restart", strings.NewReader(`{"request_id":"fresh","scope_id":"point","intent":"independent"}`)), map[string]string{"projectId": "tenant", "jobId": "source"})
 	server.requireJob(server.handleRestartJob)(w, req)
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "goal is closed; choose a new goal") {
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "source restart conflict") {
 		t.Fatalf("service conflict lost: %d %s", w.Code, w.Body)
 	}
 	if len(service.calls) != 1 || service.calls[0].RequestID != "fresh" || len(engine.requests) != 1 {
@@ -126,9 +126,9 @@ func TestSavedReplayForwardingWithoutAdmissionPreflights(t *testing.T) {
 	service := &replayForwardService{}
 	server := &Server{engine: engine, story: service}
 	for _, body := range []string{
-		`{"request_id":"saved","scope_id":"retained-boundary","goal":{"mode":"continue"},"patch":[{"op":"add","path":"/sequence/a~1b/outputs/n","value":9007199254740993}]}`,
-		`{"request_id":"legacy","chapter_ordinal":0}`,
-		`{"request_id":"fork","chapter_ordinal":12,"goal":{"mode":"new"}}`,
+		`{"request_id":"saved","scope_id":"retained-boundary","intent":"independent","patch":[{"op":"add","path":"/sequence/a~1b/outputs/n","value":9007199254740993}]}`,
+		`{"request_id":"submission","chapter_ordinal":0,"intent":"independent"}`,
+		`{"request_id":"fork","chapter_ordinal":12,"intent":"independent"}`,
 	} {
 		before := len(service.calls)
 		// Repeat the identical accepted request with a live successor, then after
@@ -142,8 +142,11 @@ func TestSavedReplayForwardingWithoutAdmissionPreflights(t *testing.T) {
 			}
 		}
 		first := service.calls[before]
-		if first.ProjectID != "tenant" || first.JobID != "source" || first.RequestID == "" || first.Goal.Mode != "new" {
+		if first.ProjectID != "tenant" || first.JobID != "source" || first.RequestID == "" || first.Goal.Mode != "" {
 			t.Fatalf("identity lost: %+v", first)
+		}
+		if before == 0 && (first.ScopeID != "retained-boundary" || first.RequestID != "saved" || first.Patch == nil || len(*first.Patch) != 1 || string((*first.Patch)[0].Value) != "9007199254740993") {
+			t.Fatalf("lossless patch or boundary was not forwarded: %+v", first)
 		}
 		if !reflect.DeepEqual(first, service.calls[before+1]) || !reflect.DeepEqual(first, service.calls[before+2]) {
 			t.Fatal("saved request changed in forwarding")
@@ -158,7 +161,7 @@ func TestSavedReplayForwardingWithoutAdmissionPreflights(t *testing.T) {
 		}
 	}
 	before := len(service.calls)
-	for _, body := range []string{`{"scope_id":"point"}`, `{"request_id":"x","scope_id":"point","goal":{"mode":"bad"}}`, `{"request_id":"x","scope_id":"point","chapter_ordinal":1}`, `{"request_id":"x","scope_id":"point"} {}`, `{"request_id":"x","scope_id":"point","patch":[{"op":"remove","path":"/context/workspace"}]}`} {
+	for _, body := range []string{`{"intent":"independent","scope_id":"point"}`, `{"intent":"independent","request_id":"x","scope_id":"point","chapter_ordinal":1}`, `{"intent":"independent","request_id":"x","scope_id":"point"} {}`, `{"intent":"independent","request_id":"x","scope_id":"point","patch":[{"op":"remove","path":"/context/workspace"}]}`} {
 		w := httptest.NewRecorder()
 		req := mux.SetURLVars(httptest.NewRequest("POST", "/restart", strings.NewReader(body)), map[string]string{"projectId": "tenant", "jobId": "source"})
 		server.requireJob(server.handleRestartJob)(w, req)
@@ -171,9 +174,37 @@ func TestSavedReplayForwardingWithoutAdmissionPreflights(t *testing.T) {
 	}
 	engine.pages[""] = jobdb.ListJobsResponse{}
 	w := httptest.NewRecorder()
-	req := mux.SetURLVars(httptest.NewRequest("POST", "/restart", strings.NewReader(`{"request_id":"saved","scope_id":"point"}`)), map[string]string{"projectId": "other", "jobId": "source"})
+	req := mux.SetURLVars(httptest.NewRequest("POST", "/restart", strings.NewReader(`{"intent":"independent","request_id":"saved","scope_id":"point"}`)), map[string]string{"projectId": "other", "jobId": "source"})
 	server.requireJob(server.handleRestartJob)(w, req)
 	if w.Code != 404 || len(service.calls) != before {
 		t.Fatal("visibility bypassed")
+	}
+}
+
+func staleRestartBodies() map[string]string {
+	return map[string]string{
+		"unmarked_continue":     `{"request_id":"old-continue","chapter_ordinal":0,"goal":{"mode":"continue"}}`,
+		"unmarked_omitted_goal": `{"request_id":"old-omitted","chapter_ordinal":0}`,
+		"unmarked_missing_mode": `{"request_id":"old-modeless","chapter_ordinal":0,"goal":{}}`,
+		"unmarked_empty_mode":   `{"request_id":"old-empty","chapter_ordinal":0,"goal":{"mode":""}}`,
+		"unmarked_new_mode":     `{"request_id":"old-new","chapter_ordinal":0,"goal":{"mode":"new"}}`,
+		"unknown_intent":        `{"request_id":"unknown","chapter_ordinal":0,"intent":"other"}`,
+		"marked_goal_object":    `{"request_id":"marked-object","chapter_ordinal":0,"intent":"independent","goal":{}}`,
+		"marked_goal_null":      `{"request_id":"marked-null","chapter_ordinal":0,"intent":"independent","goal":null}`,
+	}
+}
+
+func TestStaleRestartRequestsNeverReachService(t *testing.T) {
+	service := &replayForwardService{}
+	server := &Server{story: service}
+	for name, body := range staleRestartBodies() {
+		t.Run(name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			request := mux.SetURLVars(httptest.NewRequest(http.MethodPost, "/restart", strings.NewReader(body)), map[string]string{"projectId": "tenant", "jobId": "source"})
+			server.handleRestartJob(w, request)
+			if w.Code != http.StatusBadRequest || len(service.calls) != 0 {
+				t.Fatalf("status=%d, restart calls=%d, body=%s", w.Code, len(service.calls), w.Body)
+			}
+		})
 	}
 }

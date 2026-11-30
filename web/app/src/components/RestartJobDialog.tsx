@@ -12,6 +12,25 @@ import dayjs from 'dayjs';
 
 const { Text } = Typography;
 const scopeKey = (scope: RestartScope) => JSON.stringify([scope.scope_id, scope.chapter_ordinal]);
+type SavedRestart = { payload: string; request: Record<string, unknown> };
+
+function readSavedRestart(key: string): SavedRestart | 'stale' | null {
+  try {
+    const value = sessionStorage.getItem(key);
+    if (value === null) return null;
+    const saved = parseJobJSON(value) as SavedRestart | null;
+    const request = saved?.request;
+    if (!request || typeof request !== 'object' || Array.isArray(request) ||
+        request.intent !== 'independent' || Object.keys(request).some(field => field.toLowerCase() === 'goal') ||
+        typeof request.request_id !== 'string' || !request.request_id.trim()) return 'stale';
+    const { request_id, ...payload } = request;
+    const hasScope = typeof payload.scope_id === 'string' && !!payload.scope_id.trim();
+    const hasChapter = typeof payload.chapter_ordinal === 'number' && Number.isSafeInteger(payload.chapter_ordinal);
+    return hasScope !== hasChapter && saved.payload === stringifyJobJSON(payload) ? saved : 'stale';
+  } catch {
+    return 'stale';
+  }
+}
 
 export default function RestartJobDialog({ projectId, jobId, node: restartNode, job, returnTo, filterSearch = '', sourceError, onRefresh, onClose }: {
   projectId: string; jobId: string; node?: StoryNode | null; job?: JobStatusInput; returnTo?: string; filterSearch?: string; sourceError?: string;
@@ -43,14 +62,8 @@ export default function RestartJobDialog({ projectId, jobId, node: restartNode, 
   const [applyPatch, setApplyPatch] = useState(false);
 
   const storageKey = `json-patch-v2:cortex:restart:${projectId}:${jobId}`;
-  type SavedRestart = { payload: string; request: unknown };
-  const [savedRestart, setSavedRestart] = useState<SavedRestart | null>(() => {
-    try {
-      const value = sessionStorage.getItem(storageKey);
-      const saved = value ? parseJobJSON(value) as SavedRestart : null;
-      return saved && typeof saved.payload === 'string' && saved.request && typeof saved.request === 'object' && (saved.request as {goal?: {mode?: string}}).goal?.mode === 'new' ? saved : null;
-    } catch { return null; }
-  });
+  const [storedRestart, setSavedRestart] = useState(() => readSavedRestart(storageKey));
+  const savedRestart = storedRestart === 'stale' ? null : storedRestart;
   const [restartError, setRestartError] = useState<string>();
   const [cancelSource, setCancelSource] = useState(false);
   const [cancellationBusy, setCancellationBusy] = useState(false);
@@ -120,7 +133,7 @@ export default function RestartJobDialog({ projectId, jobId, node: restartNode, 
       if (replay) {
         await sendRestart(savedRestart!);
       } else {
-        const payload = { ...(restartScopeID ? { scope_id: restartScopeID } : { chapter_ordinal: restartChapterOrdinal }), goal: { mode: 'new' }, ...(generatedPatch ? { patch: generatedPatch } : {}) };
+        const payload = { ...(restartScopeID ? { scope_id: restartScopeID } : { chapter_ordinal: restartChapterOrdinal }), intent: 'independent', ...(generatedPatch ? { patch: generatedPatch } : {}) };
         const serialized = stringifyJobJSON(payload)!;
         if (savedRestart?.payload === serialized) { await sendRestart(savedRestart); return; }
         if (!alive.current) return;
@@ -162,8 +175,10 @@ export default function RestartJobDialog({ projectId, jobId, node: restartNode, 
             {!sourceFinished && <Button disabled={restartSubmitting || cancellationBusy} onClick={() => setCancelSource(true)}>Cancel source</Button>}
             {returnTo && <Link to={returnTo}>Back to inbox</Link>}
           </Space>
+          {storedRestart === 'stale' && <Alert type="warning" showIcon message="Earlier restart request can't be retried"
+            description={<>Check <Link to={`/project/${encodeURIComponent(projectId)}/jobs`}>All jobs</Link> for the result before starting another job.</>} />}
           {savedRestart && <Card size="small" title="Saved restart request">
-            <Typography.Paragraph>The following saved request will be retried unchanged, independently of the current editor and source completion.</Typography.Paragraph>
+            <Typography.Paragraph>Retry sends this exact request, not your current edits.</Typography.Paragraph>
             <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 180, overflow: 'auto' }}>{stringifyJobJSON(savedRestart.request)}</pre>
             <Button onClick={() => void submitRestart(true)}>Retry saved request</Button>
           </Card>}
@@ -173,7 +188,7 @@ export default function RestartJobDialog({ projectId, jobId, node: restartNode, 
             <Alert
               type="info"
               showIcon
-              message="Restart as a new goal"
+              message="Restart as an independent job"
               description={
                 <div>
                   {submissionRestart

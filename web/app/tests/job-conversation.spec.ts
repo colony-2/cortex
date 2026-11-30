@@ -820,12 +820,12 @@ test('JS-010,036,037 header Restart submits before Trace and retries the saved r
   await page.screenshot({path:info.outputPath('header-restart.png'),animations:'disabled'});
   await dialog.getByRole('button',{name:'Restart',exact:true}).click();
   await expect(page.getByText(/Temporary restart failure/)).toBeVisible();
-  await expect(dialog.getByText('Restart as a new goal')).toBeVisible();
+  await expect(dialog.getByText('Restart as an independent job')).toBeVisible();
   expect(restarts).toBe(1);
   await dialog.getByRole('button',{name:'Retry saved request',exact:true}).click();
   await expect(page).toHaveURL(/\/jobs\/restarted\/story/);
   expect(payloads[0]).toEqual(payloads[1]);
-  expect(payloads[0]).toMatchObject({scope_id:'recorded',goal:{mode:'new'},request_id:expect.any(String)});
+  expect(payloads[0]).toMatchObject({scope_id:'recorded',intent: 'independent',request_id:expect.any(String)});
   expect(storyReads).toBe(0);
 });
 

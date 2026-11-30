@@ -514,6 +514,8 @@ sequence:
         # Every repetition must pass; keep nested confirmation races visible.
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.recovery.config.ts recovery-stage1.spec.ts --grep 'R17 R18' --repeat-each=3 --retries=0
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.recovery.config.ts recovery-stage1.spec.ts --workers=1 --retries=0
+        bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.fixtures.config.ts job-inbox.spec.ts --grep 'independent restart ignores stale saves' --workers=1 --retries=0
+        node scripts/verify-command.mjs bash scripts/go.sh test ./server/internal/cortex -run '^Test(IndependentRestartLostResponseSQLiteHTTP|StaleRestartRequestsNeverReachService)$' -count=1 -v
   # Saved-diff contracts must pass before checking the production review UI.
   - id: workspace-diff-contract-tests
     op: command_execution

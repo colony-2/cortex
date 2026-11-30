@@ -18,7 +18,7 @@ export default function ReviewJobContext({ projectId, jobId, relationships = fal
     { key: 'cell', label: 'Cell', children: cellLabel(job.cell_name) },
     { key: 'status', label: 'Job status', children: <Tag color={jobStatus(job).color}>{jobStatus(job).label}</Tag> },
     ...Object.entries({ Submitted: jobTime(job.submitted_at || job.created_at), Recipe: job.recipe,
-      'Job type': job.job_type, Repository: job.repo, Ref: job.git_ref, 'Goal ID': job.goal_id })
+      'Job type': job.job_type, Repository: job.repo, Ref: job.git_ref })
       .filter(([, value]) => !!value).map(([label, value]) => ({ key: label, label, children: value! })),
   ];
   const context = <Card style={{ overflowWrap: 'anywhere' }}>
@@ -27,15 +27,15 @@ export default function ReviewJobContext({ projectId, jobId, relationships = fal
       <Space wrap>
         <Link className="compact-touch-link" to={jobPath(projectId, jobId)}>Open execution</Link>
       </Space>
-      <section aria-label="Goal prompt" style={{ width: '100%' }}>
-        <Typography.Title level={5}>Goal prompt</Typography.Title>
+      <section aria-label="Job prompt" style={{ width: '100%' }}>
+        <Typography.Title level={5}>Job prompt</Typography.Title>
         <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{job.prompt?.trim() ? job.prompt : 'No prompt provided'}</div>
       </section>
     </Space>
   </Card>;
   return relationships ? <>
     <details className="review-goal-context" open={!compact || undefined}>
-      <summary>Goal context</summary>{context}
+      <summary>Job context</summary>{context}
     </details>
     <JobRelationships projectId={projectId} jobId={jobId} job={job} />
   </> : context;

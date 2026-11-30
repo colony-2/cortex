@@ -1146,7 +1146,7 @@ test('Trace2 preselects the recorded task boundary and loads patch context on de
   await expect(dialog.getByRole('region', {name:'Context before patching'})).toBeVisible();
   const submitted = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/one/restart'));
   await dialog.getByRole('button', {name:'Restart', exact:true}).click();
-  expect((await submitted).postDataJSON()).toMatchObject({scope_id:'build', goal:{mode:'new'}});
+  expect((await submitted).postDataJSON()).toMatchObject({scope_id:'build', intent: 'independent'});
   expect(reads).not.toContain('story');
 });
 
@@ -1223,4 +1223,82 @@ test('Execution shows the recorded Git recipe path and full commit', async ({pag
   const source = page.getByRole('region', {name:'Recipe source'});
   await expect(source.getByText(path, {exact:true})).toBeVisible();
   await expect(source.getByText(commit, {exact:true})).toBeVisible();
+});
+
+test('independent restart ignores stale saves and retries exactly the confirmed request', async ({ page }, testInfo) => {
+  await inboxFixture(page);
+  await page.setViewportSize({width: 1440, height: 1000});
+  await page.route('**/jobs/one/restart-points', route => route.fulfill({json: [
+    {scope_id: 'submission', chapter_ordinal: 0, title: 'Original submission'},
+    {scope_id: 'build', chapter_ordinal: 7, title: 'Build scope'},
+  ]}));
+  const posts: string[] = [];
+  await page.route('**/jobs/one/restart', route => {
+    posts.push(route.request().postData()!);
+    return posts.length === 1 ? route.abort('connectionfailed') : route.fulfill({json: {job_id: 'restarted'}});
+  });
+  const key = 'json-patch-v2:cortex:restart:v2:one';
+  const readStorage = () => page.evaluate(storageKey => sessionStorage.getItem(storageKey), key);
+  await page.goto('/project/v2/jobs/one/story');
+  const open = async () => {
+    const restart = page.getByRole('button', { name: 'Restart', exact: true });
+    if (!await restart.isVisible()) await page.locator('.inbox-story-more > summary').click();
+    await page.getByRole('button', { name: 'Restart', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Restart Job' });
+    await expect(dialog.getByText('Restart as an independent job')).toBeVisible();
+    return dialog;
+  };
+  const capture = async (name: string) => {
+    const modal = page.getByRole('dialog', { name: 'Restart Job' });
+    await expect(modal).not.toHaveClass(/ant-zoom/);
+    await expect(modal).toHaveCSS('opacity', '1');
+    await page.screenshot({path: testInfo.outputPath(`${name}.png`), animations: 'disabled'});
+  };
+  for (const [index, fields] of [
+    {goal: {mode: 'continue'}}, {}, {goal: {}}, {goal: {mode: ''}}, {goal: {mode: 'new'}},
+    {intent: 'unknown'}, {intent: 'independent', goal: null},
+  ].entries()) {
+    const payload = {scope_id: 'submission', ...fields};
+    const old = JSON.stringify({payload: JSON.stringify(payload), request: {...payload, request_id: `old-${index}`}});
+    await page.evaluate(([storageKey, value]) => sessionStorage.setItem(storageKey, value), [key, old]);
+    const dialog = await open();
+    await expect(dialog.getByText("Earlier restart request can't be retried")).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Retry saved request' })).toHaveCount(0);
+    await expect(dialog.getByText('Saved restart request', { exact: true })).toHaveCount(0);
+    expect(await readStorage()).toBe(old);
+    expect(posts).toHaveLength(0);
+    if (index === 0) await capture('stale-save-reopen');
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(await readStorage()).toBe(old);
+  }
+  await page.evaluate(storageKey => sessionStorage.removeItem(storageKey), key);
+  const dialog = await open();
+  const choose = async (label: RegExp) => {
+    await dialog.getByRole('combobox', { name: 'Restart point' }).press("ArrowDown");
+    await page.locator(".ant-select-item-option").filter({ hasText: label }).click();
+  };
+  await choose(/Build scope/);
+  await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
+  await capture('deliberate-confirmation');
+  expect(posts).toHaveLength(0);
+  expect(await readStorage()).toBeNull();
+  await dialog.getByRole('button', { name: 'Restart', exact: true }).click();
+  await expect(dialog.getByText('Restart failed', { exact: true })).toBeVisible();
+  expect(posts).toHaveLength(1);
+  expect(JSON.parse(posts[0])).toEqual({scope_id: 'build', intent: 'independent', request_id: expect.any(String)});
+  const saved = await readStorage();
+  expect(JSON.stringify(JSON.parse(saved!).request)).toBe(posts[0]);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await open();
+  await expect(dialog.getByText(/Original submission · Chapter 0/)).toBeVisible();
+  expect(await readStorage()).toBe(saved);
+  expect(posts).toHaveLength(1);
+  await expect(dialog.getByRole('button', { name: 'Retry saved request' })).toBeEnabled();
+  await capture('valid-saved-retry');
+  await dialog.getByRole('button', { name: 'Retry saved request' }).click();
+  await expect(page).toHaveURL(/\/jobs\/restarted\/story/);
+  expect(posts).toEqual([posts[0], posts[0]]);
+  expect(await readStorage()).toBeNull();
 });

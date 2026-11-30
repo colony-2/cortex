@@ -354,6 +354,18 @@ then confirm the linked c2j commit in Version info. Check Changes, Refresh chang
 and Download saved diff on the affected job after deployment; passing fixture tests
 does not verify an existing deployment or establish that an old job has saved bytes.
 
+### Restarting an exact job
+
+Restart creates an independent job at the selected boundary without cancelling
+the source. Direct callers to `POST /api/projects/{projectId}/jobs/{jobId}/restart`
+must send `intent: "independent"`, a request ID, and one restart boundary. Do not
+include a `goal` field, even as `null`. If the response is lost, retry the same
+request ID with the same body. Cortex does not retry or convert saves made before
+this contract; check All jobs for the result before confirming another restart.
+
+Job lists no longer filter by `?goal=`. Old goal bookmarks do not choose a job:
+open All jobs, then follow the link for the exact job you want.
+
 ## Build from source
 
 Install Git, Make, Node.js 22 or newer, pnpm 10, and Go with automatic toolchain

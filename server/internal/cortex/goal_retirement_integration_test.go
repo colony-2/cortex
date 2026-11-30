@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,7 +20,10 @@ import (
 	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"github.com/colony-2/colony2/server/internal/webdist"
 	"github.com/colony-2/jobdb/pkg/jobdb"
+	"github.com/colony-2/jobdb/pkg/jobdb/runtime/remote"
+	"github.com/colony-2/jobdb/pkg/jobdb/runtime/sqlite"
 	jobworkflow "github.com/colony-2/jobdb/pkg/workflow"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRetiredGoalMutationRequests(t *testing.T) {
@@ -127,7 +132,7 @@ func TestGoalReadsWaitsAndFailureSurviveRetirement(t *testing.T) {
 			if err := lease.Reschedule(ctx, jobdb.RescheduleExecutionRequest{NextRoute: jobdb.Route{JobType: "recipe"}, DependencyWait: &jobdb.DependencyWait{WaitID: "goal-wait", Dependencies: []jobdb.Dependency{{Target: jobdb.DependencyTarget{GoalID: target.GoalID}, Condition: jobdb.JobPrereqSuccess}}}}); err != nil {
 				t.Fatal(err)
 			}
-			ctl := s.engine.(interface {
+			ctl := runtime.(interface {
 				GetGoal(context.Context, jobdb.GoalKey) (jobdb.GoalInfo, error)
 				FailGoal(context.Context, jobdb.FailGoalRequest) (jobdb.GoalInfo, error)
 				GetDependencyWait(context.Context, jobdb.DependencyWaitKey) (jobdb.DependencyWaitInfo, error)
@@ -176,7 +181,7 @@ func TestRetainedWaitKeepsExactProducer(t *testing.T) {
 		t.Fatal(err)
 	}
 	producer := submitPrimaryFixture(t, s, "tenant", "B", "platform", "", nil)
-	consumer := submitPrimaryFixture(t, s, "tenant", "consumer", "platform", "", map[string]any{"documents": map[string]any{"result.md": artifacts.NewStoredRef(jobdb.ArtifactKey{JobId: "B", TaskOrdinal: 1, Name: "original.md"})}})
+	submitPrimaryFixture(t, s, "tenant", "consumer", "platform", "", map[string]any{"documents": map[string]any{"result.md": artifacts.NewStoredRef(jobdb.ArtifactKey{JobId: "B", TaskOrdinal: 1, Name: "original.md"})}})
 	lease, err := runtime.GetJobLease(ctx, jobdb.GetJobLeaseRequest{JobKey: jobdb.JobKey{TenantId: "tenant", JobId: "B"}, WorkerID: "producer", Routes: []jobdb.Route{{JobType: "recipe"}}, LeaseDuration: time.Minute})
 	if err != nil || lease == nil {
 		t.Fatalf("%v %v", lease, err)
@@ -190,7 +195,7 @@ func TestRetainedWaitKeepsExactProducer(t *testing.T) {
 	api := httptest.NewServer(testjobdb.Handler(s))
 	defer api.Close()
 	detail := getJSON[recipejob.RecipeJob](t, api.URL+"/api/projects/tenant/jobs/consumer")
-	if !reflect.DeepEqual(detail.BlockingWait, wait) || detail.GoalID != consumer.GoalID || producer.GoalID == "G" {
+	if !reflect.DeepEqual(detail.BlockingWait, wait) || detail.GoalID != "" || producer.GoalID == "G" {
 		t.Fatalf("wrong retained identity: %+v", detail)
 	}
 	docs := getJSON[struct {
@@ -208,4 +213,128 @@ func TestRetainedWaitKeepsExactProducer(t *testing.T) {
 	if response.StatusCode != 200 || string(data) != "original B bytes" {
 		t.Fatalf("%d %s", response.StatusCode, data)
 	}
+}
+
+func TestIndependentRestartLostResponseSQLiteHTTP(t *testing.T) {
+	ctx := testjobdb.Context(context.Background())
+	runtime, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "restart.db")})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, runtime.Close(ctx)) })
+	backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(runtime)))
+	t.Cleanup(backend.Close)
+	server, err := NewRemoteServer(Config{WorkingDir: writeC2JConfig(t), JobDBURL: backend.URL})
+	require.NoError(t, err)
+	api := httptest.NewServer(testjobdb.Handler(server))
+	t.Cleanup(api.Close)
+	const project = "/api/projects/restart-receipt"
+	postJSON[jobdb.Cell](t, api.URL+project+"/cells", map[string]string{"name": "platform", "repo": "github.com/acme/platform"})
+	postJSON[recipejob.RecipeJob](t, api.URL+project+"/jobs", map[string]any{"job_id": "exact-source", "cell": "platform", "inputs": map[string]any{"prompt": "Retain the original inputs"}})
+	completePrimaryFixture(t, runtime, "restart-receipt", "exact-source", "failed_app")
+	source := jobdb.JobKey{TenantId: "restart-receipt", JobId: "exact-source"}
+	sourceState := func() string {
+		t.Helper()
+		info, err := runtime.GetJob(ctx, source)
+		require.NoError(t, err)
+		chapters, err := runtime.ListChapters(ctx, jobdb.ListChaptersRequest{JobKey: source})
+		require.NoError(t, err)
+		data, err := json.Marshal([]any{info, chapters})
+		require.NoError(t, err)
+		return string(data)
+	}
+	keys := func() []string {
+		t.Helper()
+		page, err := runtime.ListJobs(ctx, jobdb.ListJobsRequest{TenantIds: []string{source.TenantId}, Stores: []jobdb.JobStore{jobdb.JobStoreActive, jobdb.JobStoreArchived}, IncludeHidden: true, PageSize: 100})
+		require.NoError(t, err)
+		require.Empty(t, page.NextPageToken)
+		ids := make([]string, 0, len(page.Jobs))
+		for _, job := range page.Jobs {
+			ids = append(ids, job.JobKey.JobId)
+		}
+		return ids
+	}
+	restartPath := project + "/jobs/" + source.JobId + "/restart"
+	beforeSource, beforeKeys := sourceState(), keys()
+	require.Equal(t, []string{source.JobId}, beforeKeys)
+	for name, body := range staleRestartBodies() {
+		t.Run(name, func(t *testing.T) {
+			response, err := http.Post(api.URL+restartPath, "application/json", strings.NewReader(body))
+			require.NoError(t, err)
+			response.Body.Close()
+			require.Equal(t, http.StatusBadRequest, response.StatusCode)
+			require.Equal(t, beforeKeys, keys())
+			require.Equal(t, beforeSource, sourceState())
+		})
+	}
+
+	const payload = `{"request_id":"lost-response","intent":"independent","chapter_ordinal":0}`
+	allowed := getJSON[recipejob.RecipeJob](t, api.URL+project+"/jobs/"+source.JobId)
+	require.Equal(t, source.JobId, allowed.JobID)
+	foreign := api.URL + "/api/projects/other/jobs/" + source.JobId
+	readDenied, err := http.Get(foreign)
+	require.NoError(t, err)
+	readDenied.Body.Close()
+	require.Equal(t, http.StatusNotFound, readDenied.StatusCode)
+	restartDenied, err := http.Post(foreign+"/restart", "application/json", strings.NewReader(payload))
+	require.NoError(t, err)
+	restartDenied.Body.Close()
+	require.Equal(t, http.StatusNotFound, restartDenied.StatusCode)
+	require.Equal(t, beforeKeys, keys())
+	require.Equal(t, beforeSource, sourceState())
+	type droppedResponse struct {
+		request, body string
+		status        int
+		err           error
+	}
+	dropped := make(chan droppedResponse, 1)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			dropped <- droppedResponse{err: err}
+			return
+		}
+		upstream, err := http.Post(api.URL+r.URL.Path, "application/json", strings.NewReader(string(body)))
+		if err != nil {
+			dropped <- droppedResponse{err: err}
+			return
+		}
+		defer upstream.Body.Close()
+		result, err := io.ReadAll(upstream.Body)
+		if err == nil {
+			var conn net.Conn
+			conn, _, err = http.NewResponseController(w).Hijack()
+			if err == nil {
+				err = conn.Close()
+			}
+		}
+		dropped <- droppedResponse{request: string(body), body: string(result), status: upstream.StatusCode, err: err}
+	}))
+	t.Cleanup(proxy.Close)
+	lost, err := http.Post(proxy.URL+restartPath, "application/json", strings.NewReader(payload))
+	if lost != nil {
+		lost.Body.Close()
+	}
+	require.ErrorIs(t, err, io.EOF)
+	require.Nil(t, lost, "the first client received a response")
+	committed := <-dropped
+	require.NoError(t, committed.err)
+	require.Equal(t, payload, committed.request)
+	require.Equal(t, http.StatusCreated, committed.status, committed.body)
+	var first map[string]string
+	require.NoError(t, json.Unmarshal([]byte(committed.body), &first))
+	destination := first["job_id"]
+	require.NotEmpty(t, destination)
+	require.NotEqual(t, source.JobId, destination)
+	require.NotContains(t, first, "goal_id")
+	afterCommit := keys()
+	require.ElementsMatch(t, append(beforeKeys, destination), afterCommit)
+	require.Equal(t, beforeSource, sourceState())
+
+	retry, err := http.NewRequest(http.MethodPost, api.URL+restartPath, strings.NewReader(payload))
+	require.NoError(t, err)
+	retry.Header.Set("Content-Type", "application/json")
+	second := doJSON[map[string]string](t, retry, http.StatusCreated)
+	require.Equal(t, first, second)
+	require.ElementsMatch(t, afterCommit, keys())
+	require.Equal(t, beforeSource, sourceState())
+	t.Logf("request lost-response: source=%s destination=%s keys before=%v after response loss=%v after retry=%v; source detail and chapters unchanged", source.JobId, destination, beforeKeys, afterCommit, keys())
 }

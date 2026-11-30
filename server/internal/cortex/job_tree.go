@@ -27,13 +27,12 @@ type treeNode struct {
 	Status            jobdb.JobStatus `json:"status"`
 	CompletionStatus  string          `json:"completion_status,omitempty"`
 	Cell              string          `json:"cell,omitempty"`
-	GoalID            string          `json:"goal_id,omitempty"`
 	CreatedAt         time.Time       `json:"created_at"`
 	RecipeParentJobID string          `json:"recipe_parent_job_id,omitempty"`
 }
 
 func projectTreeNode(s jobdb.JobSummary) treeNode {
-	n := treeNode{TenantID: s.JobKey.TenantId, JobID: s.JobKey.JobId, ParentJobID: s.ParentJobID, JobType: s.JobType, Status: s.Status, CompletionStatus: s.CompletionStatus, Cell: s.Cell, GoalID: s.GoalID, CreatedAt: s.CreatedAt}
+	n := treeNode{TenantID: s.JobKey.TenantId, JobID: s.JobKey.JobId, ParentJobID: s.ParentJobID, JobType: s.JobType, Status: s.Status, CompletionStatus: s.CompletionStatus, Cell: s.Cell, CreatedAt: s.CreatedAt}
 	n.Store, n.CancelRequested, n.ArchivedAt = recipejob.StoreForJob(s), s.CancelRequested, s.ArchivedAt
 	// Decode only allowlisted strings independently. A bad title cannot erase
 	// the prompt or attribution, and metadata never chooses the runtime edge.

@@ -71,7 +71,6 @@ export async function listJobs(
     cellNames?: string[];
     pageSize?: number;
     pageToken?: string;
-    goal?: string;
     includeHidden?: boolean;
     rootOnly?: boolean;
   } = {},
@@ -85,7 +84,6 @@ export async function listJobs(
   }
   for (const status of options.displayStatus || []) params.append('displayStatus', status);
   for (const cell of options.cellNames || []) params.append('cellNames', cell);
-  if (options.goal) params.set('goal', options.goal);
   if (options.rootOnly !== undefined) params.set('rootOnly', String(options.rootOnly));
   if (options.includeHidden !== undefined) params.set('includeHidden', String(options.includeHidden));
   if (options.pageSize) params.set('pageSize', String(options.pageSize));
@@ -239,7 +237,7 @@ export async function submitJob(projectId: string, input: SubmitRecipeJobRequest
   await handleResponse(response, 'Submit job');
   const job = parseJobJSON(await response.text()) as SubmittedJob;
   validateJobCell(job);
-  if (!job.goal_id || !job.job_id || job.tenant_id !== projectId) throw new Error('Invalid submission identity');
+  if (!job.job_id || job.tenant_id !== projectId) throw new Error('Invalid submission identity');
   return job;
 }
 
@@ -303,7 +301,7 @@ export async function getJobLeaseEvents(
     throw new APIError('Incompatible lease history response', 502, 'incompatible_response');
   }
   for (const event of page.events) {
-    const strings = ['eventId', 'occurredAt', 'cell', 'cellId', 'cellRepo', 'goalId', 'jobType', 'leaseId', 'workerId', 'leaseExpiresAt'];
+    const strings = ['eventId', 'occurredAt', 'cell', 'cellId', 'cellRepo', 'jobType', 'leaseId', 'workerId', 'leaseExpiresAt'];
     if (!event || strings.some(key => typeof event[key] !== 'string') ||
         !['lease_acquired', 'lease_renewed'].includes(event.eventType) ||
         typeof event.jobKey?.tenantId !== 'string' || typeof event.jobKey?.jobId !== 'string' ||

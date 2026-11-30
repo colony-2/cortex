@@ -173,7 +173,7 @@ func TestRootScopeSQLiteHTTP(t *testing.T) {
 		{"rootOnly=true&status=all&includeHidden=true&cellNames=alpha", []string{"archived", "direct", "explicit-empty", "hidden", "legacy-root", "parent", "root"}},
 		{"rootOnly=true&displayStatus=success", []string{"archived"}},
 		{"rootOnly=true&status=READY&cellNames=beta", []string{"beta"}},
-		{"rootOnly=true&status=READY&goal=" + child.GoalID, []string{"direct"}},
+		{"rootOnly=true&status=READY&goal=" + child.GoalID, []string{"beta", "direct", "explicit-empty", "legacy-root", "root"}},
 	} {
 		if got := ids(list(tc.query)); !reflect.DeepEqual(got, tc.want) {
 			t.Fatalf("%s: %v want %v", tc.query, got, tc.want)

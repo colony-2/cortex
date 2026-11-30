@@ -15,6 +15,7 @@ type jobWithExecutionRequirements struct {
 }
 
 func withExecutionRequirements(job recipejob.RecipeJob) jobWithExecutionRequirements {
+	job.GoalID, job.OtherGoalIDs = "", nil
 	result := jobWithExecutionRequirements{RecipeJob: job}
 	if job.CompletionStatus == "cancelled" || job.Status == "CANCELLED" {
 		result.CancelledBy, result.CompletionDetail = cancellationMessage(job.CompletionDetail)

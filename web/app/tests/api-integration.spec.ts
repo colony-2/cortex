@@ -210,11 +210,12 @@ test('Compose submits a prompt-only job and retains inbox context through reload
   expect(response.status(), await response.text()).toBe(201);
   const job = await response.json();
   expect(job).toMatchObject({ prompt, recipe: 'build', tenant_id: tenant, status: 'READY', cell_id: cell.id, cell_name: 'platform' });
-  expect(job.goal_id).toBeTruthy();
+  expect(job).not.toHaveProperty('goal_id');
   expect(job.job_id).toBeTruthy();
   const payload = response.request().postDataJSON();
   expect(payload).toMatchObject({ cell: 'platform', inputs: { prompt, type: 'build' } });
   expect(payload).not.toHaveProperty('job_id');
+  expect(payload).not.toHaveProperty('goal');
   await expect(composer).toHaveCount(0);
   await expect(page).toHaveURL(inboxURL);
   await expect(search).toHaveValue('word84');
@@ -237,7 +238,8 @@ test('Compose submits a prompt-only job and retains inbox context through reload
   expect(listed.ok(), await listed.text()).toBeTruthy();
   const { jobs } = await listed.json();
   expect(jobs).toHaveLength(1);
-  expect(jobs[0]).toMatchObject({ job_id: job.job_id, goal_id: job.goal_id });
+  expect(jobs[0]).toMatchObject({ job_id: job.job_id });
+  expect(jobs[0]).not.toHaveProperty('goal_id');
 });
 
 test('keeps deep-linked tenant, navigation, and live input activity in sync', async ({ page, context, baseURL, request }) => {
@@ -443,7 +445,7 @@ test('shows persisted prompt and failure on the production story through direct 
     const submitted = await request.post(base, { data: { cell: 'platform', repo: 'github.com/cortex-test/platform', job_id: jobID, recipe, inputs: { prompt } } });
     expect(submitted.status(), await submitted.text()).toBe(201);
     worker = spawn(resolve('../../build/c2j-test-worker'), [
-      'run', 'one', '--job-id', jobID, '--input-mode', 'ops', '--jobdb', `http://127.0.0.1:18082/${tenant}`,
+      'run', 'one', '--job-id', jobID, '--input-mode', 'ops', '--jobdb', `http://127.0.0.1:18082/${tenant}`, '--health-port', '0',
     ], { cwd: repo, env: fixtureGitTransport(repo), stdio: ['ignore', 'pipe', 'pipe'] });
     worker.stdout!.on('data', data => { workerLog += data.toString(); });
     worker.stderr!.on('data', data => { workerLog += data.toString(); });
@@ -510,6 +512,7 @@ test('registers an ordinary cell named root and composes its job on a phone', as
   const payload = response.request().postDataJSON();
   expect(payload).toMatchObject({ cell: 'root', inputs: { prompt: 'Build a phone-friendly dashboard', type: 'build' } });
   expect(payload).not.toHaveProperty('job_id');
+  expect(payload).not.toHaveProperty('goal');
   expect(mutations).toEqual([`/api/projects/${tenant}/cells`,`/api/projects/${tenant}/jobs`]);
   const job=await response.json();
   expect(job).toMatchObject({ job_id: expect.any(String), cell_name: 'root' });

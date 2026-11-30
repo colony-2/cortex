@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/colony-2/c2j/pkg/cellref"
+	"github.com/colony-2/c2j/pkg/jobref"
 	"github.com/colony-2/c2j/pkg/recipejob"
 	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb"
@@ -17,6 +18,16 @@ func primaryFixtureContext(ctx context.Context) context.Context {
 	return jobdb.WithPrimaryGoalSelectionAuthorizer(testjobdb.Context(ctx), func(context.Context, jobdb.GoalKey, jobdb.ResolvedCell) error { return nil })
 }
 
+type historicalGoalSubmitter struct {
+	nativeSubmitter
+	goal string
+}
+
+func (s historicalGoalSubmitter) SubmitJobRef(ctx context.Context, job jobdb.SubmitJob) (jobref.Ref, error) {
+	job.GoalID = s.goal
+	return s.nativeSubmitter.SubmitJobRef(ctx, job)
+}
+
 func submitPrimaryFixture(t *testing.T, s *Server, tenant, id, cell, goal string, inputs map[string]interface{}) recipejob.RecipeJob {
 	t.Helper()
 	ctx := primaryFixtureContext(context.Background())
@@ -24,7 +35,7 @@ func submitPrimaryFixture(t *testing.T, s *Server, tenant, id, cell, goal string
 	if err != nil {
 		t.Fatalf("fixture %s/%s: %v", tenant, id, err)
 	}
-	key, err := recipejob.SubmitRecipeJob(ctx, recipejob.BuildStartJobRequest{TenantID: tenant, JobID: id, GoalID: goal, Target: target, Recipe: "smoke", Inputs: inputs}, nativeSubmitter{Engine: s.engine})
+	key, err := recipejob.SubmitRecipeJob(ctx, recipejob.BuildStartJobRequest{TenantID: tenant, JobID: id, Target: target, Recipe: "smoke", Inputs: inputs}, historicalGoalSubmitter{nativeSubmitter{Engine: s.engine}, goal})
 	if err != nil {
 		t.Fatalf("fixture %s/%s: %v", tenant, id, err)
 	}
@@ -32,6 +43,11 @@ func submitPrimaryFixture(t *testing.T, s *Server, tenant, id, cell, goal string
 	if err != nil {
 		t.Fatalf("fixture %s/%s: %v", tenant, id, err)
 	}
+	info, err := s.engine.GetJob(ctx, jobdb.JobKey{TenantId: tenant, JobId: key.JobID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.GoalID = info.GoalID
 	return job
 }
 

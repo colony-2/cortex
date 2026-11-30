@@ -36,23 +36,11 @@ for (const width of [1440, 390]) {
         body: { kind: 'jobAttemptOutcome', outcome: { kind: 'appError', error: { code: 'review_required', message: 'A further attempt is needed' } } }, artifacts: [] } },
     });
     expect(complete.status(), await complete.text()).toBe(204);
-    const siblingID = 'sibling-attempt';
-    const seeded = await request.put(`http://127.0.0.1:18082/v1/tenants/${tenant}/jobs/${siblingID}/primary-goal`, {
-      data: { goalId: source.goal_id, submission: { job: {
-        cell: source.cell_name, cellRepo: source.repo, jobType: 'recipe',
-        metadata: { fields: {
-          v: { kind: 'int', intValue: 1 },
-          recipe: { kind: 'string', stringValue: 'smoke' },
-          prompt: { kind: 'string', stringValue: prompt },
-        } },
-        data: { data: { tenantId: tenant, job_id: siblingID, cell: source.cell_name, cell_repo: source.repo, recipe: 'smoke', inputs: { prompt } }, artifacts: [] },
-      } } },
-    });
-    expect(seeded.status(), await seeded.text()).toBe(200);
-    const siblingResponse = await request.get(`${base}/${siblingID}`);
-    expect(siblingResponse.status(), await siblingResponse.text()).toBe(200);
-    const sibling = await siblingResponse.json();
-    expect(sibling.goal_id).toBe(source.goal_id);
+    const restart = await request.post(`${base}/original-attempt/restart`, { data: { request_id: randomUUID(), chapter_ordinal: 0, intent: 'independent' } });
+    expect(restart.status(), await restart.text()).toBe(201);
+    const sibling = await restart.json();
+    expect(sibling.job_id).not.toBe(source.job_id);
+    expect(sibling).not.toHaveProperty('goal_id');
     await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));

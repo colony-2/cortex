@@ -49,7 +49,7 @@ func TestC2JUpgradePreviousWorkerHistory(t *testing.T) {
 	require.NoError(t, err, "%s", output)
 	info, err = buildinfo.ReadFile(newWorker)
 	require.NoError(t, err)
-	require.Equal(t, "v0.0.129-0.20261122000941-33bb99f65fce", info.Main.Version)
+	require.Equal(t, "v0.0.129-0.20261123032342-4cda8074018e", info.Main.Version)
 
 	ctx := testjobdb.Context(context.Background())
 	rt, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "previous.db")})
@@ -134,6 +134,9 @@ outputs:
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		command := exec.CommandContext(ctx, executable, "run", "one", "--job-id", id, "--jobdb", backend.URL+"/previous", "--input-mode", "fail")
+		if executable == newWorker {
+			command.Args = append(command.Args, "--health-port", "0")
+		}
 		command.Dir, command.Env = repo, env
 		output, err := command.CombinedOutput()
 		if success {
@@ -151,6 +154,9 @@ outputs:
 		key := jobdb.JobKey{TenantId: "previous", JobId: id}
 		before, err := rt.ListChapters(ctx, jobdb.ListChaptersRequest{JobKey: key})
 		require.NoError(t, err)
+		jobsRequest := jobdb.ListJobsRequest{TenantIds: []string{key.TenantId}, IncludeHidden: true, Stores: []jobdb.JobStore{jobdb.JobStoreActive, jobdb.JobStoreArchived}}
+		jobsBefore, err := rt.ListJobs(ctx, jobsRequest)
+		require.NoError(t, err)
 		gitBefore, err := os.ReadFile(gitLog)
 		require.NoError(t, err)
 		executedBefore, err := os.ReadFile(executionLog)
@@ -160,6 +166,7 @@ outputs:
 		for n := 0; n < 2; n++ {
 			st := getJSON[story.JobRunStory](t, base+id+"/story")
 			require.NotNil(t, st.Root)
+			require.Equal(t, id, st.JobID)
 			if n == 0 {
 				first = st
 			} else {
@@ -190,6 +197,9 @@ outputs:
 		after, err := rt.ListChapters(ctx, jobdb.ListChaptersRequest{JobKey: key})
 		require.NoError(t, err)
 		require.Equal(t, before, after)
+		jobsAfter, err := rt.ListJobs(ctx, jobsRequest)
+		require.NoError(t, err)
+		require.Equal(t, jobsBefore, jobsAfter, "replay changed the job list")
 		gitAfter, err := os.ReadFile(gitLog)
 		require.NoError(t, err)
 		require.Equal(t, gitBefore, gitAfter, "inspection fetched Git")
@@ -211,7 +221,7 @@ outputs:
 		}
 	}
 	require.NotEmpty(t, scope)
-	restarted := postJSON[recipejob.RecipeJob](t, base+job.JobID+"/restart", map[string]any{"scope_id": scope, "request_id": "previous-worker-restart", "goal": map[string]string{"mode": "new"}})
+	restarted := postJSON[recipejob.RecipeJob](t, base+job.JobID+"/restart", map[string]any{"scope_id": scope, "request_id": "previous-worker-restart", "intent": "independent"})
 	run(oldWorker, restarted.JobID, true)
 	inspect(restarted.JobID)
 	for _, invalid := range []bool{false, true} {

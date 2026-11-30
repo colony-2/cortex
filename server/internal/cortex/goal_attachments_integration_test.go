@@ -71,7 +71,7 @@ func testGoalAttachmentPersistence(t *testing.T, transport string) {
 	if err := json.Unmarshal(data, &submitted); err != nil {
 		t.Fatal(err)
 	}
-	if submitted["goal_id"] == "" || submitted["job_id"] != "files" {
+	if submitted["goal_id"] != nil || submitted["job_id"] != "files" {
 		t.Fatal(submitted)
 	}
 	if submitted["title"] != "Attachment subject" || submitted["prompt"] != "Build with files" {

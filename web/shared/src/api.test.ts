@@ -47,12 +47,12 @@ it('forwards inbox visibility independently of status, cells and pagination', as
   const fetch = vi.fn(async () => new Response('{"jobs":[]}'));
   vi.stubGlobal('fetch', fetch);
   for (const includeHidden of [false, true]) {
-    await listJobs('tenant', { includeHidden, displayStatus: ['failed_app'], cellNames: ['app'], goal: 'goal', pageToken: 'next' });
+    await listJobs('tenant', { includeHidden, displayStatus: ['failed_app'], cellNames: ['app'], pageToken: 'next' });
     const query = new URL(fetch.mock.calls.at(-1)![0] as string).searchParams;
     expect(query.get('includeHidden')).toBe(String(includeHidden));
     expect(query.get('displayStatus')).toBe('failed_app');
     expect(query.get('cellNames')).toBe('app');
-    expect(query.get('goal')).toBe('goal');
+    expect(query.has('goal')).toBe(false);
     expect(query.get('pageToken')).toBe('next');
   }
 });
@@ -60,12 +60,12 @@ it('forwards inbox visibility independently of status, cells and pagination', as
 it('sends mixed display statuses to the API and retains pagination and scoping', async () => {
   const fetch = vi.fn(async () => new Response(JSON.stringify({ jobs: [] })));
   vi.stubGlobal('fetch', fetch);
-  await listJobs('tenant', { displayStatus: ['READY', 'success', 'failed_app', 'CANCEL_REQUESTED', 'OUTCOME_UNAVAILABLE', 'completion:future outcome'], cellNames: ['app'], goal: 'goal', pageSize: 2, pageToken: 'cursor+/=' });
+  await listJobs('tenant', { displayStatus: ['READY', 'success', 'failed_app', 'CANCEL_REQUESTED', 'OUTCOME_UNAVAILABLE', 'completion:future outcome'], cellNames: ['app'], pageSize: 2, pageToken: 'cursor+/=' });
   const query = new URL(vi.mocked(globalThis.fetch).mock.calls[0][0] as string).searchParams;
   expect(query.getAll('displayStatus')).toEqual(['READY', 'success', 'failed_app', 'CANCEL_REQUESTED', 'OUTCOME_UNAVAILABLE', 'completion:future outcome']);
   expect(query.has('status')).toBe(false);
   expect(query.get('cellNames')).toBe('app');
-  expect(query.get('goal')).toBe('goal');
+  expect(query.has('goal')).toBe(false);
   expect(query.get('pageSize')).toBe('2');
   expect(query.get('pageToken')).toBe('cursor+/=');
   await listJobs('tenant', { displayStatus: [] });
@@ -129,7 +129,7 @@ it.each(['cell_id', 'cell_name', 'repo'])('rejects missing %s instead of inventi
 });
 
  it('ATT-021 ATT-022 RET-009 sends ordered multipart files and retains JSON without files', async () => {
-  const fetch = vi.fn(async () => new Response(JSON.stringify({ tenant_id: 'tenant', job_id: 'job', goal_id: 'goal', cell_id: 'cell', cell_name: 'platform', repo: 'github.com/acme/platform' })));
+  const fetch = vi.fn(async () => new Response(JSON.stringify({ tenant_id: 'tenant', job_id: 'job', cell_id: 'cell', cell_name: 'platform', repo: 'github.com/acme/platform' })));
   vi.stubGlobal('fetch', fetch);
   const input = { cell: 'platform', title: 'Greeting', inputs: { prompt: 'hello', type: 'build' }, job_id: 'job' };
   const files = [new File(['binary'], '雪.bin'), new File([], 'empty')];
@@ -146,7 +146,7 @@ it.each(['cell_id', 'cell_name', 'repo'])('rejects missing %s instead of inventi
   expect(plain.headers).toEqual({ 'Content-Type': 'application/json' });
   expect(plain.body).toBe(JSON.stringify(input));
  });
-it.each([{}, { tenant_id: 'other', job_id: 'job', goal_id: 'goal', cell_id: 'cell', cell_name: 'platform', repo: 'github.com/acme/platform' }, { tenant_id: 'tenant', job_id: 'job', cell_id: 'cell', cell_name: 'platform', repo: 'github.com/acme/platform' }])('RET-009 rejects invalid submission identity: %#', async identity => {
+it.each([{}, { tenant_id: 'other', job_id: 'job', goal_id: 'goal', cell_id: 'cell', cell_name: 'platform', repo: 'github.com/acme/platform' }])('RET-009 rejects invalid submission identity: %#', async identity => {
  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(identity))));
  await expect(submitJob('tenant', { cell: 'platform' })).rejects.toThrow();
  await expect(submitJob('tenant', { cell: 'platform' }, [new File([], 'empty')])).rejects.toThrow();
@@ -225,7 +225,7 @@ it.each([undefined, '1fac9e89-36cf-4a4f-a797-7d4fe887c65c', '3LfLqNNl2VVLo8Cg5a0
   }
  }
 });
-it.each(['job_id', 'goal_id', 'tenant_id', 'cell_id', 'cell_name', 'repo'])('CID-004 rejects missing returned %s for both transports', async field => {
+it.each(['job_id', 'tenant_id', 'cell_id', 'cell_name', 'repo'])('CID-004 rejects missing returned %s for both transports', async field => {
  const identity: Record<string, string> = { tenant_id: 'tenant', job_id: 'job', goal_id: 'goal', cell_id: 'cell', cell_name: 'platform', repo: 'github.com/acme/platform' };
  delete identity[field];
  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(identity))));

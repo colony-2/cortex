@@ -15,6 +15,11 @@ async function openSentJob(page: Page, composer: Locator, tenant: string, jobId:
 test('ATT-018 ATT-020 ATT-035 composes a job with persisted file bytes', async ({ page, request, context, baseURL }) => {
  const tenant = `attachments-${randomUUID()}`;
  const cell = await registerCell(request, tenant);
+ const goalRequests: string[] = [];
+ page.on('request', request => {
+   const url = new URL(request.url());
+   if (url.pathname.startsWith('/api/') && (/\/goals(?:\/|$)/.test(url.pathname) || url.searchParams.has('goal'))) goalRequests.push(url.pathname);
+ });
  await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
  await page.goto(`/project/${tenant}/jobs`);
  const dialog = await openCompose(page);
@@ -41,12 +46,14 @@ test('ATT-018 ATT-020 ATT-035 composes a job with persisted file bytes', async (
  const result = await resultEvent;
  expect(result.status(), await result.text()).toBe(201);
  const job = await result.json();
+ expect(job).not.toHaveProperty('goal_id');
  await openSentJob(page, dialog, tenant, job.job_id);
  for (const upload of uploads) {
  const artifact = await request.get(`/api/projects/${tenant}/jobs/${job.job_id}/tasks/0/artifacts/${encodeURIComponent(upload.name)}`);
  expect(artifact.status(), await artifact.text()).toBe(200);
  expect(await artifact.body()).toEqual(upload.buffer);
  }
+ expect(goalRequests).toEqual([]);
 });
 
 for (const width of [1440, 390]) test(`pasted PNG persists exact bytes and renders from owning input artifacts at ${width}px`, async ({ page, request, context, baseURL }, testInfo) => {
@@ -82,6 +89,7 @@ for (const width of [1440, 390]) test(`pasted PNG persists exact bytes and rende
  expect((await inventory.json()).artifacts.filter((a: { name: string }) => a.name === filename)).toHaveLength(1);
  const download = await request.get(`/api/projects/${tenant}/jobs/${job.job_id}/tasks/0/artifacts/${filename}`);
  expect(download.status()).toBe(200); expect(await download.body()).toEqual(bytes);
+ expect(job).not.toHaveProperty('goal_id');
  await openSentJob(page, dialog, tenant, job.job_id);
  await originalRequest(page);
  await expect(page.getByRole('region', { name: 'Job prompt' }).locator('img[alt="flow.png"]')).toBeVisible();

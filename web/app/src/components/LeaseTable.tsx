@@ -68,7 +68,6 @@ function EventDetails({ event }: { event: JobLeaseEvent }) {
     'Historical cell ID': event.cellId,
     'Historical cell name': event.cell,
     'Historical cell repository': event.cellRepo,
-    'Primary goal': event.goalId,
     'Original job type': event.jobType,
     'Route job type': event.route.jobType,
     'Route task type': event.route.taskType,

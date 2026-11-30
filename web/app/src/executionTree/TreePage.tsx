@@ -42,6 +42,8 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
   const workspace = useRef<HTMLDivElement>(null);
   const detailPane = useRef<HTMLElement>(null);
   const pan = useRef<{ pointer: number; x: number; y: number; left: number; top: number }>();
+  const scrollPosition = useRef<{ left: number; top: number }>();
+  const restoreScroll = useRef(false);
   const [showRelationships, setShowRelationships] = useState(false);
   useEffect(() => { if (!active) setShowRelationships(false); }, [active]);
   useLayoutEffect(() => { if (detailPane.current) detailPane.current.scrollTop = 0; }, [selected]);
@@ -66,27 +68,50 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
   useEffect(()=>{if(!visible)return;setNow(Date.now());const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>window.clearInterval(timer);},[visible]);
   useEffect(()=>{
     const controller=new Traversal(tenant,entry,update);traversal.current=controller;select(entry);collapse(new Set());initiallyRevealed.current=false;controller.interrupted=true;
+    scrollPosition.current=undefined;restoreScroll.current=false;
     let current=true;queueMicrotask(()=>{if(current&&visibleRef.current&&controller.interrupted)void controller.run();});
     return()=>{current=false;controller.cancel();};
   },[tenant,entry]);
   const wasActive = useRef(active);
+  useEffect(()=>{const controller=traversal.current;if(!visible)controller?.pause();else queueMicrotask(()=>{if(traversal.current===controller&&visibleRef.current&&controller?.interrupted)void controller.run();});},[visible]);
+  const traversalForRoute = traversal.current;
+  const controller = traversalForRoute?.tenant === tenant && traversalForRoute?.entry === entry ? traversalForRoute : undefined;
+  const discovery = controller?.state;
+  const pendingDiscovery = !discovery || discovery.loading || controller?.interrupted;
+  // The traversal retains the previous observation while verifying it. Publish
+  // the replacement diagram and its selected details in the same render.
+  const readingGraph = controller?.interrupted || (discovery?.loading && discovery.previous);
+  const state = readingGraph ? undefined : discovery;
+  const graph = state?.graph;
+  const hasDiagram = !!graph?.nodes.size && !state?.error;
   useLayoutEffect(() => {
     const returning = active && !wasActive.current;
     wasActive.current = active;
-    const controller = traversal.current;
-    if (returning && visible && controller?.state.observed && !controller.interrupted) controller.refresh();
-  }, [active, visible]);
-  useEffect(()=>{const controller=traversal.current;if(!visible)controller?.pause();else queueMicrotask(()=>{if(traversal.current===controller&&visibleRef.current&&controller?.interrupted)void controller.run();});},[visible]);
-  useEffect(()=>{const s=traversal.current?.state;if(!visible||!s||s.loading||!s.nodes.has(entry)||initiallyRevealed.current)return;initiallyRevealed.current=true;if(selected===entry)selectedCard.current?.scrollIntoView?.({block:'center',inline:'center'});});
-  const traversalForRoute = traversal.current;
-  const controller = traversalForRoute?.tenant === tenant && traversalForRoute?.entry === entry ? traversalForRoute : undefined;
-  // The traversal retains the previous observation while verifying it. Publish
-  // the replacement diagram and its selected details in the same render.
-  const readingGraph = controller?.state.loading && controller.state.previous;
-  const state = readingGraph ? undefined : controller?.state;
-  const graph = state?.graph;
+    if (returning && visible && discovery?.observed && !controller?.interrupted) {
+      restoreScroll.current = true;
+      controller?.refresh();
+      return;
+    }
+    if (!embedded) return;
+    if (!visible || !hasDiagram) {
+      restoreScroll.current = true;
+      return;
+    }
+    const element = viewport.current, position = scrollPosition.current;
+    if (!restoreScroll.current || !element?.clientWidth || !element.clientHeight) return;
+    restoreScroll.current = false;
+    if (!position) return;
+    element.scrollLeft = Math.min(position.left, element.scrollWidth - element.clientWidth);
+    element.scrollTop = Math.min(position.top, element.scrollHeight - element.clientHeight);
+  });
+  useEffect(()=>{
+    const card = selectedCard.current;
+    if(!visible||!state||state.loading||!state.nodes.has(entry)||initiallyRevealed.current||!card)return;
+    initiallyRevealed.current=true;
+    if(selected===entry)card.scrollIntoView?.({block:'center',inline:'center'});
+  });
   const nodes=state?[...state.nodes.values()].map(cancellation.overlay):[],byID=new Map(nodes.map(n=>[n.job_id,n]));
-  const matches=new Set(nodes.filter(n=>search&&[n.job_id,n.cell,n.job_type,n.goal_id,n.status,n.completion_status,n.title,n.prompt].some(v=>v?.toLowerCase().includes(search.toLowerCase()))).map(n=>n.job_id));
+  const matches=new Set(nodes.filter(n=>search&&[n.job_id,n.cell,n.job_type,n.status,n.completion_status,n.title,n.prompt].some(v=>v?.toLowerCase().includes(search.toLowerCase()))).map(n=>n.job_id));
   const targetRows=graph?[...graph.edges.values()].filter(e=>e.kind==='wait').flatMap(e=>e.rows):[];
   const allTargets=waitTargets(targetRows),waits=controller?.waitView(selected)||{tenant,state:emptyWait(),rows:[],canLoad:false,refresh:()=>{},load:async()=>{}};
   const targets=waitTargets(waits.rows);
@@ -128,7 +153,12 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
           <button onClick={()=>setZoom(Math.max(.05,Math.min(1,(viewport.current?.clientWidth||800)/canvasWidth,(viewport.current?.clientHeight||500)/canvasHeight)))}>Fit</button>
           {relationships && <Tooltip title="Related jobs"><Button aria-label="Related jobs" icon={<InfoCircleOutlined aria-hidden />} onClick={() => setShowRelationships(true)} /></Tooltip>}
         </div>
-        {state?.error?<div role="alert"><p>{state.error}</p><button onClick={()=>void controller?.run()}>Retry entry</button></div>:<div ref={viewport} className="tree-viewport" aria-label="Execution diagram" onPointerDown={event => {
+        {state?.error?<div role="alert"><p>{state.error}</p><button onClick={()=>void controller?.run()}>Retry entry</button></div>:<div ref={viewport} className="tree-viewport" aria-label="Execution diagram" onScroll={event => {
+          const element = event.currentTarget;
+          if (embedded && visible && hasDiagram && !restoreScroll.current && element.clientWidth && element.clientHeight) {
+            scrollPosition.current = { left: element.scrollLeft, top: element.scrollTop };
+          }
+        }} onPointerDown={event => {
           if (event.button !== 0 || (event.target as Element).closest('button, a')) return;
           const element = event.currentTarget;
           pan.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop };
@@ -166,7 +196,7 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
           {!embedded&&<Tooltip title="Back to jobs"><Link className="tree-detail-action" aria-label="Back to jobs" to={`/project/${encodeURIComponent(tenant)}/jobs`}><ArrowLeftOutlined/></Link></Tooltip>}
           <Tooltip title="Refresh tree"><Button aria-label="Refresh tree" icon={<ReloadOutlined/>} onClick={()=>controller?.refresh()}/></Tooltip>
           <Tooltip title="Find opened job"><Button aria-label="Find opened job" icon={<AimOutlined/>} disabled={!byID.has(entry)} onClick={findEntry}/></Tooltip>
-          {state && controller?.canResume&&<Button disabled={state.loading} onClick={()=>void controller.run()}>Resume discovery</Button>}
+          {controller && (controller.interrupted || controller.canResume)&&<Button disabled={discovery?.loading} onClick={()=>{if(visibleRef.current)void controller.run();}}>Resume discovery</Button>}
           <input aria-label="Search loaded jobs" placeholder="Find a job" type="search" value={search} onChange={event=>setSearch(event.target.value)}/>
           {search&&<output>{matches.size} loaded matches</output>}
         </div>
@@ -179,7 +209,7 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
           {cancellationState?.busy&&<p role="status">Checking cancellation status…</p>}{cancellationState?.unavailable&&<p role="status">Status unavailable</p>}{cancellationState?.notice&&<p role="status">{cancellationState.notice}</p>}{cancellationState?.error&&<p role="alert">{cancellationState.error}</p>}
           {(!isFinishedJob(detail)&&!cancellation.eligible(detail)||cancellationState?.unavailable)&&<Button disabled={cancellationState?.busy} onClick={()=>void cancellation.refresh(detail)}>Refresh status</Button>}
           <TargetLink tenant={tenant} id={selected} returnTo={returnTo}/>
-          <dl>{Object.entries({Tenant:detail.tenant_id,Job:detail.job_id,Title:detail.title||'Unavailable',Cell:detail.cell||'Unknown',Type:detail.job_type,Goal:detail.goal_id||'None recorded',Store:detail.store||'Unavailable','Cancellation requested':detail.cancel_requested?'Yes':'No',Completion:detail.completion_status||'Unknown',Submitted:detail.created_at||'Unavailable',Updated:detail.updated_at||'Unavailable','Logical termination':detail.archived_at||'Unavailable','Runtime parent':detail.parent_job_id||'No recorded parent','Recipe attribution':detail.recipe_parent_job_id||'None recorded','Child coverage':branchText(detail.job_id),'Wait coverage':waits.state.stopped||waits.state.error||state.waits.get(detail.job_id)?.state||'pending'}).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+          <dl>{Object.entries({Tenant:detail.tenant_id,Job:detail.job_id,Title:detail.title||'Unavailable',Cell:detail.cell||'Unknown',Type:detail.job_type,Store:detail.store||'Unavailable','Cancellation requested':detail.cancel_requested?'Yes':'No',Completion:detail.completion_status||'Unknown',Submitted:detail.created_at||'Unavailable',Updated:detail.updated_at||'Unavailable','Logical termination':detail.archived_at||'Unavailable','Runtime parent':detail.parent_job_id||'No recorded parent','Recipe attribution':detail.recipe_parent_job_id||'None recorded','Child coverage':branchText(detail.job_id),'Wait coverage':waits.state.stopped||waits.state.error||state.waits.get(detail.job_id)?.state||'pending'}).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
           {detail.job_type!=='recipe'&&<p>Generic job summary; no recipe story available.</p>}
           {state.branches.get(detail.job_id)?.state==='failed'&&<button disabled={state.loading} onClick={()=>void controller?.run(detail.job_id)}>Retry child page</button>}
           {(controller?.viewCapped||['limited','malformed'].includes(state.branches.get(detail.job_id)?.state||''))&&<p><Link className="compact-touch-link" to={dagPath(tenant,detail.job_id,detail.job_type)}>Open branch as entry</Link></p>}
@@ -188,10 +218,10 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
         {!detail&&<><code className="tree-wait-identity">{selected}</code><p>{state.summaries.get(selected)?.state==='loading'?'Loading summary…':'Job summary unavailable. Successful incoming wait details are retained.'}</p><button disabled={state.loading} onClick={()=>void controller?.retrySummary(selected)}>Retry summary</button><TargetLink tenant={tenant} id={selected} returnTo={returnTo}/></>}
         </>}
         <section className="tree-coverage" aria-label="Discovery coverage">
-          {!state||state.loading ? <p role="status">Discovering…</p> : <details>
-            <summary>{state.error?'Entry unavailable':incomplete?'Partial discovery':'Discovery finished'}</summary>
-            <p>{nodes.length} loaded jobs · Started {state.started} · Latest observation {state.observed||'pending'}</p>
-            {state.previous&&<p>Previous observation · awaiting verification</p>}{state.boundary&&<p>{state.boundary}</p>}{state.stop&&<p>{state.stop}</p>}{state.warnings.map(w=><p key={w}>{w}</p>)}
+          {visible && pendingDiscovery ? <p role="status">Discovering…</p> : <details>
+            <summary>{pendingDiscovery?'Partial discovery':discovery?.error?'Entry unavailable':incomplete?'Partial discovery':'Discovery finished'}</summary>
+            <p>{discovery?.nodes.size ?? 0} loaded jobs · Started {discovery?.started||'pending'} · Latest observation {discovery?.observed||'pending'}</p>
+            {discovery?.previous&&<p>Previous observation · awaiting verification</p>}{discovery?.boundary&&<p>{discovery.boundary}</p>}{discovery?.stop&&<p>{discovery.stop}</p>}{discovery?.warnings.map(w=><p key={w}>{w}</p>)}
             {!!cycles.length&&<p>{cycles.length} cycle boundaries</p>}
           </details>}
         </section>

@@ -199,7 +199,15 @@ test('DAG-01,02,04,05,08,15 embedded DAG discovers lazily and retains local stat
 
 test('DAG-06 interrupted entry aborts on tab departure and resumes', async ({page}) => {
  let release!:()=>void; const gate=new Promise<void>(r=>release=r); let calls=0; let resumed=false;
- await page.route('**/jobs/entry/tree-node',async route=>{calls++; if(!resumed) await gate; await route.fulfill({json:{node:nodes[2],observed_at:at}}).catch(()=>{});});
+ let obsoleteSettled!:()=>void; const obsolete = new Promise<void>(resolve=>obsoleteSettled=resolve);
+ await page.route('**/jobs/entry/tree-node',async route=>{
+  const interrupted = !resumed;
+  calls++;
+  if(interrupted) await gate;
+  const node = interrupted ? {...nodes[2],title:'Obsolete entry response'} : nodes[2];
+  await route.fulfill({json:{node,observed_at:at}}).catch(()=>{});
+  if(interrupted) obsoleteSettled();
+ });
  await page.goto('/project/demo/jobs/entry/story?tab=dag');
  await expect.poll(()=>calls).toBe(1);
  const initialCalls=calls;
@@ -210,7 +218,9 @@ test('DAG-06 interrupted entry aborts on tab departure and resumes', async ({pag
  await page.getByRole('tab',{name:'Graph',exact:true}).click();
  await expect(page.getByText('Discovery finished',{exact:false})).toBeVisible();
  release();
+ await obsolete;
  await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('4 loaded jobs');
+ await expect(page.locator('[data-job-id="entry"] .tree-card-select')).toContainText(nodes[2].title!);
  expect(calls).toBe(initialCalls+1);
  if(process.env.CORTEX_TREE_SCREENSHOTS) await page.screenshot({path:process.env.CORTEX_TREE_SCREENSHOTS+'/resumed-discovery.png',fullPage:true});
 });
@@ -231,6 +241,13 @@ test('DAG-07 identity changes dispose loaded state; DAG-09,10 recipe returns tar
 });
 
  test('DAG-17,18 shows the run summary in Trace and attachments in the thread',async({page})=>{
+  const prompt = 'Build the readable family graph from the retained job history.';
+  const job = {...jobIdentity,...nodes[2],store:'ACTIVE',prompt};
+  await page.route(url => url.pathname === '/api/projects/demo/jobs/entry', route => route.fulfill({json:job}));
+  await page.route('**/api/projects/demo/jobs/entry/conversation?*', route => route.fulfill({json:{
+   tenant_id:'demo',job_id:'entry',entries:[],snapshot_token:'dag-entry',completeness:'complete',input_artifacts:[],
+   activity:{availability:'available',value:job},
+  }}));
   await page.goto('/project/demo/jobs/entry/story?tab=summary');
   const summary=page.getByRole('tabpanel',{name:'Trace',exact:true});
   await expect(summary.getByRole('heading',{name:'Run Summary'})).toBeVisible();
@@ -240,7 +257,9 @@ test('DAG-07 identity changes dispose loaded state; DAG-09,10 recipe returns tar
   await expect(page.getByRole('tab',{name:'Summary',exact:true})).toHaveCount(0);
   if(process.env.CORTEX_TREE_SCREENSHOTS) await page.screenshot({path:process.env.CORTEX_TREE_SCREENSHOTS+'/summary-direct.png',fullPage:true});
   await page.getByRole('tab',{name:'Thread',exact:true}).click();
-  await expect(await originalRequest(page)).toBeVisible();
+  const request = await originalRequest(page);
+  await expect(request).toBeVisible();
+  await expect(request).toContainText(prompt);
   await expect(page.getByText('Checking attachments…')).toHaveCount(0);
   await expect(page.getByRole('region',{name:'Input attachments'})).toHaveCount(0);
   if(process.env.CORTEX_TREE_SCREENSHOTS) await page.screenshot({path:process.env.CORTEX_TREE_SCREENSHOTS+'/input-artifacts-direct.png',fullPage:true});
@@ -416,8 +435,11 @@ for(const size of [{width:1600,height:1000},{width:390,height:844}]) {
   page.on('request',request=>{if(/tree-(node|children)/.test(request.url()))reads++;});
   await page.goto('/project/demo/jobs/entry/tree');
   await expect(page.getByRole('button',{name:'Resume discovery'})).toBeEnabled();
-  await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('0 loaded jobs');
+  const coverage = page.getByRole('region',{name:'Discovery coverage'});
+  await coverage.getByText('Partial discovery',{exact:true}).click();
+  await expect(coverage.getByText(/0 loaded jobs/)).toBeVisible();
   expect(reads).toBe(0);await expect(page.locator('.tree-card')).toHaveCount(0);
+  await capture(page,`initially-paused-${size.width}`);
   const visibility=(value:DocumentVisibilityState)=>page.evaluate(value=>{
    (window as Window & {dagReviewVisibility?:DocumentVisibilityState}).dagReviewVisibility=value;
    document.dispatchEvent(new Event('visibilitychange'));
@@ -627,7 +649,14 @@ for(const width of [1280,390,320])for(const route of ['tree','story?tab=dag']){
   expect(f.reads.length).toBe(before);await expect(page.locator('.tree-card')).toHaveCount(5);
   await capture(page,`recursive-details-${width}-${route.startsWith('story')?'embedded':'standalone'}`);
   await page.getByRole('button',{name:'Fit',exact:true}).click();await checkWaitGeometry(page,true);
-  if(width<768){const graph=await page.getByLabel('Execution diagram').boundingBox(),detail=await pane.boundingBox();expect(detail!.y).toBeGreaterThanOrEqual(graph!.y+graph!.height);for(const el of await pane.locator('button,a').all()){const box=await el.boundingBox();if(box)expect(box.height).toBeGreaterThanOrEqual(44);}}
+  if(width<768){
+   const graph=await page.getByLabel('Execution diagram').boundingBox(),detail=await pane.boundingBox();
+   expect(detail!.y).toBeGreaterThanOrEqual(graph!.y+graph!.height);
+   for(const action of await pane.locator('button,a').all()){
+    const box=await action.boundingBox();
+    if(box) expect(box.height, (await action.getAttribute('aria-label')) ?? (await action.innerText())).toBeGreaterThanOrEqual(44);
+   }
+  }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
   await capture(page,`recursive-${width}-${route.startsWith('story')?'embedded':'standalone'}`);
   await page.getByRole('button',{name:'Toggle branch Publish the reviewed change'}).click();await page.getByRole('searchbox',{name:'Search loaded jobs'}).fill('Review downstream leaf');await expect(page.locator('[data-job-id="leaf"]')).toBeAttached();expect(f.reads.length).toBe(before);

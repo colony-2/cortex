@@ -262,9 +262,8 @@ function useRouteProjectId(fallbackProjectId: string): string {
 }
 
 function JobsRoute({ fallbackProjectId }: { fallbackProjectId: string }) {
-  const { goalId } = useParams<{ goalId: string }>();
   const projectId = useRouteProjectId(fallbackProjectId);
-  return <JobsListPage key={projectId} projectId={projectId} goalId={goalId} />;
+  return <JobsListPage key={projectId} projectId={projectId} />;
 }
 
 function LegacyReviewRedirect({ fallbackProjectId }: { fallbackProjectId: string }) {

@@ -44,7 +44,8 @@ it('retains opaque identities, timestamp ties, shortened renewal, historical sna
   expect(within(row).getByText('1')).toBeVisible();
   click('Expand row');
   fireEvent.click(screen.getByText('Lease renewed · 900719925474099312345678901234567890'));
-  for (const text of [preciseTime,'historical-cell','github.com/old/repo','primary-goal','original-type','2026-11-08T06:00:00.999999999Z','2026-11-08T05:01:00.987654321Z']) expect(screen.getByText(text)).toBeInTheDocument();
+  for (const text of [preciseTime,'historical-cell','github.com/old/repo','original-type','2026-11-08T06:00:00.999999999Z','2026-11-08T05:01:00.987654321Z']) expect(screen.getByText(text)).toBeInTheDocument();
+  expect(screen.queryByText('primary-goal')).not.toBeInTheDocument();
   fireEvent.click(screen.getByText('Lease acquired · 1'));
   expect(screen.getByText('old-lease')).toBeVisible();
   expect(container.querySelector('img,script')).toBeNull();

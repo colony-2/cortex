@@ -285,7 +285,7 @@ for (const width of [1280, 390]) {
   test(`IA-016,017 queued input artifacts ${width}`, async ({ page, context, baseURL }, testInfo) => {
     await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
     await page.setViewportSize({ width, height: 844 });
-    const capture = async (name: string, fullPage = false) => {
+    const waitForPreviewMotion = async () => {
       // Capture the settled modal, rather than an Ant Design opening frame.
       await page.evaluate(async () => {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -302,6 +302,9 @@ for (const width of [1280, 390]) {
         await expect(dialog).toHaveCSS('opacity', '1');
         await expect(dialog).toHaveCSS('transform', 'none');
       }
+    };
+    const capture = async (name: string, fullPage = false) => {
+      await waitForPreviewMotion();
       await page.screenshot({ path: testInfo.outputPath(name), fullPage });
     };
     const longName = 'docs/' + 'long-path-segment/'.repeat(8) + 'brief.md';
@@ -392,6 +395,8 @@ for (const width of [1280, 390]) {
     for (const [name, bytes] of [['input.bin', Buffer.from([0, 255, 1])], ['empty', Buffer.alloc(0)]] as const) {
       await inputPane.getByRole('button', { name, exact: true }).click();
       const preview = page.getByRole('dialog', { name, exact: true });
+      await expect(preview).toBeVisible();
+      await waitForPreviewMotion();
       await preview.getByRole('button', { name: 'Document options', exact: true }).click();
       const downloadLink = page.getByRole('dialog', { name: 'Document options', exact: true }).getByRole('link', { name: 'Download' });
       const pending = page.waitForEvent('download');

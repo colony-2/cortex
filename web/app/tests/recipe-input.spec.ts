@@ -75,6 +75,7 @@ const test = base.extend<{
       const launch = () => {
         worker = spawn(executable, [
           'run', 'one', '--job-id', targetJobID, '--input-mode', 'ops',
+          ...(executable === workerPath ? ['--health-port', '0'] : []),
           '--poll-interval', '100ms', '--jobdb', `http://127.0.0.1:18082/${tenant}`,
         ], {
           cwd: repo,
@@ -366,7 +367,7 @@ for (const multiField of [false, true]) {
         expect(submissionContext.status(), await submissionContext.text()).toBe(200);
         expect(await submissionContext.json()).toMatchObject({ chapter_ordinal: 0, scope_id: submissionScope.scope_id });
         expect((await request.post(`/api/projects/${tenant}/jobs/${jobID}/restart`, { data: { chapter_ordinal: expectedChapter, scope_id: 'also-supplied' } })).status()).toBe(400);
-        await expect(restartDialog.getByText('Restart as a new goal', { exact: true })).toBeVisible();
+        await expect(restartDialog.getByText('Restart as an independent job', { exact: true })).toBeVisible();
         for (const width of [320, 390, 768, 1440]) {
           await page.setViewportSize({ width, height: width < 768 ? 360 : 900 });
           await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
@@ -380,7 +381,7 @@ for (const multiField of [false, true]) {
         await restartDialog.getByRole('button', { name: 'Restart', exact: true }).click();
         const restartResponse = await restarted;
         expect(restartResponse.status(), await restartResponse.text()).toBe(201);
-        expect(restartResponse.request().postDataJSON()).toEqual({ scope_id: expectedScope, request_id: expect.any(String), goal: { mode: 'new' }, patch: preview });
+        expect(restartResponse.request().postDataJSON()).toEqual({ scope_id: expectedScope, request_id: expect.any(String), intent: 'independent', patch: preview });
         const newJobID = (await restartResponse.json()).job_id;
         expect(newJobID).not.toBe(jobID);
         await expect(page).toHaveURL(new RegExp(`/jobs/${newJobID}/story(?:\\?executionState=cells-v1)?$`));
@@ -397,7 +398,7 @@ for (const multiField of [false, true]) {
         expect(completedRestart.output.seed.array).toEqual(['a', 'b', 'c']);
         await stopWorker();
         const restartAPI = async (patch: unknown[]) => {
-          const response = await request.post(`/api/projects/${tenant}/jobs/${jobID}/restart`, { data: { scope_id: expectedScope, request_id: randomUUID(), goal: { mode: 'new' }, patch } });
+          const response = await request.post(`/api/projects/${tenant}/jobs/${jobID}/restart`, { data: { scope_id: expectedScope, request_id: randomUUID(), intent: 'independent', patch } });
           expect(response.status(), await response.text()).toBe(201);
           return (await response.json()).job_id as string;
         };
@@ -430,7 +431,7 @@ for (const multiField of [false, true]) {
         const exactValues = parseJobJSON('{"n":9007199254740993,"untouched":184467440737095516170,"decimal":1.23000000000000000001,"array":[9007199254740993,9007199254740995]}');
         const exactResponse = await request.post(`/api/projects/${tenant}/jobs/${jobID}/restart`, {
           headers: { 'Content-Type': 'application/json' },
-          data: stringifyJobJSON({ scope_id: expectedScope, request_id: randomUUID(), goal: { mode: 'new' }, patch: [{ op: 'add', path: '/sequence/seed/outputs/exact', value: exactValues }] }),
+          data: stringifyJobJSON({ scope_id: expectedScope, request_id: randomUUID(), intent: 'independent', patch: [{ op: 'add', path: '/sequence/seed/outputs/exact', value: exactValues }] }),
         });
         expect(exactResponse.status(), await exactResponse.text()).toBe(201);
         const exactJob = (await exactResponse.json()).job_id;
@@ -654,6 +655,37 @@ test.describe('input timeout', () => {
 for (const clarification of [false, true]) {
   test.describe(clarification ? 'clarification review' : 'document review', () => {
     test.use({ recipeFixture: clarification ? 'browser-review-clarification' : 'browser-review' });
+    if (!clarification) test('answers a document review by exact job ID', async ({ page, request, recipeRun }) => {
+      const { tenant, jobID, observer, stopWorker, startWorker } = recipeRun;
+      await stopWorker();
+      const goalRequests: string[] = [];
+      page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.pathname.startsWith('/api/') && (/\/goals(?:\/|$)/.test(url.pathname) || url.searchParams.has('goal'))) goalRequests.push(url.pathname);
+      });
+      const job = `/api/projects/${tenant}/jobs/${jobID}`;
+      const review = `/api/projects/${tenant}/reviews/${jobID}`;
+      await page.locator(`.inbox-job-link[href*="/jobs/${jobID}/story"]`).click();
+      await expect(page).toHaveURL(new RegExp(`/jobs/${jobID}/story`));
+      await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
+      const before = await request.get(`/api/projects/${tenant}/user-inputs/${jobID}`);
+      expect(before.ok(), await before.text()).toBeTruthy();
+      const { form } = await before.json();
+      const data = {
+        request_id: form.request_id, submission_id: randomUUID(), fields: { decision: 'approve', feedback: 'Reviewed the exact job.' },
+      };
+      const anonymous = await request.post(`${review}/respond`, { data });
+      expect(anonymous.status()).toBe(401);
+      const response = await page.request.post(`${review}/respond`, { data });
+      expect(response.status(), await response.text()).toBe(200);
+      await expect(observer.getByText('No jobs in this inbox')).toBeVisible();
+      startWorker();
+      await expect.poll(async () => {
+        const response = await request.get(`${job}/outcome`);
+        return response.ok() ? response.json() : null;
+      }, { timeout: 30_000 }).toMatchObject({status: 'completed', output: {answers: {decision: 'approve', feedback: 'Reviewed the exact job.'}}});
+      expect(goalRequests).toEqual([]);
+    });
     test('reviews render immutable Markdown and submit through c2j', async ({ page, request, recipeRun }, testInfo) => {
       const { tenant, jobID, observer, stopWorker, startWorker } = recipeRun;
       expect(await page.evaluate(() => typeof globalThis.crypto.randomUUID)).toBe('undefined');

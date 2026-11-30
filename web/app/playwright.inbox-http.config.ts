@@ -14,7 +14,7 @@ export default defineConfig({
   } : project) ?? []), {
     name: 'inbox-input-runtime',
     testMatch: 'recipe-input.spec.ts',
-    grep: /answers recipe input and resumes the worker to completion|reviews render immutable Markdown|holds the retained reader|wraps long literal titles and instructions/,
+    grep: /answers recipe input and resumes the worker to completion|answers a document review by exact job ID|reviews render immutable Markdown|holds the retained reader|wraps long literal titles and instructions/,
     use: base.projects?.find(project => project.name === 'production')?.use,
   }],
   webServer: Array.isArray(base.webServer) ? base.webServer.slice(0, 3) : undefined,

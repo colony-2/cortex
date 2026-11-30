@@ -25,7 +25,7 @@ import (
 	"github.com/gorilla/mux"
 )
 
-// Project the native submission handle without another read for goal identity.
+// Project the native submission handle without another inspection read.
 type nativeSubmitter struct {
 	jobworkflow.Engine
 	reportedEmail string
@@ -72,10 +72,9 @@ type submitJobRequest struct {
 }
 
 type restartJobRequest struct {
-	RequestID string `json:"request_id"`
-	Goal      struct {
-		Mode string `json:"mode"`
-	} `json:"goal"`
+	RequestID      string          `json:"request_id"`
+	Intent         string          `json:"intent"`
+	Goal           json.RawMessage `json:"goal"`
 	ScopeID        string          `json:"scope_id,omitempty"`
 	ChapterOrdinal *int64          `json:"chapter_ordinal,omitempty"`
 	Patch          json.RawMessage `json:"patch,omitempty"`
@@ -159,7 +158,6 @@ func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := listJobsByDisplayStatus(r.Context(), s.engine, recipejob.ListRecipeJobsRequest{
 		IncludeHidden: includeHidden,
-		GoalIDs:       r.URL.Query()["goal"],
 		TenantID:      tenantID,
 		CellNames:     cells,
 		Statuses:      statuses,
@@ -214,13 +212,13 @@ func (s *Server) handleSubmitJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if job, err := recipejob.GetRecipeJob(r.Context(), s.engine, recipejob.GetRecipeJobRequest{TenantID: tenantID, JobID: key.JobID}); err == nil {
-		job.OtherGoalIDs = nil
+		job.GoalID, job.OtherGoalIDs = "", nil
 		writeJSON(w, http.StatusCreated, job)
 		return
 	}
 	// Submission identity is complete even if a subsequent inspection is unavailable.
 	writeJSON(w, http.StatusCreated, map[string]string{
-		"goal_id": key.GoalID, "tenant_id": key.TenantID, "job_id": key.JobID,
+		"tenant_id": key.TenantID, "job_id": key.JobID,
 		"cell_id": key.CellID, "cell_name": key.Cell, "repo": key.CellRepo,
 	})
 }
@@ -243,7 +241,6 @@ func (s *Server) handleGetJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	job.OtherGoalIDs = nil
 	result := withExecutionRequirements(job)
 	if r.URL.Query().Get("includeLaunch") == "true" && s.leaseEvents != nil {
 		page, err := s.leaseEvents.ListLeaseEvents(r.Context(), jobdb.ListLeaseEventsRequest{
@@ -323,6 +320,10 @@ func (s *Server) handleRestartJob(w http.ResponseWriter, r *http.Request) {
 		writeHTTPError(w, http.StatusBadRequest, fmt.Errorf("restart requires exactly one JSON document"))
 		return
 	}
+	if req.Intent != "independent" || req.Goal != nil {
+		writeHTTPError(w, http.StatusBadRequest, fmt.Errorf("restart requires intent independent and no goal field"))
+		return
+	}
 	var patch *coretask.ContextPatch
 	if req.Patch != nil {
 		var err error
@@ -340,16 +341,8 @@ func (s *Server) handleRestartJob(w http.ResponseWriter, r *http.Request) {
 		writeHTTPError(w, http.StatusBadRequest, fmt.Errorf("restart requires request_id"))
 		return
 	}
-	switch req.Goal.Mode {
-	case "", "continue", "new":
-		req.Goal.Mode = "new"
-	default:
-		writeHTTPError(w, http.StatusBadRequest, fmt.Errorf("unknown restart goal mode"))
-		return
-	}
 	resp, err := s.story.RestartRecipeJob(r.Context(), story.RestartRecipeJobRequest{
 		RequestID:      req.RequestID,
-		Goal:           req.Goal,
 		ProjectID:      s.tenantID(r),
 		JobID:          mux.Vars(r)["jobId"],
 		ScopeID:        req.ScopeID,
@@ -360,6 +353,7 @@ func (s *Server) handleRestartJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	resp.GoalID = ""
 	writeJSON(w, http.StatusCreated, resp)
 }
 
@@ -532,6 +526,11 @@ func (s *Server) handleJobStory(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	if resp != nil {
+		projected := *resp
+		projected.GoalID, projected.OtherGoalIDs = "", nil
+		resp = &projected
 	}
 	writeJSON(w, http.StatusOK, struct {
 		*story.JobRunStory

@@ -18,11 +18,12 @@ const job = { status: 'READY', store: 'ACTIVE', cell_name: 'platform', prompt: '
 it('renders only designated fields, literal full prompt, formatted status, and encoded links', async () => {
   vi.mocked(getJob).mockResolvedValue(job);
   const { container } = render(<MemoryRouter><ReviewJobContext projectId="tenant / one" jobId="job / one" /></MemoryRouter>);
-  const prompt = await screen.findByRole('region', { name: 'Goal prompt' });
+  const prompt = await screen.findByRole('region', { name: 'Job prompt' });
   expect(prompt.textContent).toContain(job.prompt);
   expect(prompt.querySelector('script')).toBeNull();
   expect(prompt.querySelector('strong')).toBeNull();
-  for (const text of ['platform', 'Ready', 'build', 'recipe', job.repo!, 'main', job.goal_id!]) expect(screen.getByText(text, { exact: true })).toBeVisible();
+  for (const text of ['platform', 'Ready', 'build', 'recipe', job.repo!, 'main']) expect(screen.getByText(text, { exact: true })).toBeVisible();
+  expect(screen.queryByText(job.goal_id!, { exact: true })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open execution' })).toHaveAttribute('href', '/project/tenant%20%2F%20one/jobs/job%20%2F%20one/story');
   expect(screen.queryByRole('link', { name: 'Goal overview' })).toBeNull();
   expect(container.textContent).not.toContain('never render this');

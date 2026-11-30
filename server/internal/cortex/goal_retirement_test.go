@@ -107,14 +107,11 @@ func TestGoalRetirementResponseBoundaries(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
-			if w.Code != wantStatus || got.JobID != "selected" || got.TenantID != "tenant" || got.CellID != cell.ID || got.CellName != "platform" || got.RepositorySource != "github.com/acme/platform" || got.GoalID == "" || len(got.OtherGoalIDs) != 0 {
+			if w.Code != wantStatus || got.JobID != "selected" || got.TenantID != "tenant" || got.CellID != cell.ID || got.CellName != "platform" || got.RepositorySource != "github.com/acme/platform" || got.GoalID != "" || len(got.OtherGoalIDs) != 0 {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
-			if mode != "unavailable inspection" && (got.GoalID != "primary" || !reflect.DeepEqual(got.BlockingWait, e.source.BlockingWait)) {
-				t.Fatalf("lost primary/wait: %s", w.Body)
-			}
-			if mode == "unavailable inspection" && got.GoalID != e.accepted.GoalID {
-				t.Fatal("fallback lost accepted primary identity")
+			if mode != "unavailable inspection" && !reflect.DeepEqual(got.BlockingWait, e.source.BlockingWait) {
+				t.Fatalf("lost historical wait: %s", w.Body)
 			}
 			if mode != "detail" && e.submitted != 1 {
 				t.Fatalf("submitted %d times", e.submitted)
@@ -150,7 +147,7 @@ func TestGoalRetirementConcurrentDetailProjection(t *testing.T) {
 			r := mux.SetURLVars(httptest.NewRequest("GET", "/", nil).WithContext(ctx), map[string]string{"projectId": "tenant", "jobId": "selected"})
 			s.handleGetJob(w, r)
 			var detail recipejob.RecipeJob
-			if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil || w.Code != 200 || len(detail.OtherGoalIDs) != 0 || detail.GoalID != "primary" || !reflect.DeepEqual(detail.BlockingWait, source.BlockingWait) {
+			if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil || w.Code != 200 || len(detail.OtherGoalIDs) != 0 || detail.GoalID != "" || !reflect.DeepEqual(detail.BlockingWait, source.BlockingWait) {
 				t.Errorf("%d %s %v", w.Code, w.Body, err)
 			}
 		}()

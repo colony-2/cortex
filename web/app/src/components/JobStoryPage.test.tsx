@@ -310,7 +310,7 @@ describe('job story history', () => {
       expect.objectContaining({ method: 'POST', body: expect.stringContaining('"scope_id":"root"') }),
     ));
     const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/jobs/job/restart'))!;
-    expect(JSON.parse(call[1]!.body as string)).toEqual({ scope_id: 'root', goal: { mode: 'new' }, request_id: expect.any(String), patch: [{op:'replace',path:'/context/git/author',value:'patched'}] });
+    expect(JSON.parse(call[1]!.body as string)).toEqual({ scope_id: 'root', intent: 'independent', request_id: expect.any(String), patch: [{op:'replace',path:'/context/git/author',value:'patched'}] });
     expect(screen.queryByRole('tab', { name: /^Attempt / })).not.toBeInTheDocument();
   });
 
@@ -347,7 +347,7 @@ describe('job story history', () => {
     ));
     const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/jobs/job/restart'))!;
     expect(JSON.parse(call[1]!.body as string)).toEqual({
-      scope_id: 'opaque-submission-id', goal: { mode: 'new' }, request_id: expect.any(String),
+      scope_id: 'opaque-submission-id', intent: 'independent', request_id: expect.any(String),
     });
   });
 
@@ -2128,7 +2128,7 @@ describe('C1 source recovery',()=>{
     expect(within(dialog).getByRole('button',{name:'Cancel source'})).toBeEnabled();
     fireEvent.click(within(dialog).getByRole('button',{name:'Restart',exact:true}));
     await within(dialog).findByText('admission unavailable: diagnostic only',{exact:false});
-    expect(JSON.parse(postCalls()[0][1]!.body as string).goal.mode).toBe('new');
+    expect(JSON.parse(postCalls()[0][1]!.body as string).intent).toBe('independent');
     expect(cancelJob).not.toHaveBeenCalled();
   });
   it('R04 R11 accepted restart of a running job clears saved identity, closes and navigates once',async()=>{
@@ -2164,7 +2164,7 @@ describe('C1 source recovery',()=>{
     fireEvent.click(within(dialog).getByRole('button',{name:'Restart',exact:true}));
     await within(dialog).findByText('Restart failed');
     expect(postCalls()).toHaveLength(1);
-    expect(JSON.parse(postCalls()[0][1]!.body as string).goal.mode).toBe('new');
+    expect(JSON.parse(postCalls()[0][1]!.body as string).intent).toBe('independent');
     expect(cancelJob).toHaveBeenCalledTimes(1);
   });
   it('R05 R06 retains running-source conflict draft and saved identity without changing the goal',async()=>{
@@ -2174,9 +2174,9 @@ describe('C1 source recovery',()=>{
     fireEvent.click(within(dialog).getByRole('button',{name:'Restart',exact:true}));
     await within(dialog).findByText('admission unavailable: diagnostic only',{exact:false});
     expect(postCalls()).toHaveLength(1);
-    expect(JSON.parse(postCalls()[0][1]!.body as string)).toMatchObject({scope_id:'recorded',goal:{mode:'new'},patch:[{op:'replace',path:'/context/git/author',value:'retained draft'}]});
+    expect(JSON.parse(postCalls()[0][1]!.body as string)).toMatchObject({scope_id:'recorded',intent: 'independent',patch:[{op:'replace',path:'/context/git/author',value:'retained draft'}]});
     expect(within(dialog).getByPlaceholderText('e.g. "james@example.com"')).toHaveValue('retained draft');
-    expect(within(dialog).getByText('Restart as a new goal')).toBeVisible();
+    expect(within(dialog).getByText('Restart as an independent job')).toBeVisible();
     expect(JSON.parse(sessionStorage.getItem('json-patch-v2:cortex:restart:tenant:job')!).request).toEqual(JSON.parse(postCalls()[0][1]!.body as string));
     expect(cancelJob).not.toHaveBeenCalled();
   });
@@ -2272,24 +2272,24 @@ describe('C1 source recovery',()=>{
     await within(dialog).findByText('Restart failed');
     expect(getJob).toHaveBeenCalledTimes(before);
     expect(postCalls()).toHaveLength(1);
-    expect(JSON.parse(postCalls()[0][1]!.body as string)).toMatchObject({goal:{mode:'new'}});
+    expect(JSON.parse(postCalls()[0][1]!.body as string)).toMatchObject({intent: 'independent'});
     expect(listJobs).toHaveBeenCalledTimes(goalReads);
     expect(listJobChildren).toHaveBeenCalledTimes(childReads);
   });
   it('R03 R12 completed observations add no submission read and keep neutral guidance',async()=>{
     const {dialog,postCalls}=await recoveryDialog();
-    expect(within(dialog).getByText('Restart as a new goal')).toBeVisible();
+    expect(within(dialog).getByText('Restart as an independent job')).toBeVisible();
     expect(within(dialog).getByText(/The source job is not cancelled/)).toBeVisible();
     const before=vi.mocked(getJob).mock.calls.length;
     fireEvent.click(within(dialog).getByRole('button',{name:'Restart',exact:true}));
     await within(dialog).findByText('Restart failed');
     expect(getJob).toHaveBeenCalledTimes(before);
-    expect(JSON.parse(postCalls()[0][1]!.body as string)).toMatchObject({goal:{mode:'new'}});
+    expect(JSON.parse(postCalls()[0][1]!.body as string)).toMatchObject({intent: 'independent'});
     expect(cancelJob).not.toHaveBeenCalled();
   });
   it('C1-R13 R14 M07 X03 reloads exact saved replay despite denied confirmation and differing current controls',async()=>{
-    const request={request_id:'retained-id',scope_id:'old-boundary',goal:{mode:'new'},patch:[{op:'add',path:'/context/large',value:'literal 9007199254740993'}]};
-    sessionStorage.setItem('json-patch-v2:cortex:restart:tenant:job',JSON.stringify({payload:'old payload',request}));
+    const request={request_id:'retained-id',scope_id:'old-boundary',intent: 'independent',patch:[{op:'add',path:'/context/large',value:'literal 9007199254740993'}]};
+    sessionStorage.setItem('json-patch-v2:cortex:restart:tenant:job',JSON.stringify({payload:JSON.stringify({scope_id:request.scope_id,intent:request.intent,patch:request.patch}),request}));
     vi.mocked(getJob).mockRejectedValue(new Error('403 completion denied'));
     const {dialog,postCalls}=await recoveryDialog();
     expect(within(dialog).getByRole('button',{name:'Restart',exact:true})).toBeEnabled();
@@ -2346,8 +2346,8 @@ it.each(['job','tenant'].flatMap(change=>['success','failure'].map(outcome=>({ch
  expect(screen.queryByText('Cancellation requested for this source')).toBeNull();
 });
 it('C1-R14 saved replay remains available without story or completion reconstruction',async()=>{
- const raw='{"request_id":"persisted","chapter_ordinal":9,"goal":{"mode":"new"},"patch":[{"op":"add","path":"/sequence/a/outputs/n","value":9007199254740993}]}';
- sessionStorage.setItem('json-patch-v2:cortex:restart:tenant:job','{"payload":"retained","request":'+raw+'}');
+ const raw='{"request_id":"persisted","chapter_ordinal":9,"intent":"independent","patch":[{"op":"add","path":"/sequence/a/outputs/n","value":9007199254740993}]}';
+ sessionStorage.setItem('json-patch-v2:cortex:restart:tenant:job', `{"payload":${JSON.stringify(raw.replace('"request_id":"persisted",', ''))},"request":${raw}}`);
  vi.mocked(getJob).mockRejectedValue(new Error('detail denied'));
  const requests=mount('');requests.mockRejectedValue(new Error('story unavailable'));
  fireEvent.click(screen.getByRole('button',{name:'Restart',exact:true}));
@@ -2376,7 +2376,7 @@ it('C1-R15 deliberate boundary changes use a new request identity',async()=>{
  await waitFor(()=>expect(posts()).toHaveLength(2));
  const second=JSON.parse(posts()[1][1]!.body as string);
  expect(second.request_id).not.toBe(first.request_id);
- expect(second).toMatchObject({scope_id:'alternate',goal:{mode:'new'}});
+ expect(second).toMatchObject({scope_id:'alternate',intent: 'independent'});
 });
 
 

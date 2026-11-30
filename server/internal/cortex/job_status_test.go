@@ -122,7 +122,7 @@ func TestDisplayStatusPaginationAcrossEmptyPages(t *testing.T) {
 				t.Fatalf("last page: %+v", last)
 			}
 			for i, req := range engine.requests {
-				if req.RootOnly != rootOnly || !req.IncludeHidden || !reflect.DeepEqual(req.TenantIds, []string{"tenant"}) || !reflect.DeepEqual(req.GoalIDs, []string{"goal"}) {
+				if req.RootOnly != rootOnly || !req.IncludeHidden || !reflect.DeepEqual(req.TenantIds, []string{"tenant"}) || !reflect.DeepEqual(req.GoalIDs, []string(nil)) {
 					t.Fatalf("lost scope on request %d: %+v", i, req)
 				}
 			}
@@ -236,7 +236,7 @@ func TestDisplayStatusFilteringWithRemoteSQLite(t *testing.T) {
 		}
 	}
 	postJSON[jobdb.Cell](t, api.URL+"/api/projects/tenant/cells", map[string]string{"name": "beta", "repo": "github.com/acme/beta"})
-	for _, query := range []string{"displayStatus=success&cellNames=beta", "displayStatus=success&goal=missing"} {
+	for _, query := range []string{"displayStatus=success&cellNames=beta"} {
 		if page := getJSON[recipejob.ListRecipeJobsResponse](t, base+"?"+query); len(page.Jobs) != 0 {
 			t.Fatalf("scope ignored: %+v", page)
 		}
@@ -293,46 +293,7 @@ func TestDisplayStatusFilteringWithRemoteSQLite(t *testing.T) {
 	}
 }
 
-// Translated stored summaries model historical overlaps/multiple successes. They
-// assert Cortex reads only; they do not exercise or certify database conversion.
-func TestPrimaryMembershipHistoricalPages(t *testing.T) {
-	for _, statuses := range [][]string{nil, {"success"}} {
-		jobs := compactJobs(4)
-		started := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-		finished := started.Add(time.Hour)
-		for i := range jobs {
-			jobs[i].CreatedAt = started
-			jobs[i].ArchivedAt = &finished
-			jobs[i].GoalID = "chosen"
-			jobs[i].Status = jobdb.JobStatusCompleted
-			jobs[i].CompletionStatus = "success"
-		}
-		jobs[0].GoalID = "former-B"
-		engine := &compactListEngine{pages: map[string]jobdb.ListJobsResponse{
-			"":               {Jobs: jobs[:1], NextPageToken: "secondary-only"},
-			"secondary-only": {NextPageToken: "retained+/="},
-			"retained+/=":    {Jobs: jobs[1:3], NextPageToken: "last"},
-			"last":           {Jobs: jobs[3:]},
-		}}
-		req := recipejob.ListRecipeJobsRequest{TenantID: "tenant", GoalIDs: []string{"chosen", "another"}, PageSize: 2, Stores: []jobdb.JobStore{jobdb.JobStoreActive, jobdb.JobStoreArchived}, IncludeHidden: true, CellNames: []string{"platform"}}
-		first, err := listJobsByDisplayStatus(context.Background(), engine, req, statuses, false)
-		if err != nil || len(first.Jobs) != 2 || first.Jobs[0].JobID != "1" || first.Jobs[1].JobID != "2" || first.NextPageToken != "last" {
-			t.Fatalf("first=%+v err=%v", first, err)
-		}
-		req.PageToken = first.NextPageToken
-		last, err := listJobsByDisplayStatus(context.Background(), engine, req, statuses, false)
-		if err != nil || len(last.Jobs) != 1 || last.Jobs[0].JobID != "3" || last.NextPageToken != "" {
-			t.Fatalf("last=%+v err=%v", last, err)
-		}
-		for _, r := range engine.requests {
-			if !r.IncludeHidden || len(r.Stores) != 2 || !reflect.DeepEqual(r.GoalIDs, req.GoalIDs) || !reflect.DeepEqual(r.TenantIds, []string{"tenant"}) || !reflect.DeepEqual(r.CellNames, []string{"platform"}) {
-				t.Fatalf("scope lost: %+v", r)
-			}
-		}
-	}
-}
-
-func TestPrimaryMembershipScanLimitAndBadCursors(t *testing.T) {
+func TestDisplayStatusScanLimitAndBadCursors(t *testing.T) {
 	engine := &compactListEngine{pages: map[string]jobdb.ListJobsResponse{}}
 	token := ""
 	for i := 0; i < maxDisplayStatusPages; i++ {
@@ -341,19 +302,20 @@ func TestPrimaryMembershipScanLimitAndBadCursors(t *testing.T) {
 		token = next
 	}
 	match := compactJobs(1)
-	match[0].GoalID = "chosen"
+	match[0].Status = jobdb.JobStatusCompleted
+	match[0].CompletionStatus = "success"
 	engine.pages[token] = jobdb.ListJobsResponse{Jobs: match}
-	req := recipejob.ListRecipeJobsRequest{TenantID: "tenant", GoalIDs: []string{"chosen"}, PageSize: 1}
-	first, err := listJobsByDisplayStatus(context.Background(), engine, req, nil, false)
+	req := recipejob.ListRecipeJobsRequest{TenantID: "tenant", PageSize: 1}
+	first, err := listJobsByDisplayStatus(context.Background(), engine, req, []string{"success"}, false)
 	if err != nil || len(first.Jobs) != 0 || first.NextPageToken != token || len(engine.requests) != 20 {
 		t.Fatalf("bounded: %+v %v requests=%d", first, err, len(engine.requests))
 	}
 	req.PageToken = token
-	last, err := listJobsByDisplayStatus(context.Background(), engine, req, nil, false)
+	last, err := listJobsByDisplayStatus(context.Background(), engine, req, []string{"success"}, false)
 	if err != nil || len(last.Jobs) != 1 || last.NextPageToken != "" {
 		t.Fatalf("continuation: %+v %v", last, err)
 	}
-	for _, statuses := range [][]string{nil, {"READY"}} {
+	for _, statuses := range [][]string{{"success"}, {"READY"}} {
 		engine.pages = map[string]jobdb.ListJobsResponse{"loop": {Jobs: match, NextPageToken: "loop"}}
 		req.PageToken = "loop"
 		if _, err := listJobsByDisplayStatus(context.Background(), engine, req, statuses, false); err == nil {
@@ -362,7 +324,7 @@ func TestPrimaryMembershipScanLimitAndBadCursors(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := listJobsByDisplayStatus(ctx, engine, req, nil, false); err == nil {
+	if _, err := listJobsByDisplayStatus(ctx, engine, req, []string{"success"}, false); err == nil {
 		t.Fatal("cancelled scan succeeded")
 	}
 }

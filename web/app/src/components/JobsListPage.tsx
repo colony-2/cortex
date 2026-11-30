@@ -17,7 +17,7 @@ import InboxSelectionToolbar, { type InboxSelectionMode } from './InboxSelection
 
 const byText = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare;
 
-export default function JobsListPage({ projectId }: { projectId: string; goalId?: string }) {
+export default function JobsListPage({ projectId }: { projectId: string }) {
   const inbox = useJobInbox();
   const compact = useCompact();
   const [params, setParams] = useSearchParams();
