@@ -31,7 +31,7 @@ func adminRequest(t *testing.T, server *httptest.Server, path string, body any, 
 	return string(data)
 }
 func TestAdminConfigurationAndCellPolicies(t *testing.T) {
-	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "tenant", "other")
 	if err != nil {
 		t.Fatal(err)
 	}

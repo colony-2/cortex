@@ -28,7 +28,7 @@ import (
 func nativeReviewV2(t *testing.T, amendments ...func(*input.InputForm)) (*Server, context.Context, input.InputForm) {
 	t.Helper()
 	ctx := testjobdb.Context(context.Background())
-	rt, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: filepath.Join(t.TempDir(), "review.db")})
+	rt, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: filepath.Join(t.TempDir(), "review.db"), Projects: testjobdb.Projects("tenant")})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, rt.Close(ctx)) })
 	_, err = rt.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: "tenant", Name: "test", Repo: "example.test/test"})

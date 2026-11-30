@@ -31,7 +31,8 @@ import (
 func TestConversationSQLiteReopening(t *testing.T) {
 	ctx := testjobdb.Context(context.Background())
 	path := filepath.Join(t.TempDir(), "history.db")
-	rt, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: path})
+	cfg := sqliteruntime.Config{DBPath: path, Projects: testjobdb.Projects("tenant")}
+	rt, err := sqliteruntime.NewFromConfig(ctx, cfg)
 	require.NoError(t, err)
 	defer func() { _ = rt.Close(ctx) }()
 	_, err = rt.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: "tenant", Name: "test", Repo: "example.test/test"})
@@ -217,7 +218,7 @@ func TestConversationSQLiteReopening(t *testing.T) {
 	require.Equal(t, "answered", second.Entries[0].State)
 	require.NotEqual(t, firstID, second.Entries[1].EntryID)
 	require.NoError(t, rt.Close(ctx))
-	rt, err = sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: path})
+	rt, err = sqliteruntime.NewFromConfig(ctx, cfg)
 	require.NoError(t, err)
 	setup()
 	var paged input.JobInputStoryPage

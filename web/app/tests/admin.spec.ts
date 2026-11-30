@@ -1,10 +1,9 @@
-import { test, expect } from '@playwright/test';
-import { randomUUID } from 'node:crypto';
-import { registerCell } from './helpers/cells';
+import { expect } from '@playwright/test';
+import { createFixtureProject, fixtureProjectTest as test, registerCell } from './helpers/cells';
 
 for (const width of [390, 1440]) {
- test(`admin manages tenant settings and cell hook inheritance at ${width}px`, async ({ page, request, context, baseURL }) => {
-  const tenant = `admin-${randomUUID()}`;
+ test(`admin manages tenant settings and cell hook inheritance at ${width}px`, async ({ page, request, context, baseURL, fixtureProjectApiURL }) => {
+  const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'admin');
   const cell = await registerCell(request, tenant);
   await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
   await page.setViewportSize({ width, height: 844 });
@@ -74,6 +73,7 @@ for (const width of [390, 1440]) {
   const snap = await (await request.get(`/api/projects/${tenant}/admin`)).json();
   expect(snap.configs).toEqual([{ name: 'model', value: 'updated', source: 'tenant' }]);
   expect(snap.secretReferences).toEqual(['git_token', 'token']);
-  expect((await (await request.get(`/api/projects/other-${tenant}/admin`)).json()).configs).toEqual([]);
+  const other = await createFixtureProject(request, fixtureProjectApiURL, 'other-admin');
+  expect((await (await request.get(`/api/projects/${other}/admin`)).json()).configs).toEqual([]);
  });
 }

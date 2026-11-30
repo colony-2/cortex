@@ -24,9 +24,9 @@ func TestCellRegistryAndSubmission(t *testing.T) {
 			var srv *Server
 			var err error
 			if mode != "toy" {
-				var runtime jobdb.WorkflowRuntime = toy.New()
+				var runtime jobdb.WorkflowRuntime = toy.New(toy.WithProjects(testjobdb.Projects("registry", "other")))
 				if mode == "sqlite" {
-					embedded, startErr := sqliteruntime.StartEmbeddedRuntime(context.Background())
+					embedded, startErr := sqliteruntime.StartEmbeddedRuntime(context.Background(), sqliteruntime.WithProjects(testjobdb.Projects("registry", "other")))
 					if startErr != nil {
 						t.Fatal(startErr)
 					}
@@ -38,7 +38,7 @@ func TestCellRegistryAndSubmission(t *testing.T) {
 				cfg.JobDBURL = backend.URL
 				srv, err = NewRemoteServer(cfg)
 			} else {
-				srv, err = NewUITestServer(cfg)
+				srv, err = NewUITestServer(cfg, "registry", "other")
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -178,7 +178,7 @@ func TestCellRegistryAndSubmission(t *testing.T) {
 // JobDB's cell-envelope validation must not run on job RPCs merely because a
 // tenant or job ID starts with "cells". Exercise the actual remote SQLite path.
 func TestCellRouteValidationDoesNotMatchTenantOrJobNames(t *testing.T) {
-	embedded, err := sqliteruntime.StartEmbeddedRuntime(context.Background())
+	embedded, err := sqliteruntime.StartEmbeddedRuntime(context.Background(), sqliteruntime.WithProjects(testjobdb.Projects("registry-example", "cells", "cells-example")))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -29,7 +29,7 @@ func TestWorkspaceDiffHTTPNative(t *testing.T) {
 	for _, mode := range []string{"sqlite", "http-sqlite"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := testjobdb.Context(context.Background())
-			db, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: filepath.Join(t.TempDir(), "changes.db")})
+			db, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: filepath.Join(t.TempDir(), "changes.db"), Projects: testjobdb.Projects("saved-tests")})
 			require.NoError(t, err)
 			defer db.Close(ctx)
 			backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(db)))

@@ -23,7 +23,7 @@ import (
 
 func TestConversationTerminalSections(t *testing.T) {
 	ctx := testjobdb.Context(context.Background())
-	rt, err := sqliteruntime.StartEmbeddedRuntime(ctx)
+	rt, err := sqliteruntime.StartEmbeddedRuntime(ctx, sqliteruntime.WithProjects(testjobdb.Projects("tenant")))
 	require.NoError(t, err)
 	defer rt.Shutdown()
 	var scans atomic.Int64

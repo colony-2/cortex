@@ -26,6 +26,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func workerModuleVersions(info *buildinfo.BuildInfo) map[string]string {
+	versions := map[string]string{info.Main.Path: info.Main.Version}
+	for _, dependency := range info.Deps {
+		versions[dependency.Path] = dependency.Version
+	}
+	return versions
+}
+
 func TestC2JUpgradePreviousWorkerHistory(t *testing.T) {
 	root, err := filepath.Abs("../../..")
 	require.NoError(t, err)
@@ -35,11 +43,7 @@ func TestC2JUpgradePreviousWorkerHistory(t *testing.T) {
 	require.NoError(t, err, "%s", output)
 	info, err := buildinfo.ReadFile(oldWorker)
 	require.NoError(t, err)
-	versions := map[string]string{}
-	versions[info.Main.Path] = info.Main.Version
-	for _, dependency := range info.Deps {
-		versions[dependency.Path] = dependency.Version
-	}
+	versions := workerModuleVersions(info)
 	require.Equal(t, "v0.0.129-0.20261118001543-b9d8dae96cb3", versions["github.com/colony-2/c2j"])
 	require.Equal(t, "v0.0.89-0.20261117003434-d58b8d5c4e3b", versions["github.com/colony-2/jobdb"])
 	newWorker := filepath.Join(t.TempDir(), "c2j-current")
@@ -49,10 +53,12 @@ func TestC2JUpgradePreviousWorkerHistory(t *testing.T) {
 	require.NoError(t, err, "%s", output)
 	info, err = buildinfo.ReadFile(newWorker)
 	require.NoError(t, err)
-	require.Equal(t, "v0.0.129-0.20261123032342-4cda8074018e", info.Main.Version)
+	versions = workerModuleVersions(info)
+	require.Equal(t, "v0.0.129-0.20261128055827-d69fc7a92edc", versions["github.com/colony-2/c2j"])
+	require.Equal(t, "v0.0.99-0.20261128034740-f1491c13eb50", versions["github.com/colony-2/jobdb"])
 
 	ctx := testjobdb.Context(context.Background())
-	rt, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "previous.db")})
+	rt, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "previous.db"), Projects: testjobdb.Projects("previous")})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, rt.Close(ctx)) })
 	backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(rt)))

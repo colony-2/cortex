@@ -30,7 +30,7 @@ func (s *contextInspectionService) GetRestartContext(_ context.Context, req stor
 }
 
 func TestRestartContextHTTP(t *testing.T) {
-	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "tenant")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,17 +1,20 @@
 import { defineConfig } from '@playwright/test';
 import base from './playwright.config';
 import { accountUIBuildEnvironment } from './tests/helpers/uiBuild';
+import type { FixtureProjectOptions } from './tests/helpers/cells';
+
+const jobdbPort = 18082;
 
 // Goals coverage uses the local Cortex API and disposable SQLite JobDB jobs.
-export default defineConfig({
+export default defineConfig<FixtureProjectOptions>({
   ...base,
   workers: 1,
   reporter: 'list',
   outputDir: '/tmp/cortex-goals-results',
-  projects: [{ name: 'goals-runtime', testMatch: 'goals.spec.ts' }],
+  projects: [{ name: 'goals-runtime', testMatch: 'goals.spec.ts', use: { fixtureProjectApiURL: `http://127.0.0.1:${jobdbPort}` } }],
   webServer: [{
-    command: 'bash scripts/go.sh run ./server/cmd/uitestserver --jobdb-only --sqlite --addr 127.0.0.1:18082',
-    port: 18082, cwd: '../..', reuseExistingServer: false, timeout: 180_000,
+    command: `bash scripts/go.sh run ./server/cmd/uitestserver --jobdb-only --sqlite --addr 127.0.0.1:${jobdbPort}`,
+    port: jobdbPort, cwd: '../..', reuseExistingServer: false, timeout: 180_000,
   }, {
     command: 'bash scripts/go.sh run ./server/cmd/api serve --addr 127.0.0.1:18081 --working-dir web/app/tests/fixtures/cell',
     url: 'http://127.0.0.1:18081/api/health',

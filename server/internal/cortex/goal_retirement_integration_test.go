@@ -217,7 +217,7 @@ func TestRetainedWaitKeepsExactProducer(t *testing.T) {
 
 func TestIndependentRestartLostResponseSQLiteHTTP(t *testing.T) {
 	ctx := testjobdb.Context(context.Background())
-	runtime, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "restart.db")})
+	runtime, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "restart.db"), Projects: testjobdb.Projects("restart-receipt")})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, runtime.Close(ctx)) })
 	backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(runtime)))

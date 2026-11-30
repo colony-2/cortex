@@ -1,8 +1,8 @@
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { jobIdentity, mockCells, registerCell } from './helpers/cells';
+import { jobIdentity, mockCells, createFixtureProject, fixtureProjectTest as test, registerCell } from './helpers/cells';
 import { inboxFolder, storyAction } from './helpers/inbox';
 
 // Goal-grouping, status filters, submitted-time and chained-sort controls were
@@ -15,11 +15,11 @@ test.beforeEach(async ({page}, info) => {
 });
 
 for (const width of [1440, 390]) {
-  test(`AR-018,019 story archive returns to inbox with one toast and retained history at ${width}px`, async ({ page, request, context, baseURL }, testInfo) => {
+  test(`AR-018,019 story archive returns to inbox with one toast and retained history at ${width}px`, async ({ page, request, context, baseURL, fixtureProjectApiURL }, testInfo) => {
     test.skip(testInfo.project.name !== 'goals-runtime', 'Requires the disposable SQLite runtime in the goals-runtime project');
     test.setTimeout(60_000);
     await page.setViewportSize({ width, height: 1000 });
-    const tenant = `story-archive-${randomUUID()}`;
+    const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'story-archive');
     await registerCell(request, tenant);
     const base = `/api/projects/${tenant}/jobs`;
     const prompt = 'Review the release dashboard';

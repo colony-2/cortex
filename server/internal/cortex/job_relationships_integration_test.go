@@ -23,9 +23,9 @@ import (
 func TestChildrenRuntimeIntegration(t *testing.T) {
 	for _, mode := range []string{"toy", "remote", "sqlite-remote"} {
 		t.Run(mode, func(t *testing.T) {
-			var runtime jobdb.WorkflowRuntime = toy.New()
+			var runtime jobdb.WorkflowRuntime = toy.New(toy.WithProjects(testjobdb.Projects("a", "b")))
 			if mode == "sqlite-remote" {
-				embedded, err := sqliteruntime.StartEmbeddedRuntime(testjobdb.Context(context.Background()))
+				embedded, err := sqliteruntime.StartEmbeddedRuntime(testjobdb.Context(context.Background()), sqliteruntime.WithProjects(testjobdb.Projects("a", "b")))
 				if err != nil {
 					t.Fatal(err)
 				}

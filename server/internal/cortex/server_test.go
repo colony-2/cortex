@@ -28,12 +28,12 @@ func TestTenantCellsAndRecipeJobs(t *testing.T) {
 			var srv *Server
 			var err error
 			if mode == "remote" {
-				jobdbServer := httptest.NewServer(testjobdb.Handler(remote.NewServer(toy.New())))
+				jobdbServer := httptest.NewServer(testjobdb.Handler(remote.NewServer(toy.New(toy.WithProjects(testjobdb.Projects("1", "42"))))))
 				t.Cleanup(jobdbServer.Close)
 				cfg.JobDBURL = jobdbServer.URL
 				srv, err = NewRemoteServer(cfg)
 			} else {
-				srv, err = NewUITestServer(cfg)
+				srv, err = NewUITestServer(cfg, "42")
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -372,7 +372,7 @@ func doJSON[T any](t *testing.T, req *http.Request, wantStatus int) T {
 
 // Explicit IDs remain opaque across the browser's transition to backend allocation.
 func TestExplicitJobIDCompatibility(t *testing.T) {
-	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "compat", "compat-files")
 	if err != nil {
 		t.Fatal(err)
 	}

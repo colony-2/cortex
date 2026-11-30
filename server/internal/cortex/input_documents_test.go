@@ -82,7 +82,7 @@ func TestDocumentInventoryBindings(t *testing.T) {
 }
 
 func TestInputDocumentContentHTTP(t *testing.T) {
-	s, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+	s, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "a", "b")
 	if err != nil {
 		t.Fatal(err)
 	}

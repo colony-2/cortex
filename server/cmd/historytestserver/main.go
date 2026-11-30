@@ -43,7 +43,7 @@ type fixture struct {
 }
 
 func (f *fixture) open(ctx context.Context) error {
-	rt, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: f.path})
+	rt, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: f.path, Projects: testjobdb.Projects(tenant)})
 	if err != nil {
 		return err
 	}

@@ -1,21 +1,21 @@
 import { storyAction, originalRequest, inboxFolder, openCompose, openTenantSwitcher } from './helpers/inbox';
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { jobIdentity, registerCell } from './helpers/cells';
+import { jobIdentity, createFixtureProject, fixtureProjectTest as test, registerCell } from './helpers/cells';
 import { fixtureGitTransport } from './helpers/gitTransport';
 
 for (const width of [1440, 390]) {
-test(`confirms cancellation and active archive, immediately archives cancelled jobs at ${width}px`, async ({ page, request, context, baseURL }, info) => {
+test(`confirms cancellation and active archive, immediately archives cancelled jobs at ${width}px`, async ({ page, request, context, baseURL, fixtureProjectApiURL }, info) => {
   // This scenario covers cancellation, bulk archiving, navigation and retained messages.
   test.setTimeout(90_000);
   page.on('pageerror', error => console.error('Browser error:', error));
   await page.setViewportSize({ width, height: 844 });
-  const tenant = `actions-${randomUUID()}`;
+  const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'actions');
   await registerCell(request, tenant);
   const base = `/api/projects/${tenant}/jobs`;
   for (const job_id of ['detail-job', 'bulk-one', 'bulk-two', 'untouched']) {
@@ -139,10 +139,10 @@ test(`confirms cancellation and active archive, immediately archives cancelled j
   expect((await (await request.get(`${base}/untouched`)).json()).completion_detail).toBe(saved.completion_detail);
 });
 
-test(`confirms cancellation messages for leased archive and terminal race at ${width}px`, async ({ page, request, context, baseURL }, testInfo) => {
+test(`confirms cancellation messages for leased archive and terminal race at ${width}px`, async ({ page, request, context, baseURL, fixtureProjectApiURL }, testInfo) => {
   test.skip(testInfo.project.name !== 'production', 'Requires the production SQLite HTTP runtime');
   await page.setViewportSize({width,height:844});
-  const tenant = `leased-actions-${randomUUID()}`;
+  const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'leased-actions');
   await registerCell(request,tenant);
   const base = `/api/projects/${tenant}/jobs`;
   const leases = new Map<string, {path:string; headers:Record<string,string>}>();
@@ -185,8 +185,8 @@ test(`confirms cancellation messages for leased archive and terminal race at ${w
 
 // Run against both the test API and the production binary with remote JobDB.
 // No route interception or EventSource replacement: HTTP and SSE cross the API.
-test('Compose submits a prompt-only job and retains inbox context through reload and history', async ({ page, context, baseURL, request }) => {
-  const tenant = `compose-${randomUUID()}`;
+test('Compose submits a prompt-only job and retains inbox context through reload and history', async ({ page, context, baseURL, request, fixtureProjectApiURL }) => {
+  const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'compose');
   await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
   const cell = await registerCell(request, tenant);
   await page.goto(`/project/${tenant}/jobs`);
@@ -242,8 +242,8 @@ test('Compose submits a prompt-only job and retains inbox context through reload
   expect(jobs[0]).not.toHaveProperty('goal_id');
 });
 
-test('keeps deep-linked tenant, navigation, and live input activity in sync', async ({ page, context, baseURL, request }) => {
-  const tenant = `browser-deep-link-${randomUUID()}`;
+test('keeps deep-linked tenant, navigation, and live input activity in sync', async ({ page, context, baseURL, request, fixtureProjectApiURL }) => {
+  const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'browser-deep-link');
   for (const name of ['platform','api']) await request.post(`/api/projects/${tenant}/cells`, { data: { name, repo: `github.com/cortex-test/${name}` } });
   await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
   await page.addInitScript(() => localStorage.setItem('cortex:tenantId', 'wrong-tenant'));
@@ -297,8 +297,8 @@ test('opens the tenant from the server connection config without a URL override'
 
 // The export API remains available after removal of its Story page action.
 // Production additionally crosses HTTP JobDB and SQLite.
-test('exports persisted job chapters through the retained API without changing the story route', async ({ page, request, context, baseURL }, testInfo) => {
-  const tenant = `chapters-${randomUUID()}`;
+test('exports persisted job chapters through the retained API without changing the story route', async ({ page, request, context, baseURL, fixtureProjectApiURL }, testInfo) => {
+  const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'chapters');
   await registerCell(request, tenant);
   const jobId = 'chapter-export';
   const route = `/project/${tenant}/jobs/${jobId}/story`;
@@ -419,10 +419,10 @@ test('wraps long job story context without overflowing its header', async ({ pag
 
 // This crosses real Git recipe resolution, worker completion, HTTP JobDB,
 // Cortex's detail projection, and the UI embedded in the production executable.
-test('shows persisted prompt and failure on the production story through direct and list navigation', async ({ page, request, context, baseURL }, testInfo) => {
+test('shows persisted prompt and failure on the production story through direct and list navigation', async ({ page, request, context, baseURL, fixtureProjectApiURL }, testInfo) => {
   test.skip(testInfo.project.name !== 'production', 'Requires the production JobDB and pinned worker harness');
   test.setTimeout(90_000);
-  const tenant = `story-${randomUUID()}`;
+  const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'story');
   await registerCell(request, tenant);
   const jobID = `story-${randomUUID()}`;
   const repo = mkdtempSync(join(tmpdir(), 'cortex-story-'));
@@ -489,9 +489,9 @@ test('shows persisted prompt and failure on the production story through direct 
   }
 });
 
-test('registers an ordinary cell named root and composes its job on a phone', async ({ page, request, context, baseURL }) => {
+test('registers an ordinary cell named root and composes its job on a phone', async ({ page, request, context, baseURL, fixtureProjectApiURL }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const tenant = `phone-${randomUUID()}`;
+  const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'phone');
   await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
   await page.goto(`/project/${tenant}/cells`);
   await page.getByRole('button', {name:'Create cell',exact:true}).first().click();
@@ -529,8 +529,8 @@ test('registers an ordinary cell named root and composes its job on a phone', as
 });
 
 for (const width of [1440, 390]) {
-  test(`creates a cell without jobs and links to jobs filtered by its stable ID at ${width}px`, async ({ page, request, context, baseURL }) => {
-    const tenant = `cells-${randomUUID()}`;
+  test(`creates a cell without jobs and links to jobs filtered by its stable ID at ${width}px`, async ({ page, request, context, baseURL, fixtureProjectApiURL }) => {
+    const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'cells');
     await page.setViewportSize({ width, height: 900 });
     await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
     await page.goto(`/project/${tenant}/cells`);

@@ -32,7 +32,7 @@ func TestWorkspaceDiffHTTPUnchangedHandoffs(t *testing.T) {
 	for _, mode := range []string{"sqlite", "http-sqlite"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := testjobdb.Context(context.Background())
-			db, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: filepath.Join(t.TempDir(), "jobs.db")})
+			db, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: filepath.Join(t.TempDir(), "jobs.db"), Projects: testjobdb.Projects(tenant)})
 			require.NoError(t, err)
 			defer db.Close(ctx)
 			var bundleReads atomic.Int64

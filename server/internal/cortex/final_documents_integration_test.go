@@ -21,7 +21,7 @@ import (
 
 func TestFinalDocumentsSQLiteCortexForwarding(t *testing.T) {
 	ctx := testjobdb.Context(context.Background())
-	rt, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: filepath.Join(t.TempDir(), "documents.db")})
+	rt, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: filepath.Join(t.TempDir(), "documents.db"), Projects: testjobdb.Projects("tenant")})
 	require.NoError(t, err)
 	defer rt.Close(ctx)
 	_, err = rt.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: "tenant", Name: "docs", Repo: "example.test/docs"})

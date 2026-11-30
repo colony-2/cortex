@@ -10,7 +10,7 @@ import (
 // Remove/revise this baseline when API browser-principal enforcement is added;
 // it does not assert that allowing untrusted cancellation is desirable.
 func TestHTMLPreviewBoundaryBaseline(t *testing.T) {
-	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "fixture")
 	if err != nil {
 		t.Fatal(err)
 	}

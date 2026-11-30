@@ -22,12 +22,12 @@ func TestJobActions(t *testing.T) {
 			var srv *Server
 			var err error
 			if mode == "remote" {
-				backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(toy.New())))
+				backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(toy.New(toy.WithProjects(testjobdb.Projects("a", "b"))))))
 				t.Cleanup(backend.Close)
 				cfg.JobDBURL = backend.URL
 				srv, err = NewRemoteServer(cfg)
 			} else {
-				srv, err = NewUITestServer(cfg)
+				srv, err = NewUITestServer(cfg, "a", "b")
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -110,12 +110,12 @@ func TestGenericJobCancellationHTTP(t *testing.T) {
 			var srv *Server
 			var err error
 			if mode == "remote" {
-				backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(toy.New())))
+				backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(toy.New(toy.WithProjects(testjobdb.Projects("a", "b"))))))
 				defer backend.Close()
 				cfg.JobDBURL = backend.URL
 				srv, err = NewRemoteServer(cfg)
 			} else {
-				srv, err = NewUITestServer(cfg)
+				srv, err = NewUITestServer(cfg, "a", "b")
 			}
 			if err != nil {
 				t.Fatal(err)

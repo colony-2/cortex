@@ -21,7 +21,7 @@ func TestCancellationReasonValidation(t *testing.T) {
 			if generic {
 				method = http.MethodPost
 			}
-			srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+			srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "a")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -155,7 +155,7 @@ func (d *failingArchiveRuntime) DeleteJobs(ctx context.Context, req jobdb.Delete
 	return d.JobDeletionRuntime.DeleteJobs(ctx, req)
 }
 func TestCancellationArchivePartialFailure(t *testing.T) {
-	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestCancellationArchivePartialFailure(t *testing.T) {
 }
 
 func TestThreadRecordsSubmitterAndCanceller(t *testing.T) {
-	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "a")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -73,7 +73,7 @@ func retirementWait() *jobdb.DependencyWaitInfo {
 func TestGoalRetirementResponseBoundaries(t *testing.T) {
 	for _, mode := range []string{"detail", "submission", "unavailable inspection"} {
 		t.Run(mode, func(t *testing.T) {
-			s, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+			s, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "tenant")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -125,7 +125,7 @@ func TestGoalRetirementResponseBoundaries(t *testing.T) {
 }
 
 func TestGoalRetirementConcurrentDetailProjection(t *testing.T) {
-	s, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+	s, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "tenant")
 	if err != nil {
 		t.Fatal(err)
 	}

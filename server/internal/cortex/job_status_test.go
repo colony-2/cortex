@@ -180,7 +180,7 @@ func TestInvalidDisplayStatuses(t *testing.T) {
 
 func TestDisplayStatusFilteringWithRemoteSQLite(t *testing.T) {
 	ctx := testjobdb.Context(context.Background())
-	runtime, err := sqliteruntime.StartEmbeddedRuntime(ctx)
+	runtime, err := sqliteruntime.StartEmbeddedRuntime(ctx, sqliteruntime.WithProjects(testjobdb.Projects("tenant", "another")))
 	if err != nil {
 		t.Fatal(err)
 	}

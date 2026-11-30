@@ -18,7 +18,7 @@ import (
 )
 
 func TestJobsListIgnoresGoalAndPaginatesStatus(t *testing.T) {
-	runtime, err := sqliteruntime.StartEmbeddedRuntime(testjobdb.Context(context.Background()))
+	runtime, err := sqliteruntime.StartEmbeddedRuntime(testjobdb.Context(context.Background()), sqliteruntime.WithProjects(testjobdb.Projects("goals-test", "another-tenant")))
 	if err != nil {
 		t.Fatal(err)
 	}

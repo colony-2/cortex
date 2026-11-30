@@ -1,16 +1,16 @@
 import { parseJobJSON, stringifyJobJSON } from '../../shared/src/jobJSON';
-import { registerCell } from './helpers/cells';
+import { createFixtureProject, fixtureProjectTest, registerCell } from './helpers/cells';
 import { fixtureGitTransport } from './helpers/gitTransport';
 import { originalRequest, storyAction } from './helpers/inbox';
 import { abbreviatePrompt } from '../src/utils/goalPresentation';
-import { expect, type Page } from '@playwright/test';
+import { expect, mergeTests, type Page } from '@playwright/test';
 import { test as base, setNativeZoom } from './helpers/nativeZoom';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { randomUUID } from 'node:crypto';
 
 function storedUploadPath(tenant: string, {jobId, taskOrdinal, name}: {jobId: string; taskOrdinal: number; name: string}) {
   const query = new URLSearchParams({ordinal:String(taskOrdinal), name});
@@ -36,7 +36,7 @@ const longReviewFeedback = 'Please clarify the ownership boundary before approva
 const reviewGoalPrompt = 'Build a release dashboard with clear review context and reliable metadata. '.repeat(2);
 
 // Real production Cortex, HTTP JobDB, pinned c2j CLI, Git recipe, and browser SSE.
-const test = base.extend<{
+const test = mergeTests(base, fixtureProjectTest).extend<{
   recipeFixture: string;
   recipeRun: {
     tenant: string;
@@ -47,13 +47,13 @@ const test = base.extend<{
   };
 }>({
   recipeFixture: ['browser-input', { option: true }],
-  recipeRun: async ({ page, context, request, recipeFixture }, use, testInfo) => {
+  recipeRun: async ({ page, context, request, fixtureProjectApiURL, recipeFixture }, use, testInfo) => {
     const review = recipeFixture.startsWith('browser-review');
     if (review) {
       // Match browsers serving Cortex over HTTP outside localhost.
       await context.addInitScript(() => Object.defineProperty(globalThis.crypto, 'randomUUID', { value: undefined }));
     }
-    const tenant = `input-${randomUUID()}`;
+    const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'input');
     await registerCell(request, tenant);
     const jobID = `recipe-${randomUUID()}`;
     const repo = mkdtempSync(join(tmpdir(), 'cortex-input-'));

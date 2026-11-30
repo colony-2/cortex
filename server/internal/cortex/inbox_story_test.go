@@ -47,7 +47,7 @@ func TestInboxNativeHTTP(t *testing.T) {
 		panic("inspection executed operation")
 	}))
 	ctx := testjobdb.Context(context.Background())
-	rt, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "inbox.db")})
+	rt, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "inbox.db"), Projects: testjobdb.Projects("tenant")})
 	require.NoError(t, err)
 	defer rt.Close(ctx)
 	_, err = rt.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: "tenant", Name: "test", Repo: "example.test/test"})

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb/celltest"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/sqlite"
@@ -17,7 +18,7 @@ func TestCancellationArchiveContract(t *testing.T) {
 	for _, leased := range []bool{false, true} {
 		t.Run(map[bool]string{false: "queued", true: "leased"}[leased], func(t *testing.T) {
 			ctx := celltest.Context(context.Background())
-			cfg := sqlite.Config{DBPath: filepath.Join(t.TempDir(), "jobs.db")}
+			cfg := sqlite.Config{DBPath: filepath.Join(t.TempDir(), "jobs.db"), Projects: testjobdb.Projects("tenant")}
 			rt, err := sqlite.NewFromConfig(ctx, cfg)
 			if err != nil {
 				t.Fatal(err)
@@ -70,7 +71,7 @@ func TestCancellationArchiveContract(t *testing.T) {
 // A completion winning the confirmation race must retain its terminal outcome.
 func TestCancellationAfterCompletionContract(t *testing.T) {
 	ctx := celltest.Context(context.Background())
-	rt, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "jobs.db")})
+	rt, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "jobs.db"), Projects: testjobdb.Projects("tenant")})
 	if err != nil {
 		t.Fatal(err)
 	}

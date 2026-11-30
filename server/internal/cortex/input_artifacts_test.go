@@ -18,7 +18,7 @@ import (
 
 // An external native submitter need not use Cortex's multipart submission API.
 func TestInputArtifactsExternalSubmissionHTTP(t *testing.T) {
-	s, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+	s, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "external")
 	if err != nil {
 		t.Fatal(err)
 	}

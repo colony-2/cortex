@@ -68,7 +68,7 @@ func runGoalAttachmentConsumer(t *testing.T, selector string, embedded ...recipe
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	ctx, cancel := context.WithTimeout(testjobdb.Context(context.Background()), 90*time.Second)
 	defer cancel()
-	rt := toy.New(toy.WithSecretProvider(emptyAttachmentSecrets{}))
+	rt := toy.New(toy.WithProjects(testjobdb.Projects("attachment-execution")), toy.WithSecretProvider(emptyAttachmentSecrets{}))
 	_, err := rt.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: "attachment-execution", Name: "platform", Repo: "github.com/acme/platform"})
 	if err != nil {
 		t.Fatal(err)

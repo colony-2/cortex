@@ -74,9 +74,14 @@ type namedArtifactReader struct {
 
 func (r namedArtifactReader) Name() string { return r.name }
 
-func NewUITestServer(cfg Config) (*Server, error) {
+func NewUITestServer(cfg Config, fixtureTenants ...string) (*Server, error) {
 	cfg = normalizeConfig(cfg)
-	runtime := toy.New()
+	projects := testjobdb.Projects(append([]string{cfg.DefaultTenantID}, fixtureTenants...)...)
+	return NewUITestServerWithRuntime(cfg, toy.New(toy.WithProjects(projects)))
+}
+
+func NewUITestServerWithRuntime(cfg Config, runtime *toy.Runtime) (*Server, error) {
+	cfg = normalizeConfig(cfg)
 	engine, err := jobworkflow.NewEngineBuilder().WithRuntime(runtime).WithWorkerTenantId(cfg.DefaultTenantID).BuildEngine()
 	if err != nil {
 		return nil, err

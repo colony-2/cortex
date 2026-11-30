@@ -27,7 +27,7 @@ import (
 func TestRootScopeSQLiteHTTP(t *testing.T) {
 	ctx := celltest.Context(context.Background())
 	path := filepath.Join(t.TempDir(), "roots.db")
-	runtime, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: path})
+	runtime, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: path, Projects: testjobdb.Projects("tenant", "other")})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -140,9 +140,9 @@ func TestLeaseEventsRegisteredRoute(t *testing.T) {
 // Real setup handles remain separate from the narrow reader exercised by Cortex.
 func retirementRuntime(t *testing.T, mode string) jobdb.WorkflowRuntime {
 	t.Helper()
-	var runtime jobdb.WorkflowRuntime = toy.New()
+	var runtime jobdb.WorkflowRuntime = toy.New(toy.WithProjects(testjobdb.Projects("tenant", "other")))
 	if mode == "sqlite" || mode == "sqlite-remote" {
-		embedded, err := sqlite.StartEmbeddedRuntime(testjobdb.Context(context.Background()))
+		embedded, err := sqlite.StartEmbeddedRuntime(testjobdb.Context(context.Background()), sqlite.WithProjects(testjobdb.Projects("tenant", "other")))
 		if err != nil {
 			t.Fatal(err)
 		}

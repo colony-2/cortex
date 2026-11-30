@@ -32,11 +32,11 @@ func testGoalAttachmentPersistence(t *testing.T, transport string) {
 	var srv *Server
 	var err error
 	if transport == "remote" {
-		backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(toy.New())))
+		backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(toy.New(toy.WithProjects(testjobdb.Projects("attachments"))))))
 		defer backend.Close()
 		srv, err = NewRemoteServer(Config{WorkingDir: writeC2JConfig(t), JobDBURL: backend.URL})
 	} else {
-		srv, err = NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+		srv, err = NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "attachments")
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +146,7 @@ func testGoalAttachmentPersistence(t *testing.T, transport string) {
 }
 
 func TestGoalAttachmentValidationDoesNotSubmit(t *testing.T) {
-	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "attachment-invalid")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func (e failingGoalEngine) SubmitJob(context.Context, jobdb.SubmitJob) (jobdb.Jo
 }
 
 func TestGoalAttachmentNativeFailure(t *testing.T) {
-	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "attachment-failure")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestGoalAttachmentNativeFailure(t *testing.T) {
 }
 
 func TestGoalAttachmentFilenameValidationDoesNotSubmit(t *testing.T) {
-	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)})
+	srv, err := NewUITestServer(Config{WorkingDir: writeC2JConfig(t)}, "filename-invalid")
 	if err != nil {
 		t.Fatal(err)
 	}

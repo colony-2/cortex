@@ -53,7 +53,7 @@ func (upgradePausedTask) Run(tc wf.TaskContext, _ jobdb.TaskData) (jobdb.TaskDat
 // views, public history readers and read-only replay compiler.
 func TestC2JUpgradeGroupedHistory(t *testing.T) {
 	ctx := testjobdb.Context(context.Background())
-	rt, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "grouped.db")})
+	rt, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "grouped.db"), Projects: testjobdb.Projects("grouped")})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, rt.Close(ctx)) })
 	_, err = rt.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: "grouped", Name: "test", Repo: "example.test/test"})
@@ -211,7 +211,7 @@ outputs:
 }
 
 func TestC2JUpgradeSchemaDenial(t *testing.T) {
-	rt := toy.New()
+	rt := toy.New(toy.WithProjects(testjobdb.Projects("denied")))
 	var registration, submissions atomic.Int32
 	handler := testjobdb.Handler(remote.NewServer(rt))
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -247,7 +247,7 @@ func TestC2JUpgradeSelectedGoalDenial(t *testing.T) {
 	for _, mode := range []string{"denied", "unsupported"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := testjobdb.Context(context.Background())
-			rt := toy.New()
+			rt := toy.New(toy.WithProjects(testjobdb.Projects("selection")))
 			_, err := rt.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: "selection", Name: "test", Repo: "example.test/test"})
 			require.NoError(t, err)
 			seed, err := rt.SubmitJob(ctx, jobdb.SubmitJobRequest{Job: jobdb.SubmitJob{TenantId: "selection", JobID: "seed", Cell: "test", JobType: "recipe", Data: jobdb.NewTaskDataOrPanic(workflowctl.StartJob{TenantId: "selection", Cell: "test", RecipeName: "smoke"})}})

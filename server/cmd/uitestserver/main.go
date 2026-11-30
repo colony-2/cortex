@@ -39,25 +39,30 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	var srv http.Handler
-	if jobdbOnly {
-		if sqlite {
-			runtime, err := sqliteruntime.StartEmbeddedRuntime(ctx)
-			if err != nil {
-				log.Fatal(err)
-			}
-			defer runtime.Shutdown()
-			srv = testjobdb.Handler(sqliteFixtureHandler(remote.NewServer(runtime.Runtime)))
-		} else {
-			srv = testjobdb.Handler(remote.NewServer(toy.New()))
+	projects := testjobdb.Projects(cfg.DefaultTenantID, "c2")
+	toyRuntime := toy.New(toy.WithProjects(projects))
+	var runtime jobdb.WorkflowRuntime = toyRuntime
+	if sqlite {
+		embedded, err := sqliteruntime.StartEmbeddedRuntime(ctx, sqliteruntime.WithProjects(projects))
+		if err != nil {
+			log.Fatal(err)
 		}
-	} else {
+		defer embedded.Shutdown()
+		runtime = embedded.Runtime
+	}
+	var jobdbHTTP http.Handler = remote.NewServer(runtime)
+	if sqlite {
+		jobdbHTTP = sqliteFixtureHandler(jobdbHTTP)
+	}
+	var srv http.Handler = testjobdb.Handler(jobdbHTTP)
+	if !jobdbOnly {
 		var err error
-		srv, err = cortex.NewUITestServer(cfg)
+		srv, err = cortex.NewUITestServerWithRuntime(cfg, toyRuntime)
 		if err != nil {
 			log.Fatal(err)
 		}
 	}
+	srv = browserFixtureHandler(jobdbHTTP, srv)
 	log.Printf("cortex test server listening on %s (jobdb-only=%t)", cfg.Addr, jobdbOnly)
 	server := &http.Server{Addr: cfg.Addr, Handler: srv}
 	go func() {
@@ -89,6 +94,16 @@ func sqliteFixtureHandler(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 	return mux
+}
+
+func browserFixtureHandler(jobdbHTTP, app http.Handler) http.Handler {
+	router := http.NewServeMux()
+	router.HandleFunc("POST /v1/projects", func(w http.ResponseWriter, r *http.Request) {
+		ctx := jobdb.WithProjectAdministration(r.Context(), func(context.Context) error { return nil })
+		jobdbHTTP.ServeHTTP(w, r.WithContext(ctx))
+	})
+	router.Handle("/", app)
+	return router
 }
 
 func cortexEnv(name string, fallback string) string {

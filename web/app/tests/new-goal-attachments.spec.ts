@@ -1,7 +1,6 @@
-import { test, expect, type Page, type Locator } from '@playwright/test';
-import { randomUUID } from 'node:crypto';
+import { expect, type Page, type Locator } from '@playwright/test';
 import { openCompose, originalRequest } from './helpers/inbox';
-import { registerCell } from './helpers/cells';
+import { createFixtureProject, fixtureProjectTest as test, registerCell } from './helpers/cells';
 
 async function openSentJob(page: Page, composer: Locator, tenant: string, jobId: string) {
  const inbox = `/project/${tenant}/jobs`;
@@ -12,8 +11,8 @@ async function openSentJob(page: Page, composer: Locator, tenant: string, jobId:
  await expect(page).toHaveURL(story);
 }
 
-test('ATT-018 ATT-020 ATT-035 composes a job with persisted file bytes', async ({ page, request, context, baseURL }) => {
- const tenant = `attachments-${randomUUID()}`;
+test('ATT-018 ATT-020 ATT-035 composes a job with persisted file bytes', async ({ page, request, context, baseURL, fixtureProjectApiURL }) => {
+ const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'attachments');
  const cell = await registerCell(request, tenant);
  const goalRequests: string[] = [];
  page.on('request', request => {
@@ -56,8 +55,8 @@ test('ATT-018 ATT-020 ATT-035 composes a job with persisted file bytes', async (
  expect(goalRequests).toEqual([]);
 });
 
-for (const width of [1440, 390]) test(`pasted PNG persists exact bytes and renders from owning input artifacts at ${width}px`, async ({ page, request, context, baseURL }, testInfo) => {
- const tenant = `pasted-${randomUUID()}`;
+for (const width of [1440, 390]) test(`pasted PNG persists exact bytes and renders from owning input artifacts at ${width}px`, async ({ page, request, context, baseURL, fixtureProjectApiURL }, testInfo) => {
+ const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'pasted');
  const cell = await registerCell(request, tenant);
  await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
  await page.setViewportSize({ width, height: 900 });

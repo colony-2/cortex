@@ -31,7 +31,7 @@ func TestInputArtifactsNonzeroStartNativeHTTP(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	runtime, err := sqlite.New(db)
+	runtime, err := sqlite.New(db, sqlite.WithProjects(testjobdb.Projects("retained")))
 	if err != nil {
 		t.Fatal(err)
 	}

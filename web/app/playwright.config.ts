@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { accountUIBuildEnvironment } from './tests/helpers/uiBuild.ts';
 import { configureInstalledFonts } from './tests/helpers/fontconfig.ts';
+import type { FixtureProjectOptions } from './tests/helpers/cells.ts';
 
 function executableOnPath(name: string): string | undefined {
   return (process.env.PATH ?? '').split(path.delimiter)
@@ -39,8 +40,10 @@ if (chromium && ffmpeg) {
 
 const webURL = 'http://127.0.0.1:15173';
 const apiURL = 'http://127.0.0.1:18081';
+const jobdbPort = 18082;
+const fixtureProjectApiURL = `http://127.0.0.1:${jobdbPort}`;
 
-export default defineConfig({
+export default defineConfig<FixtureProjectOptions>({
   testDir: './tests',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -57,6 +60,7 @@ export default defineConfig({
   },
   use: {
     baseURL: webURL,
+    fixtureProjectApiURL: apiURL,
     trace: 'on-first-retry',
     headless: true,
     launchOptions: chromium && ffmpeg ? { executablePath: chromium } : {},
@@ -75,12 +79,12 @@ export default defineConfig({
       name: 'review-development',
       testMatch: 'recipe-input.spec.ts',
       grep: /multi-format review viewers/,
-      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:15174' },
+      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:15174', fixtureProjectApiURL },
     },
     {
       name: 'production',
       testMatch: ['api-integration.spec.ts', 'recipe-input.spec.ts', 'admin.spec.ts', 'account-menu.spec.ts'],
-      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:18083' },
+      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:18083', fixtureProjectApiURL },
     },
     {
       // Produce pending history with the previous pin, answer through Cortex,
@@ -88,18 +92,18 @@ export default defineConfig({
       name: 'previous-worker',
       testMatch: 'recipe-input.spec.ts',
       grep: /answers recipe input and resumes|preserves feedback and attachment|rejects late answers/,
-      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:18083' },
+      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:18083', fixtureProjectApiURL },
     },
     {
       name: 'goals-runtime',
       testMatch: 'goals.spec.ts', grep: /AR-018,019/,
-      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:18083' },
+      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:18083', fixtureProjectApiURL },
     },
   ],
   webServer: [
     {
-      command: 'bash scripts/go.sh run ./server/cmd/uitestserver --jobdb-only --sqlite --addr 127.0.0.1:18082',
-      port: 18082,
+      command: `bash scripts/go.sh run ./server/cmd/uitestserver --jobdb-only --sqlite --addr 127.0.0.1:${jobdbPort}`,
+      port: jobdbPort,
       reuseExistingServer: false,
       timeout: 180_000,
       cwd: '../..',
