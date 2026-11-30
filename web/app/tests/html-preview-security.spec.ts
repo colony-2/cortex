@@ -66,7 +66,8 @@ test('HP-016,017 source and replacement destroy contexts; hostile messages canno
  const source='<!doctype html><body><h1>Old frame</h1><script>setInterval(()=>parent.postMessage({type:"ready",generation:1,content:"revived"},"*"),10)</script></body>';
  const {open,scope}=await fixture(page,{'old.html':source,'new.html':'<!doctype html><h1>Current frame</h1>'},'review');await open('old.html');await expect(page.frameLocator('iframe').getByRole('heading',{name:'Old frame'})).toBeVisible();
  const old=page.frames().find(f=>f.url().startsWith('blob:'))!;
- await scope.getByRole('radio',{name:'Source',exact:true}).focus();await page.keyboard.press('Space');await expect(page.locator('iframe')).toHaveCount(0);expect(old.isDetached()).toBe(true);
+ await scope.getByRole('radio',{name:'Source',exact:true}).focus();await page.keyboard.press('Space');await expect(page.locator('iframe')).toHaveCount(0);
+ await expect.poll(()=>old.isDetached()).toBe(true);
  await page.evaluate(()=>{for(const data of [null,{},'ready',{type:'ready',generation:1,content:'revived'}])window.postMessage(data,'*')});await expect(page.locator('iframe')).toHaveCount(0);
  await open('new.html');await expect(page.frameLocator('iframe').getByRole('heading',{name:'Current frame'})).toBeVisible();await expect(page.locator('iframe')).toHaveCount(1);
 });
