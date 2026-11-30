@@ -1,6 +1,7 @@
 import { listJobs } from '@colony2/shared/api';
-import type { RecipeJobStatus, RecipeJobSummary } from '@colony2/shared/types';
+import type { RecipeJobFilterStatus, RecipeJobStatus, RecipeJobSummary } from '@colony2/shared/types';
 import { failedJobStatuses } from './jobStatus';
+import type { InboxStatusFolder } from './jobInbox';
 
 export type InboxJob = RecipeJobSummary & { inboxArchived: boolean };
 const inboxScanLimit = 5000;
@@ -8,9 +9,10 @@ const inboxPageSize = 200;
 
 const folderStatuses: Record<string, RecipeJobStatus[]> = { active: ['ACTIVE', 'READY'], waiting: ['PENDING_JOBS', 'AWAITING_FUTURE'] };
 
-export async function loadVisibleInboxPage(tenant: string, cell: { id: string; name: string } | undefined, pageToken: string | undefined, signal: AbortSignal, folder?: 'active' | 'waiting' | 'failed') {
+export async function loadVisibleInboxPage(tenant: string, cell: { id: string; name: string } | undefined, pageToken: string | undefined, signal: AbortSignal, folder?: InboxStatusFolder, displayStatus?: RecipeJobFilterStatus[]) {
+  const outcomes = folder === 'successful' ? ['success' as const] : folder === 'failed' ? [...failedJobStatuses] : displayStatus;
   const page = await listJobs(tenant, { includeHidden: false, pageSize: inboxPageSize, pageToken,
-    ...(folder === 'failed' ? { displayStatus: [...failedJobStatuses] } : { status: folder ? folderStatuses[folder] : [] }),
+    ...(outcomes ? { displayStatus: outcomes } : { status: folder ? folderStatuses[folder] : [] }),
     ...(cell && { cellNames: [cell.name] }),
   }, signal);
   if (page.jobs.some(job => job.tenant_id !== tenant)) throw new Error('Inbox response did not match this tenant.');

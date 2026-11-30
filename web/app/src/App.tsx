@@ -139,6 +139,7 @@ function InboxShell({ defaultTenantId }: { defaultTenantId: string }) {
   const { setCurrentProjectId } = useInputActivity();
   const messageDrafts = useSavedMessageDrafts(tenantId);
   const reviewDrafts = useSavedReviewDrafts(tenantId);
+  const draftJobCount = new Set(reviewDrafts.map(draft => draft.job)).size;
   const showDrafts = selectors.get('inbox') === 'drafts';
   const showThreadList = !showDrafts && !!(matchPath('/jobs', location.pathname) || matchPath('/project/:projectId/jobs', location.pathname));
   const searchQuery = selectors.get('q') ?? '';
@@ -181,7 +182,7 @@ function InboxShell({ defaultTenantId }: { defaultTenantId: string }) {
   };
 
   const rail = !useNavigationDrawer && collapsed;
-  const navigation = <InboxNavigation key={tenantId} rail={rail} draftCount={messageDrafts.length + reviewDrafts.length} onCompose={() => openComposer(createRequestId(), undefined, useNavigationDrawer)} onNavigate={closeMenu}
+  const navigation = <InboxNavigation key={tenantId} rail={rail} draftCount={draftJobCount} onCompose={() => openComposer(createRequestId(), undefined, useNavigationDrawer)} onNavigate={closeMenu}
     onExpand={() => setCollapsed(false)} />;
   const draftsPage = <InboxDraftsPage tenant={tenantId} messages={messageDrafts} reviews={reviewDrafts} sending={sendingComposers}
     openComposer={openComposer} closeComposer={closeComposer} />;

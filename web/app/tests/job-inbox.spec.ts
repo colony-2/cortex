@@ -46,6 +46,19 @@ async function inboxFixture(page: Page, withRequirements = false) {
       && (!statuses.length || statuses.includes('all') || statuses.includes(job.status))
       && (!outcomes.length || outcomes.includes(jobStatusValue(job)))) } });
   });
+  const pendingJobs = () => state.jobs.filter(job => !job.inboxArchived && !state.withoutReviews.has(job.job_id) && job.status === 'READY' && (job.job_id !== 'one' || review.state.pending));
+  await page.route('**/api/projects/v2/job-inbox-counts', route => {
+    const counts = { active: 0, waiting: 0, failed: 0, successful: 0 };
+    const pendingIds = new Set(pendingJobs().map(job => job.job_id));
+    for (const job of jobs.filter(job => !job.inboxArchived)) {
+      const status = jobStatusValue(job);
+      if (status === 'success') counts.successful++;
+      if (['failed_app', 'failed_system', 'failed_timeout'].includes(status)) counts.failed++;
+      if (['ACTIVE', 'READY'].includes(status) && !pendingIds.has(job.job_id)) counts.active++;
+      if (['PENDING_JOBS', 'AWAITING_FUTURE'].includes(status)) counts.waiting++;
+    }
+    return route.fulfill({ json: counts });
+  });
   await page.route('**/api/projects/v2/jobs', async route => {
     if (route.request().method() !== 'POST') return route.fallback();
     const request = route.request();
@@ -56,7 +69,7 @@ async function inboxFixture(page: Page, withRequirements = false) {
     } else state.submissions.push(request.postDataJSON());
     return route.fulfill({ json: { tenant_id: 'v2', job_id: `submitted-${state.submissions.length}`, goal_id: 'opaque', cell_id: 'cell-platform', cell_name: 'platform', repo: cells[0].repo } });
   });
-  await page.route('**/api/projects/v2/user-inputs/pending', route => route.fulfill({ json: state.jobs.filter(job => !job.inboxArchived && !state.withoutReviews.has(job.job_id) && job.status === 'READY' && (job.job_id !== 'one' || review.state.pending)).map(job => ({ ...job, id: job.job_id, client_payload_revision: 1, request_id: job.job_id === 'one' ? review.state.native : `request-${job.job_id}`, requested_at: withRequirements && job.job_id === 'one' ? '2026-11-22T14:00:00Z' : '2026-11-21T14:00:00Z' })) }));
+  await page.route('**/api/projects/v2/user-inputs/pending', route => route.fulfill({ json: pendingJobs().map(job => ({ ...job, id: job.job_id, client_payload_revision: 1, request_id: job.job_id === 'one' ? review.state.native : `request-${job.job_id}`, requested_at: withRequirements && job.job_id === 'one' ? '2026-11-22T14:00:00Z' : '2026-11-21T14:00:00Z' })) }));
   await page.route('**/api/projects/v2/jobs/one/story', route => route.fulfill({ json: { job_id: 'one', status: 'running', root: null } }));
   await page.route('**/api/projects/v2/jobs/one/input-artifacts', route => route.fulfill({ json: { artifacts: [] } }));
   await page.route('**/api/projects/v2/jobs/one/workspace-diff*', route => route.fulfill({ json: { status: 'absent', comparisons: [] } }));
@@ -97,7 +110,7 @@ test('flat inbox, pending badges, forty cells, Archive and browser-local read st
   await expect(page.getByRole('list', { name: 'Jobs' }).getByRole('listitem')).toHaveCount(44);
   const all = page.getByRole('navigation', { name: 'Inboxes' }).getByRole('link', { name: 'All', exact: true });
   const waiting = page.getByRole('link', { name: 'Reviews', exact: true });
-  await expect(waiting.getByLabel('24 pending responses')).toBeVisible();
+  await expect(waiting.getByLabel('24 jobs')).toBeVisible();
   await waiting.click();
   await expect(page.getByRole('heading', { name: 'Reviews', exact: true })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Jobs' }).getByRole('listitem')).toHaveCount(24);
@@ -112,12 +125,12 @@ test('flat inbox, pending badges, forty cells, Archive and browser-local read st
   await expect(page.getByRole('checkbox', { name: 'Select job job-46', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add cell' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'All Cells', exact: true })).toHaveAttribute('href','/project/v2/cells');
+  await page.getByRole('button', { name: 'Show fewer cells' }).click();
   await all.click();
-  await page.getByRole('textbox', { name: 'Search cells' }).fill('');
   await page.screenshot({ path: test.info().outputPath('inbox-desktop.png') });
   const row = page.getByRole('link', { name: 'platform: Make reviews easier to read', exact: true });
   await row.locator('time').hover();
-  await expect(page.getByRole('tooltip')).toContainText('2026');
+  await expect(page.getByRole('tooltip', { name: /2026/ })).toBeVisible();
   await expect(row.getByLabel('Unread')).toBeVisible();
   await row.click(); await expect(page.getByRole('button', { name: 'Collapse navigation' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to inbox', exact: true }).click();
@@ -159,6 +172,88 @@ test('Active, Waiting and Failed filter visible jobs by scheduling and review st
   await expect(list).toContainText('Visible timeout');
   expect(fixture.jobReads.at(-1)?.getAll('displayStatus')).toEqual(['failed_app', 'failed_system', 'failed_timeout']);
   expect(fixture.jobReads.at(-1)?.get('includeHidden')).toBe('false');
+});
+
+test('sidebar counts, cell expansion and status filters', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 1080 });
+  const fixture = await inboxFixture(page);
+  Object.assign(fixture.jobs[3], { status: 'ACTIVE', title: 'Running task' });
+  Object.assign(fixture.jobs[4], { status: 'PENDING_JOBS', title: 'Waiting on dependency' });
+  Object.assign(fixture.jobs[5], { status: 'COMPLETED', completion_status: 'success', title: 'Shipped platform changes' });
+  Object.assign(fixture.jobs[24], { completion_status: 'failed_timeout', title: 'Visible timeout' });
+  Object.assign(fixture.jobs[44], { completion_status: 'success', title: 'Archived success' });
+  Object.assign(fixture.jobs[45], { completion_status: 'failed_app', title: 'Archived failure' });
+  await page.goto('/project/v2/jobs');
+  const nav = page.getByRole('navigation', { name: 'Inboxes' });
+  const navLink = (name: string) => nav.getByRole('link', { name, exact: true });
+  const rows = page.getByRole('list', { name: 'Jobs' }).getByRole('listitem');
+  const filter = page.getByRole('button', { name: /^Filter by status/ });
+  const selectStatus = async (name: string) => {
+    await filter.click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  await expect(navLink('Reviews').getByLabel('21 jobs')).toBeVisible();
+  for (const name of ['Active', 'Waiting', 'Failed', 'Successful']) {
+    await expect(navLink(name).getByLabel('1 job')).toBeVisible();
+  }
+  await expect(navLink('platform').getByLabel('5 pending responses')).toBeVisible();
+  const cellLinks = nav.locator('.inbox-cell-scroll > a');
+  await expect(cellLinks.first()).toHaveAttribute('aria-label', 'platform');
+  await expect(navLink('All')).toBeVisible();
+  const divider = nav.getByRole('separator');
+  expect((await navLink('All').boundingBox())!.y - (await divider.boundingBox())!.y).toBeLessThan(15);
+  await page.screenshot({ path: test.info().outputPath('sidebar-overview.png') });
+
+  await page.getByRole('button', { name: 'Collapse navigation' }).click();
+  await expect(nav).toHaveClass(/rail/);
+  const archive = navLink('Archive');
+  expect((await archive.boundingBox())!.y).toBeLessThan(1000);
+  await page.mouse.move(400, 50);
+  await page.screenshot({ path: test.info().outputPath('sidebar-collapsed-rail.png'), animations: 'disabled' });
+  await nav.getByRole('button', { name: 'Expand cells list' }).click();
+  await expect(cellLinks).toHaveCount(40);
+  await expect(page.getByRole('button', { name: 'Collapse navigation' })).toBeVisible();
+  await expect(cellLinks.nth(16)).toHaveAttribute('aria-label', 'cell-16');
+  await expect(cellLinks.nth(17)).toHaveAttribute('aria-label', 'cell-17');
+  for (const name of ['Reviews', 'Drafts', 'Active', 'Waiting', 'Failed', 'Successful', 'All', 'Archive']) {
+    await expect(navLink(name)).toHaveCount(0);
+  }
+  await page.mouse.move(400, 50);
+  await page.screenshot({ path: test.info().outputPath('sidebar-expanded-cells.png'), animations: 'disabled' });
+  await nav.getByRole('button', { name: 'Show fewer cells' }).click();
+  await expect(cellLinks).toHaveCount(8);
+
+  await navLink('Successful').click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Shipped platform changes');
+  await expect(filter).toHaveCount(0);
+  await navLink('All').click();
+  await page.getByRole('button', { name: 'Sort threads' }).click();
+  await page.getByRole('menuitem', { name: 'Date (oldest first)' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Date (oldest first)' })).toBeHidden();
+  await filter.click();
+  await expect(page.getByRole('menuitem', { name: 'Succeeded', exact: true })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('inbox-status-filter.png'), animations: 'disabled' });
+  await page.getByRole('menuitem', { name: 'Succeeded', exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Shipped platform changes');
+  await expect(page).toHaveURL(/sort=oldest.*status=success/);
+  await selectStatus('Needs review');
+  await expect(rows).toHaveCount(21);
+
+  await navLink('platform').click();
+  await selectStatus('Running');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Running task');
+  expect(fixture.jobReads.at(-1)?.get('cellNames')).toBe('platform');
+  expect(fixture.jobReads.at(-1)?.get('displayStatus')).toBe('ACTIVE');
+
+  await navLink('Archive').click();
+  await selectStatus('Succeeded');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Archived success');
+  await selectStatus('All statuses');
+  await expect(rows).toHaveCount(8);
 });
 
 test('All and cell inboxes query one visible page and Archive reads on demand', async ({ page }) => {
@@ -834,6 +929,82 @@ test('mobile inbox and full-screen composers retain drafts and keep one window v
   await expect(reply).toHaveCount(0);
   await expect(page.getByTestId('job-story-header').getByText('Draft', { exact: true })).toHaveCount(0);
   expect(fixture.state.submits).toHaveLength(1);
+});
+
+test('Drafts badge counts distinct persisted jobs, not draft rows', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fixture = await inboxFixture(page);
+  await page.goto('/project/v2/jobs?inbox=drafts');
+  const nav = page.getByRole('navigation', { name: 'Inboxes' });
+  const drafts = nav.getByRole('link', { name: 'Drafts', exact: true });
+  const badge = drafts.locator('.inbox-badge');
+  const list = page.getByRole('list', { name: 'Drafts' });
+  const composer = page.getByRole('region', { name: 'New message', exact: true });
+  const subject = 'Unsent release note';
+  const expectSingleJob = async () => {
+    await expect(badge).toHaveText('1');
+    await expect(badge).toHaveAttribute('aria-label', '1 job');
+    await expect(drafts).toHaveAccessibleDescription('1 job');
+  };
+  await page.getByRole('button', { name: 'New message', exact: true }).click();
+  await composer.getByLabel('Subject', { exact: true }).fill(subject);
+  await composer.getByRole('button', { name: 'Close composer' }).click();
+  await expect(list.getByRole('button', { name: subject, exact: true })).toBeVisible();
+  await expect(badge).toHaveCount(0);
+  await expect(drafts).toHaveAccessibleDescription('');
+
+  const all = nav.getByRole('link', { name: 'All', exact: true });
+  const saveReviewDraft = async (feedback: string) => {
+    await page.getByRole('link', { name: 'platform: Make reviews easier to read', exact: true }).click();
+    await page.getByRole('button', { name: 'Ask a question', exact: true }).click();
+    await page.getByLabel('Question or requested change (required)', { exact: true }).fill(feedback);
+    await drafts.click();
+  };
+  const first = 'Clarify the release checks';
+  const second = 'Confirm the rollout window';
+  const firstReviewId = fixture.state.request.review_id;
+  await all.click();
+  await saveReviewDraft(first);
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expectSingleJob();
+
+  fixture.state.native = 'native-two';
+  fixture.state.request = { ...fixture.state.request, review_id: 'rollout-review' };
+  await all.click();
+  await Promise.all([
+    page.waitForResponse('**/api/projects/v2/user-inputs/pending'),
+    page.getByRole('button', { name: 'Refresh inbox' }).click(),
+  ]);
+  await saveReviewDraft(second);
+  await expect(list.getByRole('listitem')).toHaveCount(3);
+  for (const [feedback, reviewId] of [[first, firstReviewId], [second, 'rollout-review']]) {
+    const query = new URLSearchParams({ input: '1', review_id: reviewId });
+    await expect(list.getByRole('link', { name: `Review response · ${feedback}`, exact: true })).toHaveAttribute('href', `/project/v2/jobs/one/story?${query}`);
+  }
+  await expectSingleJob();
+  await page.screenshot({ path: testInfo.outputPath('drafts-three-rows-one-job.png'), animations: 'disabled' });
+
+  await list.getByRole('link', { name: `Review response · ${second}`, exact: true }).click();
+  await expect(page.getByLabel('Question or requested change (required)', { exact: true })).toHaveValue(second);
+  await drafts.click();
+  await list.getByRole('button', { name: subject, exact: true }).click();
+  await expect(composer.getByLabel('Subject', { exact: true })).toHaveValue(subject);
+  await composer.getByRole('button', { name: 'Close composer' }).click();
+
+  const discardReviewDraft = async (feedback: string) => {
+    await list.getByRole('checkbox', { name: `Select draft Review response · ${feedback}`, exact: true }).check();
+    await page.getByRole('button', { name: 'Discard draft', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).click();
+  };
+  await discardReviewDraft(first);
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expectSingleJob();
+  await discardReviewDraft(second);
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await expect(list.getByRole('button', { name: subject, exact: true })).toBeVisible();
+  await expect(badge).toHaveCount(0);
+  await expect(drafts).toHaveAccessibleDescription('');
+  await page.screenshot({ path: testInfo.outputPath('drafts-unsent-message-no-badge.png'), animations: 'disabled' });
 });
 
 test('Drafts can discard open composers and review responses without shifting the list', async ({ page }) => {

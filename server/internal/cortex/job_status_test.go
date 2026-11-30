@@ -250,6 +250,12 @@ func TestDisplayStatusFilteringWithRemoteSQLite(t *testing.T) {
 	if _, err := server.jobDeletion.DeleteJobs(ctx, jobdb.DeleteJobsRequest{TenantID: "tenant", JobIDs: []string{"job-0"}}); err != nil {
 		t.Fatal(err)
 	}
+	if got, want := getJSON[inboxCounts](t, api.URL+"/api/projects/tenant/job-inbox-counts"), (inboxCounts{Failed: 2, Successful: 1}); got != want {
+		t.Fatalf("visible inbox counts: got %+v, want %+v", got, want)
+	}
+	if got := getJSON[inboxCounts](t, api.URL+"/api/projects/another/job-inbox-counts"); got != (inboxCounts{}) {
+		t.Fatalf("inbox counts leaked across tenants: %+v", got)
+	}
 	for _, includeHidden := range []string{"false", "true"} {
 		for _, statusFilter := range []url.Values{{"status": {"all"}}, {"displayStatus": {"failed_app"}}} {
 			query := url.Values{"includeHidden": {includeHidden}, "pageSize": {"1"}, "cellNames": {"alpha"}, "goal": {goal}}

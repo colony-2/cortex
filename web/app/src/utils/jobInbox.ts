@@ -1,14 +1,26 @@
-import { failedJobStatuses } from './jobStatus';
+import type { RecipeJobFilterStatus } from '@colony2/shared/types';
+import { failedJobStatuses, isJobFilterStatus } from './jobStatus';
 
 // Browser inbox presentation. Pending counts come from tenant discovery.
 export type InboxJobIdentity = { tenantId: string; jobId: string };
 export type InboxMembership = { archived: boolean; cellId: string; waiting?: boolean; status?: string };
-export type InboxSelection = { kind: 'all' | 'reviews' | 'drafts' | 'archive' | 'active' | 'waiting' | 'failed' } | { kind: 'cell'; cellId: string };
+export type InboxStatusFolder = 'active' | 'waiting' | 'failed' | 'successful';
+export type InboxSelection = { kind: 'all' | 'reviews' | 'drafts' | 'archive' | InboxStatusFolder } | { kind: 'cell'; cellId: string };
 
 export function inboxFolder(value: string | null): InboxSelection['kind'] {
   if (value === 'dependent') return 'waiting';
   return value === 'reviews' || value === 'drafts' || value === 'archive' || value === 'active'
-    || value === 'waiting' || value === 'failed' || value === 'cell' ? value : 'all';
+    || value === 'waiting' || value === 'failed' || value === 'successful' || value === 'cell' ? value : 'all';
+}
+
+export type InboxStatusFilter = RecipeJobFilterStatus | 'needs-review';
+export function canFilterInbox(folder: InboxSelection['kind']): boolean {
+  return folder === 'all' || folder === 'cell' || folder === 'archive';
+}
+
+export function readInboxStatus(folder: InboxSelection['kind'], value: string | null): InboxStatusFilter | undefined {
+  if (value && canFilterInbox(folder)
+    && (isJobFilterStatus(value) || value === 'needs-review' && folder !== 'archive')) return value;
 }
 
 export const inboxSortOptions = [
@@ -31,23 +43,24 @@ export function isInInbox(job: InboxMembership, selection: InboxSelection): bool
   if (selection.kind === 'active') return !job.waiting && (job.status === 'ACTIVE' || job.status === 'READY');
   if (selection.kind === 'waiting') return job.status === 'PENDING_JOBS' || job.status === 'AWAITING_FUTURE';
   if (selection.kind === 'failed') return failedJobStatuses.some(status => status === job.status);
+  if (selection.kind === 'successful') return job.status === 'success';
   return selection.kind !== 'cell' || job.cellId === selection.cellId;
 }
 
-export type RankedInboxCell = { id: string; name: string; unarchivedJobs: number };
+export type RankedInboxCell = { id: string; name: string; pendingReviews: number };
 const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
 export function rankInboxCells<T extends RankedInboxCell>(cells: readonly T[]): T[] {
   const seen = new Set<string>();
   for (const cell of cells) {
     if (!cell.id.trim() || !cell.name.trim() || seen.has(cell.id)
-      || !Number.isSafeInteger(cell.unarchivedJobs) || cell.unarchivedJobs < 0) {
+      || !Number.isSafeInteger(cell.pendingReviews) || cell.pendingReviews < 0) {
       throw new Error('Cell totals are unavailable');
     }
     seen.add(cell.id);
   }
-  return [...cells].sort((a, b) => b.unarchivedJobs - a.unarchivedJobs
-    || compareText(a.name, b.name) || compareText(a.id, b.id));
+  return [...cells].sort((a, b) => b.pendingReviews - a.pendingReviews
+    || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || compareText(a.id, b.id));
 }
 
 // The selected cell remains reachable even when it ranks below the default

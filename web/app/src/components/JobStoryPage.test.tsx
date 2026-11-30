@@ -1875,7 +1875,15 @@ function ArchiveLocation() {
     <button onClick={() => navigate('/project/tenant/jobs?view=all')}>Leave story</button></>;
 }
 function mountArchive(search = '', state?: Record<string, unknown>) {
-  const requests = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+  const archiveWrites = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
+    .mockResolvedValue(new Response(null, { status: 204 }));
+  const requests = vi.fn((url: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE') return archiveWrites(url, init);
+    if ((init?.method ?? 'GET') === 'GET' && url.endsWith('/projects/tenant/job-inbox-counts')) {
+      return Promise.resolve(Response.json({ active: 0, waiting: 0, failed: 0, successful: 0 }));
+    }
+    return Promise.reject(new Error(`Unexpected fetch: ${init?.method ?? 'GET'} ${url}`));
+  });
   vi.stubGlobal('fetch', requests);
   render(<MemoryRouter initialEntries={[{ pathname: '/project/tenant/jobs/job/story', search, state }]}>
     <ArchiveLocation />
@@ -1885,7 +1893,7 @@ function mountArchive(search = '', state?: Record<string, unknown>) {
       <Route path="/project/:projectId/jobs" element={<JobInboxProvider tenant="tenant"><JobsListPage projectId="tenant" /></JobInboxProvider>} />
     </Routes>
   </MemoryRouter>);
-  return requests;
+  return { archiveWrites, requests };
 }
 async function startArchive() {
   await screen.findByRole('region', { name: 'Job prompt' });
@@ -1901,14 +1909,14 @@ async function expectArchived(destination = '/project/tenant/jobs') {
 it('AR-001,003,005 archives only the selected job and waits for success before returning with one toast', async () => {
   vi.mocked(getJob).mockResolvedValue(metadata({ completion_status: 'success' }));
   const pending = deferred<Response>();
-  const requests = mountArchive();
-  requests.mockReturnValue(pending.promise);
+  const { archiveWrites } = mountArchive();
+  archiveWrites.mockReturnValue(pending.promise);
   await startArchive();
   await screen.findByText('Archiving jobs…');
   expect(screen.getByTestId('archive-location')).toHaveTextContent('/project/tenant/jobs/job/story');
   expect(screen.queryByText('Archived 1 job')).toBeNull();
-  expect(requests).toHaveBeenCalledTimes(1);
-  expect(requests).toHaveBeenCalledWith(expect.stringMatching(/\/projects\/tenant\/jobs\/job$/), expect.objectContaining({ method: 'DELETE' }));
+  expect(archiveWrites).toHaveBeenCalledTimes(1);
+  expect(archiveWrites).toHaveBeenCalledWith(expect.stringMatching(/\/projects\/tenant\/jobs\/job$/), expect.objectContaining({ method: 'DELETE' }));
   const metadataReads = vi.mocked(getJob).mock.calls.length;
   await act(async () => pending.resolve(new Response(null, { status: 204 })));
   await expectArchived();
@@ -1919,7 +1927,7 @@ it('AR-001,003,005 archives only the selected job and waits for success before r
 
 it('AR-004 keeps unfinished jobs when confirmation is dismissed', async () => {
   vi.mocked(getJob).mockResolvedValue(metadata({ status: 'RUNNING', store: 'ACTIVE' }));
-  const requests = mountArchive();
+  const { requests } = mountArchive();
   await startArchive();
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Keep jobs' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -1949,9 +1957,9 @@ it.each([undefined, '/project/other/goals', 'https://example.com/project/tenant/
 
 it.each(['network', 404, 501, 503])('AR-009 retains the story and retry after archive failure %s', async failure => {
   vi.mocked(getJob).mockResolvedValue(metadata({ completion_status: 'success' }));
-  const requests = mountArchive();
-  if (failure === 'network') requests.mockRejectedValueOnce(new Error('Archive unavailable'));
-  else requests.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Archive unavailable' }), { status: failure as number }));
+  const { archiveWrites, requests } = mountArchive();
+  if (failure === 'network') archiveWrites.mockRejectedValueOnce(new Error('Archive unavailable'));
+  else archiveWrites.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Archive unavailable' }), { status: failure as number }));
   await startArchive();
   await screen.findByText('1 job operation failed');
   expect(screen.getByText('Archive unavailable', { exact: false })).toBeVisible();
@@ -1959,9 +1967,12 @@ it.each(['network', 404, 501, 503])('AR-009 retains the story and retry after ar
   expect(screen.queryByText('Archived 1 job')).toBeNull();
   const retry = within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive job', exact: true });
   await waitFor(() => expect(retry).not.toHaveClass('ant-btn-loading'));
+  expect(archiveWrites).toHaveBeenCalledTimes(1);
   fireEvent.click(retry);
   await expectArchived();
-  expect(requests).toHaveBeenCalledTimes(2);
+  expect(archiveWrites).toHaveBeenCalledTimes(2);
+  expect(archiveWrites.mock.calls[1]).toEqual(archiveWrites.mock.calls[0]);
+  expect(requests).toHaveBeenCalledWith(expect.stringMatching(/\/projects\/tenant\/job-inbox-counts$/), { signal: expect.any(AbortSignal) });
 });
 
 it.each(['pending', 'rejected'])('AR-012 returns without reloading archived metadata when activity refresh is %s', async outcome => {
@@ -1982,8 +1993,8 @@ it.each(['pending', 'rejected'])('AR-012 returns without reloading archived meta
 it.each(['success', 'failure'])('AR-014 ignores late archive %s after leaving the story', async outcome => {
   vi.mocked(getJob).mockResolvedValue(metadata({ completion_status: 'success', goal_id: 'goal' }));
   const pending = deferred<Response>();
-  const requests = mountArchive('', { goalsReturnTo: '/project/tenant/jobs?view=all' });
-  requests.mockReturnValue(pending.promise);
+  const { archiveWrites } = mountArchive('', { goalsReturnTo: '/project/tenant/jobs?view=all' });
+  archiveWrites.mockReturnValue(pending.promise);
   await startArchive();
   fireEvent.click(screen.getByRole('button', { name: 'Leave story', exact: true }));
   await screen.findByRole('heading', { name: 'All', exact: true });
@@ -1997,17 +2008,18 @@ it.each(['success', 'failure'])('AR-014 ignores late archive %s after leaving th
 it('AR-015 shows destination loading failure separately from archive success', async () => {
   vi.mocked(getJob).mockResolvedValue(metadata({ completion_status: 'success' }));
   vi.mocked(listJobs).mockRejectedValueOnce(new Error('Goals unavailable'));
-  const requests = mountArchive();
+  const { archiveWrites, requests } = mountArchive();
   await startArchive();
   await expectArchived();
   expect(await screen.findByText('Goals unavailable')).toBeVisible();
-  expect(requests).toHaveBeenCalledTimes(1);
+  expect(archiveWrites).toHaveBeenCalledTimes(1);
+  expect(requests).toHaveBeenCalledWith(expect.stringMatching(/\/projects\/tenant\/job-inbox-counts$/), { signal: expect.any(AbortSignal) });
 });
 
 it('AR-002,010,011 retains accepted cancellation on failure and returns to Goals after archive retry', async () => {
   vi.mocked(getJob).mockImplementation(async (tenant,id)=>metadata({job_id:id,tenant_id:tenant,status:'RUNNING',store:'ACTIVE'}));
-  const requests=mountArchive(); await screen.findByRole('region',{name:'Job prompt'});
-  requests.mockResolvedValueOnce(new Response(JSON.stringify({error:'Archive unavailable after cancellation',code:'archive_failed_after_cancel'}),{status:503}))
+  const { archiveWrites, requests }=mountArchive(); await screen.findByRole('region',{name:'Job prompt'});
+  archiveWrites.mockResolvedValueOnce(new Response(JSON.stringify({error:'Archive unavailable after cancellation',code:'archive_failed_after_cancel'}),{status:503}))
     .mockResolvedValue(new Response(null,{status:204}));
   fireEvent.click(screen.getByRole('button',{name:'Archive',exact:true}));
   const dialog=screen.getByRole('dialog');
@@ -2023,11 +2035,11 @@ it('AR-002,010,011 retains accepted cancellation on failure and returns to Goals
   fireEvent.click(retry);
   await expectArchived();
   expect(getJob).toHaveBeenCalledTimes(before);
-  const mutations=requests.mock.calls.filter(([,init])=>init?.method==='DELETE');
+  const mutations=archiveWrites.mock.calls;
   expect(mutations).toHaveLength(2);
   expect(inputState.refresh).toHaveBeenCalledTimes(1);
   expect(mutations.map(([url])=>url)).toEqual([expect.stringContaining('/projects/tenant/jobs/job'),expect.stringContaining('/projects/tenant/jobs/job')]);
-  expect(mutations.map(([,init])=>JSON.parse(init.body))).toEqual([{reason:'Keep this message'},{reason:'Keep this message'}]);
+  expect(mutations.map(([,init])=>JSON.parse(String(init.body)))).toEqual([{reason:'Keep this message'},{reason:'Keep this message'}]);
   expect(requests.mock.calls.filter(([url])=>String(url).endsWith('/story'))).toHaveLength(0);
 });
 it.each(['restart','archive'].flatMap(action=>['job','tenant'].flatMap(change=>['success','failure'].map(outcome=>({action,change,outcome})))))('JS-009 ignores late $action $outcome after $change change', async ({action,change,outcome}) => {
@@ -2085,13 +2097,12 @@ it('JS-008 restart points resolve when leaving Trace', async () => {
 });
 it.each([['success',true],['failed_app',true],['failed_system',true],['failed_timeout',false],['cancelled',true]] as const)('JS-020 header Archive preserves immediate policy for %s',async(completion_status,immediate)=>{
   vi.mocked(getJob).mockResolvedValue(metadata({completion_status}));
-  const requests=mountArchive();await screen.findByRole('region',{name:'Job prompt'});
-  requests.mockResolvedValue(new Response(null,{status:204}));
+  const { archiveWrites }=mountArchive();await screen.findByRole('region',{name:'Job prompt'});
   fireEvent.click(screen.getByRole('button',{name:'Archive',exact:true}));
-  if(immediate)await waitFor(()=>expect(requests.mock.calls.filter(([,init])=>init?.method==='DELETE')).toHaveLength(1));
+  if(immediate)await waitFor(()=>expect(archiveWrites).toHaveBeenCalledTimes(1));
   else {
     expect(screen.getByRole('dialog')).toBeVisible();
-    expect(requests.mock.calls.filter(([,init])=>init?.method==='DELETE')).toHaveLength(0);
+    expect(archiveWrites).not.toHaveBeenCalled();
   }
 });
 

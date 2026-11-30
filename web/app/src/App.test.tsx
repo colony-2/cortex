@@ -6,7 +6,7 @@ import { listCells } from '@colony2/shared/api';
 import { registryCell } from './test/cellFixtures';
 const activity = vi.hoisted(() => ({ pendingInputs: [] as {id:string;cell_id:string}[], discoveryStatus:'current', currentProjectId:'navigation', setCurrentProjectId: vi.fn(), refresh: vi.fn() }));
 vi.mock('@colony2/shared', async original => ({ ...await original<typeof import('@colony2/shared')>(), isAuthenticated: () => true, useInputActivity: () => activity }));
-vi.mock('@colony2/shared/api', async original => ({ ...await original<typeof import('@colony2/shared/api')>(), listJobs: vi.fn().mockResolvedValue({jobs:[]}), listCells: vi.fn() }));
+vi.mock('@colony2/shared/api', async original => ({ ...await original<typeof import('@colony2/shared/api')>(), listJobs: vi.fn().mockResolvedValue({jobs:[]}), listCells: vi.fn(), getJobInboxCounts: vi.fn().mockResolvedValue({active: 0, waiting: 0, failed: 0, successful: 0}) }));
 vi.mock('./hooks/useCompact', () => ({ useCompact: () => false }));
 vi.mock('./components/JobsListPage', () => ({ default: () => <input aria-label="Page draft" /> }));
 vi.mock('./components/JobStoryPage', () => ({ default: () => <input aria-label="Review draft" /> }));
@@ -31,12 +31,15 @@ it('omits zero badges while keeping All, cells and Archive reachable', async () 
   expect(screen.getByRole('link',{name:'Runners',exact:true})).toHaveAttribute('href','/project/navigation/runners');
   expect(screen.getByRole('link',{name:'Settings',exact:true})).toHaveAttribute('href','/project/navigation/admin');
 });
-it('shows pending counts without changing them on navigation width changes', () => {
+it('shows pending counts without changing them on navigation width changes', async () => {
   activity.pendingInputs=[{id:'one',cell_id:'cell-platform'}]; render(shell());
+  await screen.findByRole('link', { name: 'platform', exact: true });
   fireEvent.click(screen.getByRole('button',{name:'Collapse navigation'}));
-  expect(screen.getAllByLabelText('1 pending responses')[0]).toBeVisible();
+  expect(screen.getByLabelText('1 pending response')).toBeVisible();
+  expect(screen.getByLabelText('1 job')).toBeVisible();
   fireEvent.click(screen.getByRole('button',{name:'Expand navigation'}));
-  expect(screen.getAllByLabelText('1 pending responses')[0]).toBeVisible();
+  expect(screen.getByLabelText('1 pending response')).toBeVisible();
+  expect(screen.getByLabelText('1 job')).toBeVisible();
 });
 it('never shows another tenant count as current or empty', () => {
   activity.currentProjectId='other'; activity.pendingInputs=[{id:'one',cell_id:'cell-platform'}]; render(shell());

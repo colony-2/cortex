@@ -71,6 +71,39 @@ test('NAV collapsed links, tooltips, selection and responsive return', async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('NAV Settings tooltip does not widen the document when closing across breakpoints', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/project/navigation/jobs');
+  const settings = page.getByRole('link', { name: 'Settings', exact: true });
+  const tooltip = page.getByRole('tooltip', { name: 'Settings', exact: true });
+  const popup = page.locator('.ant-tooltip').filter({ hasText: /^Settings$/ });
+  await settings.hover();
+  await expect(tooltip).toBeInViewport();
+  await expect(popup).toHaveCSS('opacity', '1');
+  await page.screenshot({ path: testInfo.outputPath('desktop-settings-tooltip.png') });
+
+  await popup.evaluate(element => { element.style.animationPlayState = 'paused'; });
+  await page.mouse.move(0, 0);
+  await expect(popup).toHaveCSS('pointer-events', 'none');
+  await expect(popup).toBeInViewport();
+  await page.setViewportSize({ width: 320, height: 844 });
+  const closingLayout = await popup.evaluate(element => ({
+    paused: element.getAnimations().some(animation => animation.playState === 'paused'),
+    width: document.documentElement.scrollWidth,
+  }));
+  expect(closingLayout.paused, 'Settings tooltip exit is still paused at measurement').toBe(true);
+  expect(closingLayout.width, 'Document width while the Settings tooltip closes').toBeLessThanOrEqual(320);
+  await page.screenshot({ path: testInfo.outputPath('phone-after-settings-tooltip.png') });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await popup.evaluate(element => { element.style.removeProperty('animation-play-state'); });
+  await page.getByRole('link', { name: 'Runners', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(settings).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/project/navigation/admin');
+});
+
 test('compact drawer stays open on browser history between non-review pages', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/project/navigation/jobs');
@@ -168,6 +201,13 @@ test('NAV denied reads and writes keep navigation usable in memory', async ({ pa
   await expect(desktop(page)).toHaveCSS('width', '256px');
 });
 test('NAV badges update through activity events in both widths', async ({ page }) => {
+  const cells = ['platform', 'api'].map(name => cellFixture(name, 'navigation'));
+  await page.route(/\/api\/projects\/navigation\/cells(?:\?.*)?$/, route => route.fulfill({ json: { cells } }));
+  let successfulJobs = 0;
+  await page.route('**/api/projects/navigation/job-inbox-counts', route => route.fulfill({
+    json: { active: 0, waiting: 0, failed: 0, successful: successfulJobs },
+  }));
+
   await page.addInitScript(() => {
     (window as any).navStreams = [];
     (window as any).EventSource = class {
@@ -182,31 +222,39 @@ test('NAV badges update through activity events in both widths', async ({ page }
   await expect.poll(() => page.evaluate(() => (window as any).navStreams.length)).toBeGreaterThan(0);
   const navigation = page.locator('.desktop-navigation').getByRole('navigation', { name: 'Inboxes' });
   const reviews = navigation.getByRole('link', { name: 'Reviews', exact: true });
+  const successful = navigation.getByRole('link', { name: 'Successful', exact: true });
   const cell = navigation.getByRole('link', { name: 'platform', exact: true });
   for (const collapsed of [false, true]) {
     if (collapsed) await page.getByRole('button', { name: 'Collapse navigation' }).click();
-    for (const count of [0, 7, 120, 3]) {
-      await page.evaluate(count => {
-        const inputs = Array.from({ length: count }, (_, i) => ({
-          id: String(i), client_payload_revision: 1, tenant_id: 'navigation', cell_id: 'cell-platform', cell_name: 'platform',
-          cell_alias: 'platform', cell_version: 1, repo: 'github.com/acme/platform', ref: 'main',
-        }));
+    for (const [platformPending, apiPending, successes] of [[0, 0, 0], [7, 2, 14], [120, 11, 125], [3, 1, 8]]) {
+      successfulJobs = successes;
+      const inputs = cells.flatMap((entry, index) => Array.from({ length: index === 0 ? platformPending : apiPending }, (_, jobIndex) => ({
+        id: `${entry.id}-${jobIndex}`, client_payload_revision: 1, tenant_id: 'navigation', cell_id: entry.id, cell_name: entry.name,
+        cell_alias: entry.name, cell_version: 1, repo: entry.repo, ref: 'main',
+      })));
+      await page.evaluate(inputs => {
         (window as any).navStreams.at(-1).listeners.inputs_changed({ data: JSON.stringify({ inputs }) });
-      }, count);
-      await expect(cell.locator('.inbox-badge')).toHaveCount(count ? 1 : 0);
-      if (count) await expect(cell.locator('.inbox-badge')).toHaveAttribute('aria-label', `${count} pending responses`);
+      }, inputs);
       await expect(navigation.getByRole('link', { name: 'Archive', exact: true }).locator('.inbox-badge')).toHaveCount(0);
-      await expect(page.locator('.desktop-navigation')).toHaveCSS('width', collapsed ? '76px' : '256px');
-      const badge = reviews.locator('.inbox-badge');
-      if (!count) { await expect(badge).toHaveCount(0); continue; }
-      await expect(badge).toHaveCount(1);
-      await expect(badge).toHaveAttribute('aria-label', `${count} pending responses`);
-      await expect(badge).toHaveText(String(count));
-      const box = (await badge.boundingBox())!, rail = (await page.locator('.desktop-navigation').boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(rail.x);
-      expect(box.x + box.width).toBeLessThanOrEqual(rail.x + rail.width);
-      // Badge counts appear in the DOM before Ant Design's scale-in animation finishes.
-      await expect.poll(() => badge.evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
+      await expect(desktop(page)).toHaveCSS('width', collapsed ? '76px' : '256px');
+      for (const [link, count, noun] of [
+        [reviews, platformPending + apiPending, 'jobs'],
+        [successful, successes, 'jobs'],
+        [cell, platformPending, 'pending responses'],
+      ] as const) {
+        const badge = link.locator('.inbox-badge');
+        await expect(badge).toHaveCount(count ? 1 : 0);
+        if (!count) continue;
+        const label = `${count} ${noun}`;
+        await expect(badge).toHaveAttribute('aria-label', label);
+        await expect(link).toHaveAccessibleDescription(label);
+        await expect(badge).toHaveText(String(count));
+        const box = (await badge.boundingBox())!, rail = (await desktop(page).boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(rail.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(rail.x + rail.width);
+        // Badge counts appear in the DOM before Ant Design's scale-in animation finishes.
+        await expect.poll(() => badge.evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
+      }
     }
     await page.evaluate(() => scrollTo(0, 0));
     await page.screenshot({ animations: 'disabled', path: `${captures}/${collapsed ? 'collapsed' : 'expanded'}-badge.png` });

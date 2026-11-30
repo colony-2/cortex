@@ -100,6 +100,18 @@ export async function listJobs(
   return page;
 }
 
+export type JobInboxCounts = Record<'active' | 'waiting' | 'failed' | 'successful', number>;
+
+export async function getJobInboxCounts(projectId: string, signal: AbortSignal): Promise<JobInboxCounts> {
+  const response = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/job-inbox-counts`, { signal });
+  await handleResponse(response, 'Get job inbox counts');
+  const counts = await response.json();
+  if (!counts || !(['active', 'waiting', 'failed', 'successful'] as const).every(key => Number.isSafeInteger(counts[key]) && counts[key] >= 0)) {
+    throw new Error('Invalid job inbox counts');
+  }
+  return counts;
+}
+
 export async function listJobChildren(
   projectId: string, jobId: string, options: { pageSize?: number; pageToken?: string } = {},
 ): Promise<ListRecipeJobsResponse> {

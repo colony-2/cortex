@@ -32,7 +32,10 @@
 .inbox-badge { margin-left:auto; font-size:12px; font-weight:650; flex:none; }
 .inbox-cell-heading { display:flex; align-items:center; justify-content:space-between; min-height:32px; padding:0 12px; color:#66758b; font-size:11px; text-transform:uppercase; letter-spacing:1px; }
 /* Keep a cell reachable when the outer sidebar must scroll in a short window. */
-.inbox-cell-scroll { overflow:auto; min-height:48px; flex:1; scrollbar-width:thin; }
+.inbox-cell-scroll { overflow:auto; min-height:48px; flex:0 1 auto; scrollbar-width:thin; }
+.inbox-navigation.cells-expanded .inbox-cell-scroll { flex:1; }
+.inbox-cell-controls { display:flex; gap:4px; }
+.inbox-navigation-divider { border:0; border-top:1px solid #dbe3ef; margin:4px 12px; }
 @media (min-width:768px) and (max-height:420px) {
  .desktop-navigation .inbox-navigation { height:auto; }
  .desktop-navigation .inbox-cell-scroll { overflow:visible; }
@@ -50,7 +53,9 @@
 .inbox-list-toolbar { display:flex; gap:12px; align-items:center; padding:4px 22px 16px; }
 .inbox-list-toolbar h1 { font-size:20px; font-weight:500; margin:0; flex:none; }
 .inbox-list-count { color:#64748b; white-space:nowrap; font-size:12px; }
-.inbox-list-toolbar .inbox-sort { margin-inline-start:auto; }
+.inbox-list-controls { display:flex; align-items:center; gap:4px; margin-inline-start:auto; }
+.inbox-list-controls .ant-btn > span:not(.anticon) { max-width:144px; overflow:hidden; text-overflow:ellipsis; }
+.inbox-filter-menu .ant-dropdown-menu { max-height:min(60vh, 400px); overflow:auto; }
 .inbox-page { container-type:inline-size; --inbox-cell-width: clamp(165px, 16vw, 172px); }
 .inbox-selection-toolbar {
  position:relative; overflow-anchor:none;
@@ -155,6 +160,7 @@
 .inbox-navigation a:focus-visible,.inbox-settings:focus-visible,.inbox-job-link:focus-visible,summary:focus-visible { outline:2px solid #1677ff; outline-offset:-2px; }
 @media(max-width:767px) {
  .app-shell .app-header.ant-layout-header { height:auto; grid-template-columns:1fr auto; padding:8px 12px; row-gap:8px; }
+ .app-shell .desktop-navigation.ant-layout-sider { display:none; }
  .app-shell .app-brand { font-size:18px; padding:0; }
  .inbox-header-actions { grid-row:1; grid-column:2; padding:0; }
  .inbox-thread-search.ant-input-affix-wrapper { grid-row:2; grid-column:1 / -1; max-width:none; }

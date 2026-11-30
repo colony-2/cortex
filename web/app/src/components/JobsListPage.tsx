@@ -2,13 +2,13 @@ import './JobsListPage.css';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Checkbox, Dropdown, Empty, Spin, Tag, Tooltip } from 'antd';
-import { InboxOutlined, ReloadOutlined, SortAscendingOutlined } from '@ant-design/icons';
+import { FilterOutlined, InboxOutlined, ReloadOutlined, SortAscendingOutlined } from '@ant-design/icons';
 import { useJobInbox } from '../hooks/useJobInbox';
 import { useCompact } from '../hooks/useCompact';
 import { formatInboxUpdate, inboxDate, type InboxJob } from '../utils/jobInboxData';
-import { inboxFolder, inboxSortOptions, isInInbox, readInboxSort, threadTitle, type InboxSelection } from '../utils/jobInbox';
+import { canFilterInbox, inboxFolder, inboxSortOptions, isInInbox, readInboxSort, readInboxStatus, threadTitle, type InboxSelection } from '../utils/jobInbox';
 import { useSavedReviewDrafts } from '../hooks/useReviewDraft';
-import { canArchiveImmediately, isFinishedJob, jobStatus, jobStatusValue } from '../utils/jobStatus';
+import { canArchiveImmediately, isFinishedJob, jobStatus, jobStatusOptions, jobStatusPresentation, jobStatusValue } from '../utils/jobStatus';
 import { matchesSearchTerms, searchTerms } from '../utils/searchTerms';
 import JobActionDialog, { type JobAction } from './JobActionDialog';
 import CopyJobId from './CopyJobId';
@@ -28,17 +28,30 @@ export default function JobsListPage({ projectId }: { projectId: string; goalId?
   const draftJobs = new Set(useSavedReviewDrafts(projectId).map(draft => draft.job));
   const search = params.get('q') ?? '';
   const sort = readInboxSort(params.get('sort')) ?? 'newest';
-  useEffect(() => { setSelected(new Set()); }, [location.pathname, folder, cellId, search]);
-  const folderLabels = {reviews:'Reviews',active:'Active',waiting:'Waiting',failed:'Failed',archive:'Archive',all:'All',drafts:'Drafts'};
+  const statusFilter = readInboxStatus(folder, params.get('status'));
+  const statusOptions = canFilterInbox(folder) ? [
+    { key: 'all', label: 'All statuses' },
+    ...(folder === 'archive' ? [] : [{ key: 'needs-review', label: 'Needs review' }]),
+    ...jobStatusOptions(inbox.jobs, statusFilter && statusFilter !== 'needs-review' ? [statusFilter] : [])
+      .map(({ value, label }) => ({ key: value, label })),
+  ] : [];
+  const filterLabel = statusFilter === 'needs-review' ? 'Needs review' : statusFilter ? jobStatusPresentation(statusFilter).label : undefined;
+  useEffect(() => { setSelected(new Set()); }, [location.pathname, folder, cellId, search, statusFilter]);
+  const folderLabels = {reviews:'Reviews',active:'Active',waiting:'Waiting',failed:'Failed',successful:'Successful',archive:'Archive',all:'All',drafts:'Drafts'};
   const label = folder === 'cell' ? inbox.ranked.find(cell => cell.id === cellId)?.name ?? 'Cell inbox' : folderLabels[folder];
   const pendingByJob = useMemo(() => new Map(inbox.pending.map(input => [input.id, input])), [inbox.pending]);
   const rows = useMemo(() => {
     const terms = searchTerms(search);
     const selection: InboxSelection = folder === 'cell' ? { kind: 'cell', cellId: cellId ?? '' }
       : { kind: folder };
-    return inbox.jobs.filter(job => isInInbox({ archived: job.inboxArchived, cellId: job.cell_id,
-      waiting: pendingByJob.has(job.job_id) || (folder === 'active' && job.status === 'READY' && inbox.counts.status !== 'current'), status: jobStatusValue(job) }, selection)
-      && [job.title, job.prompt, job.cell_name, job.job_id].some(text => matchesSearchTerms(terms, text))).map(job => {
+    return inbox.jobs.filter(job => {
+      const status = jobStatusValue(job);
+      const needsReview = !job.inboxArchived && status === 'READY' && pendingByJob.has(job.job_id);
+      return (!statusFilter || statusFilter === (needsReview ? 'needs-review' : status))
+        && isInInbox({ archived: job.inboxArchived, cellId: job.cell_id,
+          waiting: pendingByJob.has(job.job_id) || (folder === 'active' && job.status === 'READY' && inbox.counts.status !== 'current'), status }, selection)
+        && [job.title, job.prompt, job.cell_name, job.job_id].some(text => matchesSearchTerms(terms, text));
+    }).map(job => {
       const pending = pendingByJob.get(job.job_id);
       const date = inboxDate(job, pending?.requested_at);
       const time = date === undefined ? undefined : Date.parse(date);
@@ -51,7 +64,7 @@ export default function JobsListPage({ projectId }: { projectId: string; goalId?
       const chronological = ((b.time ?? 0) - (a.time ?? 0)) * (sort === 'oldest' ? -1 : 1);
       return dimension || missing || chronological || a.job.job_id.localeCompare(b.job.job_id);
     });
-  }, [inbox.jobs, inbox.counts.status, pendingByJob, folder, cellId, search, sort]);
+  }, [inbox.jobs, inbox.counts.status, pendingByJob, folder, cellId, search, sort, statusFilter]);
   const selectedJobs = rows.filter(({ job }) => selected.has(job.job_id)).map(({ job }) => job);
   const cancellable = selectedJobs.filter(job => !isFinishedJob(job));
   const selectJobs = (mode: InboxSelectionMode) => {
@@ -62,13 +75,24 @@ export default function JobsListPage({ projectId }: { projectId: string; goalId?
   const reviewsUnavailable = folder === 'reviews' && inbox.counts.status === 'unavailable';
   return <div className="app-page inbox-page">
     <div className="inbox-list-toolbar"><h1>{label}</h1><span className="inbox-list-count">{inbox.loaded ? `${rows.length} jobs${inbox.nextPageToken ? ' shown' : ''}` : inbox.loading ? 'Loading jobs…' : ''}</span>
-      <Dropdown trigger={['click']} menu={{ items: inboxSortOptions, selectable: true, selectedKeys: [sort], onClick: ({ key }) => {
+      <div className="inbox-list-controls"><Dropdown trigger={['click']} menu={{ items: inboxSortOptions, selectable: true, selectedKeys: [sort], onClick: ({ key }) => {
         setParams(previous => {
           const next = new URLSearchParams(previous);
           next.set('sort', key);
           return next;
         }, { replace: true });
       } }}><Button type="text" className="inbox-sort" aria-label="Sort threads" icon={<SortAscendingOutlined aria-hidden />}>Sort</Button></Dropdown>
+      {statusOptions.length > 0 && <Dropdown trigger={['click']} overlayClassName="inbox-filter-menu"
+        menu={{ items: statusOptions, selectable: true, selectedKeys: [statusFilter ?? 'all'], onClick: ({ key }) => {
+          setParams(previous => {
+            const next = new URLSearchParams(previous);
+            if (key === 'all') next.delete('status');
+            else next.set('status', key);
+            return next;
+          }, { replace: true });
+        } }}><Button type={statusFilter ? 'default' : 'text'} aria-label={filterLabel ? `Filter by status: ${filterLabel}` : 'Filter by status'}
+          icon={<FilterOutlined aria-hidden />}><span>{filterLabel ?? 'Filter'}</span></Button></Dropdown>}
+      </div>
     </div>
     {inbox.error && <Alert type="warning" showIcon message={inbox.loaded ? 'Inbox refresh failed; showing the previous result' : 'Inbox unavailable'} description={inbox.error} action={<Button onClick={inbox.retry}>Retry</Button>} />}
     {reviewsUnavailable && !!rows.length && <Alert type="warning" showIcon message="Showing last known review requests" action={<Button onClick={inbox.refresh}>Retry</Button>} />}

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadArchivedInbox, loadVisibleInboxPage, type InboxJob } from '../utils/jobInboxData';
 
+import type { RecipeJobFilterStatus } from '@colony2/shared/types';
+import type { InboxStatusFolder } from '../utils/jobInbox';
+
 type InboxPage = {
   key: string;
   jobs: InboxJob[];
@@ -13,10 +16,10 @@ type InboxPage = {
 
 const emptyJobs: InboxJob[] = [];
 
-export function useInboxJobs(tenant: string, folder: 'all' | 'cell' | 'archive' | 'active' | 'waiting' | 'failed' | undefined,
-  cell: { id: string; name: string } | undefined, complete: boolean, revision: number) {
+export function useInboxJobs(tenant: string, folder: 'all' | 'cell' | 'archive' | InboxStatusFolder | undefined,
+  cell: { id: string; name: string } | undefined, complete: boolean, revision: number, displayStatus?: RecipeJobFilterStatus) {
   const cellId = cell?.id, cellName = cell?.name;
-  const key = folder && (folder !== 'cell' || cellName) ? JSON.stringify([tenant, folder, cellId, cellName]) : undefined;
+  const key = folder && (folder !== 'cell' || cellName) ? JSON.stringify([tenant, folder, cellId, cellName, displayStatus]) : undefined;
   const [page, setPage] = useState<InboxPage>();
   const request = useRef<AbortController>();
   const loaded = useRef<{ key: string; revision: number }>();
@@ -36,7 +39,7 @@ export function useInboxJobs(tenant: string, folder: 'all' | 'cell' | 'archive' 
     try {
       const next = folder === 'archive' ? { jobs: await loadArchivedInbox(tenant, controller.signal), nextPageToken: undefined }
         : await loadVisibleInboxPage(tenant, cellId && cellName ? { id: cellId, name: cellName } : undefined, token, controller.signal,
-          folder === 'active' || folder === 'waiting' || folder === 'failed' ? folder : undefined);
+          folder === 'all' || folder === 'cell' ? undefined : folder, displayStatus ? [displayStatus] : undefined);
       if (controller.signal.aborted) return;
       if (next.nextPageToken && (token === next.nextPageToken || tokens.current.has(next.nextPageToken))) {
         throw new Error('Inbox page cursor did not advance.');
@@ -55,7 +58,7 @@ export function useInboxJobs(tenant: string, folder: 'all' | 'cell' | 'archive' 
     } finally {
       if (request.current === controller) request.current = undefined;
     }
-  }, [key, folder, tenant, cellId, cellName, revision]);
+  }, [key, folder, tenant, cellId, cellName, revision, displayStatus]);
 
   useEffect(() => {
     let active = true;

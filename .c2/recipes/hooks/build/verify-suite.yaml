@@ -345,6 +345,7 @@ sequence:
         pnpm --filter @colony2/app test src/components/InputDetailPage.test.tsx src/components/ReviewV2.test.tsx src/hooks/useReviewV2.test.ts
         pnpm --filter @colony2/app test src/utils/jobInbox.test.ts src/utils/jobInboxData.test.ts src/hooks/useReviewDraft.test.tsx src/components/JobsListPage.test.tsx src/components/ComposeJob.test.tsx src/components/JobConversation.test.tsx
         bash scripts/verify-browser.sh pnpm --filter @colony2/app test:e2e --config playwright.job-inbox.config.ts --grep 'attachment drops|full-screen composers|archive confirmation' --workers=1 --retries=0
+        bash scripts/verify-browser.sh pnpm --filter @colony2/app test:e2e --config playwright.job-inbox.config.ts --grep 'Drafts badge counts distinct persisted jobs' --workers=1 --retries=0
         # Every inbox journey also rejects requests to the removed Assistant API.
         bash scripts/verify-browser.sh pnpm --filter @colony2/app test:e2e --config playwright.job-inbox.config.ts --workers=1 --retries=0
   - id: app-tests

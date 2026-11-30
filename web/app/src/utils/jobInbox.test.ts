@@ -29,24 +29,25 @@ describe('job inbox identities and explicit membership', () => {
 });
 
 describe('cell navigation', () => {
-  it('JI-04 ranks full unarchived totals, then names and IDs, independently of pending', () => {
+  it('JI-04 ranks cells by pending reviews, then alphabetically, with a stable ID tie-break', () => {
     const cells = [
-      { id: 'z', name: 'alpha', unarchivedJobs: 2, pending: 2 },
-      { id: 'b', name: 'alpha', unarchivedJobs: 2, pending: 0 },
-      { id: 'a', name: 'beta', unarchivedJobs: 2, pending: 1 },
-      { id: 'c', name: 'busy', unarchivedJobs: 10, pending: 0 },
-      { id: 'd', name: 'empty', unarchivedJobs: 0, pending: 0 },
+      { id: 'z', name: 'Alpha', pendingReviews: 2 },
+      { id: 'b', name: 'alpha', pendingReviews: 2 },
+      { id: 'a', name: 'busy', pendingReviews: 2 },
+      { id: 'c', name: 'Zeta', pendingReviews: 3 },
+      { id: 'd', name: 'empty', pendingReviews: 0 },
+      { id: 'e', name: 'Able', pendingReviews: 0 },
     ];
-    expect(rankInboxCells(cells).map(cell => cell.id)).toEqual(['c', 'b', 'z', 'a', 'd']);
-    expect(cells.map(cell => cell.id)).toEqual(['z', 'b', 'a', 'c', 'd']);
+    expect(rankInboxCells(cells).map(cell => cell.id)).toEqual(['c', 'b', 'z', 'a', 'e', 'd']);
+    expect(cells.map(cell => cell.id)).toEqual(['z', 'b', 'a', 'c', 'd', 'e']);
   });
 
   it.each([-1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])('rejects invalid total %s instead of ranking it as zero', total => {
-    expect(() => rankInboxCells([{ id: 'cell', name: 'Cell', unarchivedJobs: total }])).toThrow('Cell totals are unavailable');
+    expect(() => rankInboxCells([{ id: 'cell', name: 'Cell', pendingReviews: total }])).toThrow('Cell totals are unavailable');
   });
 
   it('rejects duplicate or unavailable attribution', () => {
-    const cell = { id: 'one', name: 'Cell', unarchivedJobs: 0 };
+    const cell = { id: 'one', name: 'Cell', pendingReviews: 0 };
     expect(() => rankInboxCells([cell, cell])).toThrow();
     expect(() => rankInboxCells([{ ...cell, id: '' }])).toThrow();
     expect(() => rankInboxCells([{ ...cell, name: ' ' }])).toThrow();
@@ -54,7 +55,7 @@ describe('cell navigation', () => {
 
   it('JI-19 keeps the selected low-ranked cell reachable among forty cells', () => {
     const cells = rankInboxCells(Array.from({ length: 40 }, (_, index) => ({
-      id: `cell-${index}`, name: `Cell ${index}`, unarchivedJobs: 40 - index,
+      id: `cell-${index}`, name: `Cell ${index}`, pendingReviews: 40 - index,
     })));
     expect(visibleInboxCells(cells)).toEqual(cells.slice(0, 8));
     expect(visibleInboxCells(cells, 'cell-39')).toEqual([...cells.slice(0, 8), cells[39]]);
