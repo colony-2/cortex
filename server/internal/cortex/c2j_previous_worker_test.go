@@ -54,8 +54,8 @@ func TestC2JUpgradePreviousWorkerHistory(t *testing.T) {
 	info, err = buildinfo.ReadFile(newWorker)
 	require.NoError(t, err)
 	versions = workerModuleVersions(info)
-	require.Equal(t, "v0.0.129-0.20261128055827-d69fc7a92edc", versions["github.com/colony-2/c2j"])
-	require.Equal(t, "v0.0.99-0.20261128034740-f1491c13eb50", versions["github.com/colony-2/jobdb"])
+	require.Equal(t, "v0.0.129-0.20261201080543-c268fe0c5d9f", versions["github.com/colony-2/c2j"])
+	require.Equal(t, "v0.0.99-0.20261129203413-96420cb21738", versions["github.com/colony-2/jobdb"])
 
 	ctx := testjobdb.Context(context.Background())
 	rt, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "previous.db"), Projects: testjobdb.Projects("previous")})
