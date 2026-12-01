@@ -1212,6 +1212,32 @@ test('Trace2 preselects the recorded task boundary and loads patch context on de
   expect(reads).not.toContain('story');
 });
 
+test('Trace2 shows chapter output status immediately before the op name', async ({page}, info) => {
+  await inboxFixture(page);
+  const tasks = [
+    {id:'prepare', op_type:'command_execution', output:{summary:'Prepared workspace'}},
+    {id:'review', op_type:'codex', output:{status:'ready', summary:'Candidate ready for review'}},
+    {id:'verify', op_type:'check', output:{status:'  '}},
+    {id:'report', op_type:'command_execution', output:{status:200}},
+    {id:'finish', op_type:'command_execution'},
+  ].map((entry, index) => ({
+    ...entry, title:entry.op_type, path:['workflow', entry.id], status:'succeeded', attempt:1, task_ordinal:index + 1,
+    started_at:`2026-11-21T12:0${index}:00Z`, finished_at:`2026-11-21T12:0${index + 1}:00Z`,
+  }));
+  await page.route('**/jobs/one/recorded-trace', route => route.fulfill({json:{terminal:true, tasks}}));
+  await page.goto('/project/v2/jobs/one/story?tab=trace2');
+  const table = page.getByRole('table', {name:'Recorded tasks'});
+  const review = table.getByRole('button', {name:'ready review:codex', exact:true});
+  await expect(review.locator(':scope > span')).toHaveText(['ready', 'review:codex']);
+  for (const label of ['prepare:command_execution', 'verify:check', 'report:command_execution', 'finish:command_execution']) {
+    await expect(table.getByRole('button', {name:label, exact:true}).locator(':scope > span')).toHaveText([label]);
+  }
+  await review.click();
+  await page.getByRole('tab', {name:'Output', exact:true}).click();
+  await expect(page.getByText(/Candidate ready for review/)).toBeVisible();
+  await page.screenshot({path:info.outputPath('trace2-chapter-output-status.png'), animations:'disabled'});
+});
+
 test('Trace2 filters sub-ten-second tasks and dates the visible user waits across midnight', async ({page}) => {
   await inboxFixture(page);
   await page.route('**/jobs/one/recorded-trace', route => route.fulfill({json:{terminal:true, tasks:[

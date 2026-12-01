@@ -18,6 +18,12 @@ function taskLabel(node: StoryNode) {
   return nodeId ? `${nodeId}:${op}` : op;
 }
 
+function chapterOutputStatus(output: unknown) {
+  if (output && typeof output === 'object' && 'status' in output && typeof output.status === 'string') {
+    return output.status.trim();
+  }
+}
+
 function RunningDuration({start}: {start: number}) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -45,9 +51,11 @@ export default function RecordedTaskRow({task, showDate, selected, onSelect}: {t
   const {node, start, estimated, duration} = task;
   const userWait = waitsForUser(node);
   const label = userWait ? 'wait for user' : taskLabel(node);
+  const outputStatus = chapterOutputStatus(node.output);
   return <tr className={selected ? 'selected' : undefined} onClick={onSelect}>
     <td><TraceTime start={start} showDate={showDate} timestamp={estimated ? undefined : node.started_at} estimated={estimated} /></td>
     <td><button type="button" className={userWait ? 'recorded-task-user-wait' : undefined} aria-pressed={selected}>
+      {outputStatus && <span className="recorded-task-output-status">{outputStatus}</span>}
       <span>{label}{(node.attempt ?? 1) > 1 && ` (${node.attempt})`}</span>
       {node.status === 'failed' && <FrownOutlined aria-label="Failed" className="recorded-task-failed" />}
       {node.status === 'running' && <LoadingOutlined aria-label="Running" spin className="recorded-task-running" />}

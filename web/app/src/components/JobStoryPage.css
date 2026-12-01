@@ -126,6 +126,7 @@
 .recorded-task-list tbody tr:hover {background:#f5f8fa}
 .recorded-task-list tbody tr.selected {background:#e6f4ff}
 .recorded-task-list button {display:inline-flex;align-items:center;gap:0.4em;max-width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;white-space:normal;overflow-wrap:anywhere;text-align:left;cursor:pointer}
+.recorded-task-output-status {min-width:0;max-width:45%;padding:0 5px;border-radius:4px;background:#e2e8f0;color:#334155;font-size:12px}
 .recorded-task-list button.recorded-task-user-wait {color:#6941a5}
 .recorded-task-list button .recorded-task-failed {color:#b42318}
 .recorded-task-list button .recorded-task-running {color:#1677ff}
