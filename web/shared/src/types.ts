@@ -6,8 +6,8 @@ export type StoredInteger = number | LosslessNumber;
 export interface Project {
   id: string;
   name: string;
-  tenant_id?: string;
 }
+export interface ProjectPage { projects: Project[]; nextPageToken?: string }
 
 export interface CortexCell {
   id: string;

@@ -42,7 +42,7 @@ function useInboxValue(tenant: string) {
   const params = new URLSearchParams(search);
   const folder = inboxFolder(params.get('inbox'));
   const cellId = params.get('cellId');
-  const onList = !!(matchPath('/jobs', pathname) || matchPath('/project/:projectId/jobs', pathname));
+  const onList = !!(matchPath('/jobs', pathname) || matchPath('/project/:projectId/jobs', pathname) || matchPath('/project/:projectId', pathname));
   const waiting = onList && folder === 'reviews';
   const pending = activity.currentProjectId === tenant ? activity.pendingInputs : noPending;
   const pendingKey = useMemo(() => JSON.stringify(pending.map(input => input.id).sort()), [pending]);

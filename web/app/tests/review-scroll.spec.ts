@@ -222,7 +222,7 @@ for (const width of [320,390,1440]) test(`RM-001/004/006/007/009/012 metadata an
   await expect(dialog).toBeVisible();
   await expect(dialog).toBeFocused();
   await page.screenshot({path:testInfo.outputPath(`review-options-${width}.png`)});
-  await page.getByRole('heading',{name:'Long document',exact:true}).click();
+  await page.getByRole('banner').getByText('cortex',{exact:true}).click();
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
   await page.getByRole('heading',{name:'Long document',exact:true}).scrollIntoViewIfNeeded();

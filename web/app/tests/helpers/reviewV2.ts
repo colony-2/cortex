@@ -18,7 +18,7 @@ export async function reviewV2BrowserFixture(page:Page, compactDocument=false) {
  const entry=()=>({entry_id:'entry',request_id:state.native,kind:'structured',title:{present:true,raw:state.request.title},summary:{present:false},requested_at:{present:false},state:state.pending?'pending':'answered',locator:{generation_ordinal:state.native==='native-one'?1:2},form_fields:form(),accepted_response:{present:!!state.output},actor:{receipt:state.output?.receipt}});
  const detail=()=>({...entry(),snapshot_token:'snapshot',raw_form:form(),raw_accepted_output:state.output,request_manifest:Object.entries(state.request.documents).map(([id,ref])=>({artifact_id:id,ref,availability:'available',associations:[]})),response_manifest:[],actionability:{actionable:state.pending}});
  await page.route('**/api/**',r=>r.fulfill({status:404,json:{error:'No fixture for this endpoint'}}));
- await page.route('**/api/projects',r=>r.fulfill({json:[{...jobIdentity,tenant_id:'v2'}]}));
+ await page.route('**/api/projects/v2',r=>r.fulfill({json:{id:'v2',name:'v2'}}));
  await mockCells(page,['platform']);
  await page.route('**/user-inputs/pending',r=>r.fulfill({json:state.pending?[{...jobIdentity,id:'one',client_payload_revision:state.native==='native-one'?1:2,request_id:state.native}]:[]}));
  await page.route(/\/jobs\/one(?:\?.*)?$/,r=>r.fulfill({json:activity()}));

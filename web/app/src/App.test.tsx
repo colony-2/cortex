@@ -5,21 +5,21 @@ import { MemoryRouter } from 'react-router-dom';
 import { listCells } from '@colony2/shared/api';
 import { registryCell } from './test/cellFixtures';
 const activity = vi.hoisted(() => ({ pendingInputs: [] as {id:string;cell_id:string}[], discoveryStatus:'current', currentProjectId:'navigation', setCurrentProjectId: vi.fn(), refresh: vi.fn() }));
-vi.mock('@colony2/shared', async original => ({ ...await original<typeof import('@colony2/shared')>(), isAuthenticated: () => true, useInputActivity: () => activity }));
+vi.mock('@colony2/shared', async original => ({ ...await original<typeof import('@colony2/shared')>(), isAuthenticated: () => true, useInputActivity: () => activity, getProject: vi.fn().mockRejectedValue(new Error('catalog unavailable')) }));
 vi.mock('@colony2/shared/api', async original => ({ ...await original<typeof import('@colony2/shared/api')>(), listJobs: vi.fn().mockResolvedValue({jobs:[]}), listCells: vi.fn(), getJobInboxCounts: vi.fn().mockResolvedValue({active: 0, waiting: 0, failed: 0, successful: 0}) }));
 vi.mock('./hooks/useCompact', () => ({ useCompact: () => false }));
 vi.mock('./components/JobsListPage', () => ({ default: () => <input aria-label="Page draft" /> }));
 vi.mock('./components/JobStoryPage', () => ({ default: () => <input aria-label="Review draft" /> }));
-function shell(path='/project/navigation/jobs') { return <MemoryRouter initialEntries={[path]}><AppShell defaultTenantId="navigation" /></MemoryRouter>; }
+function shell(path='/project/navigation/jobs') { return <MemoryRouter initialEntries={[path]}><AppShell /></MemoryRouter>; }
 beforeEach(() => { vi.mocked(listCells).mockResolvedValue({cells:[registryCell('platform','navigation')]}); activity.pendingInputs=[]; activity.currentProjectId='navigation'; activity.discoveryStatus='current'; });
-it('lands in Reviews and keeps All directly reachable', async () => {
-  render(shell('/'));
-  const reviews = screen.getByRole('link', {name:'Reviews', exact:true});
+it('lands in the default project All inbox regardless of the legacy query', async () => {
+  vi.mocked(listCells).mockResolvedValue({cells:[]});
+  render(shell('/?tenantId=old'));
   await screen.findByLabelText('Page draft');
-  expect(reviews).toHaveAttribute('aria-current', 'page');
+  expect(await screen.findByText('c2', { exact: true })).toBeVisible();
   const all = screen.getByRole('link', {name:'All', exact:true});
-  fireEvent.click(all);
   expect(all).toHaveAttribute('aria-current', 'page');
+  expect(all).toHaveAttribute('href', '/project/c2/jobs');
 });
 it('omits zero badges while keeping All, cells and Archive reachable', async () => {
   render(shell());

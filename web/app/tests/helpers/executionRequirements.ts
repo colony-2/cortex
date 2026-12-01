@@ -13,12 +13,13 @@ export async function routeEnvironment(page: Page) {
   const reads: string[] = [];
   page.on('request', req => { if (new URL(req.url()).pathname.startsWith('/api/')) reads.push(new URL(req.url()).pathname); });
   await mockCells(page, ['platform']);
+  await page.route('**/api/projects/env', route => route.fulfill({ json: { id: 'env', name: 'Environment' } }));
   await page.route('**/api/projects/env/jobs?*', route => route.fulfill({ json: { jobs: envJobs } }));
   await page.route('**/api/projects/env/jobs/*', route => route.fulfill({ json: envJobs.find(job => route.request().url().split('?')[0].endsWith('/' + job.job_id)) }));
   await page.route('**/api/projects/env/jobs/*/story', route => route.fulfill({ status: 500, json: { error: 'Trace fixture unavailable' } }));
   await page.route('**/api/projects/env/jobs/*/input-artifacts', route => route.fulfill({ json: { artifacts: [] } }));
   await page.route('**/api/projects/env/jobs/*/conversation?*', route => route.fulfill({ status: 501, json: { error: 'No fixture history', code: 'history_unsupported' } }));
-  await page.route('**/api/projects/env/jobs/*/lease-events?*', route => route.fulfill({ json: { events: [] } }));
+  await page.route('**/api/projects/env/jobs/*/events?*', route => route.fulfill({ json: { events: [] } }));
   return reads;
 }
 export async function captureEnvironment(page: Page, testInfo: TestInfo, name: string) {

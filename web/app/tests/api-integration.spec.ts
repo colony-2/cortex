@@ -1,4 +1,4 @@
-import { storyAction, originalRequest, inboxFolder, openCompose, openTenantSwitcher } from './helpers/inbox';
+import { storyAction, originalRequest, inboxFolder, openCompose } from './helpers/inbox';
 import { expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
@@ -244,6 +244,14 @@ test('Compose submits a prompt-only job and retains inbox context through reload
 
 test('keeps deep-linked tenant, navigation, and live input activity in sync', async ({ page, context, baseURL, request, fixtureProjectApiURL }) => {
   const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'browser-deep-link');
+  const otherProject = await createFixtureProject(request, fixtureProjectApiURL, 'browser-other');
+  const projectName = async (id: string) => {
+    const response = await request.get(`/api/projects/${id}`);
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return (await response.json()).name as string;
+  };
+  const name = await projectName(tenant);
+  const otherName = await projectName(otherProject);
   for (const name of ['platform','api']) await request.post(`/api/projects/${tenant}/cells`, { data: { name, repo: `github.com/cortex-test/${name}` } });
   await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
   await page.addInitScript(() => localStorage.setItem('cortex:tenantId', 'wrong-tenant'));
@@ -252,9 +260,8 @@ test('keeps deep-linked tenant, navigation, and live input activity in sync', as
   await page.goto(`/project/${tenant}/cells`);
   expect((await streamResponse).status()).toBe(200);
   expect((await pendingResponse).status()).toBe(200);
-  await expect(await openTenantSwitcher(page)).toHaveValue(tenant);
-  await page.keyboard.press('Escape');
-  await expect(page).toHaveTitle(`cortex: tenant ${tenant}`);
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(page).toHaveTitle(`cortex: ${name}`);
   const rows = page.locator('.ant-table-tbody > tr[data-row-key]');
   await expect(rows).toHaveCount(2);
   await page.getByPlaceholder('Exact name or alias').fill('platform');
@@ -264,33 +271,34 @@ test('keeps deep-linked tenant, navigation, and live input activity in sync', as
   await expect(page).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
   await expect(page.getByText('No jobs in this inbox')).toBeVisible();
 
-  await (await openTenantSwitcher(page)).fill('browser-other');
-  await page.getByRole('button', { name: 'Use', exact: true }).click();
-  await expect(page).toHaveURL('/project/browser-other/jobs?inbox=reviews');
-  await expect(page).toHaveTitle('cortex: tenant browser-other');
-  const jobs = await request.get('/api/projects/browser-other/jobs');
+  await page.getByRole('link', { name: 'Switch project' }).click();
+  const otherLink = page.getByRole('link', { name: `Open ${otherName}`, exact: true });
+  const loadMore = page.getByRole('button', { name: 'Load more projects' });
+  for (;;) {
+    await expect(otherLink.or(loadMore).first()).toBeVisible();
+    if (await otherLink.isVisible()) break;
+    await loadMore.click();
+  }
+  await otherLink.click();
+  await expect(page).toHaveURL(`/project/${otherProject}/`);
+  await expect(page).toHaveTitle(`cortex: ${otherName}`);
+  const jobs = await request.get(`/api/projects/${otherProject}/jobs`);
   expect(jobs.ok()).toBeTruthy();
   expect((await jobs.json()).jobs).toEqual([]);
 });
 
-test('opens the tenant from the server connection config without a URL override', async ({ page, context, baseURL }, testInfo) => {
-  const tenant = testInfo.project.name === 'production' ? 'c2' : '1';
+test('opens the fixed default project without a URL override', async ({ page, context, baseURL }) => {
+  const tenant = 'c2';
   await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
   // A previous Cortex instance may have left a different tenant in storage.
   await page.addInitScript(() => localStorage.setItem('cortex:tenantId', 'stale-tenant'));
-  const projects = page.waitForResponse(r => new URL(r.url()).pathname === '/api/projects');
   const pending = page.waitForResponse(r => new URL(r.url()).pathname === `/api/projects/${tenant}/user-inputs/pending`);
   const stream = page.waitForResponse(r => r.url().endsWith(`/api/projects/${tenant}/user-inputs/stream`));
   await page.goto('/');
-  const configuration = await projects;
-  expect(configuration.status()).toBe(200);
-  expect((await configuration.json())[0]).toMatchObject({ tenant_id: tenant });
   expect((await pending).status()).toBe(200);
   expect((await stream).status()).toBe(200);
-  await expect(page).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
-  await expect(await openTenantSwitcher(page)).toHaveValue(tenant);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('heading', { name: 'Reviews', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(`/project/${tenant}/`);
+  await expect(page.getByRole('heading', { name: 'All', exact: true })).toBeVisible();
   await page.goto(`/project/${tenant}/reviews`);
   await expect(page.getByText('No jobs in this inbox')).toBeVisible();
 });

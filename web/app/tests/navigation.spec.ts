@@ -4,12 +4,15 @@ import { mkdirSync } from 'node:fs';
 const captures = process.env.NAV_EVIDENCE_DIR || '/tmp/cortex-navigation-captures';
 mkdirSync(captures, { recursive: true });
 import { cellFixture } from './helpers/cells';
-import { openTenantSwitcher } from './helpers/inbox';
+import { switchProject } from './helpers/inbox';
 test.beforeEach(async ({ context, baseURL }) => {
   // Modified links open new tabs; shell fixtures and streams must cover those too.
   await context.addCookies([{ name: 'colony2:user:email', value: 'nav@example.com', url: baseURL! }]);
   await context.addInitScript(() => { if (!(window as any).navStreams) (window as any).EventSource = class { close() {} addEventListener() {} removeEventListener() {} }; });
-  await context.route('**/api/projects', route => route.fulfill({ json: [{ tenant_id: 'navigation' }] }));
+  await context.route(/\/api\/projects\/[^/?]+$/, route => {
+    const id = new URL(route.request().url()).pathname.split('/').pop();
+    return route.fulfill({ json: { id, name: id } });
+  });
   await context.route(/\/api\/projects\/[^/]+\/admin$/, route => route.fulfill({ json: { revision: "r1", hooks: [], configs: [], git: [], secretReferences: [] } }));
   await context.route(/\/api\/projects\/[^/]+\/cells(?:\?.*)?$/, route => {
     const tenant = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[3]);
@@ -164,18 +167,17 @@ for (const collapsed of [false, true]) test(`NAV all destinations retain mouse, 
 });
 
 test('NAV Space toggles once and tenant and retired-link routes keep current destinations', async ({ page }) => {
-  await page.goto('/');
-  await expect(page).toHaveURL('/project/navigation/jobs?inbox=reviews');
-  await expect(page.getByRole('heading', { name: 'Reviews', exact: true })).toBeVisible();
+  await page.goto('/?tenantId=navigation');
+  await expect(page).toHaveURL('/project/c2/');
+  await expect(page.getByRole('heading', { name: 'All', exact: true })).toBeVisible();
   const toggle = page.locator('.app-header .inbox-navigation-toggle');
   await expect(toggle).toHaveText('');
   await expect(toggle.locator('[aria-label="menu-fold"]')).toHaveCount(1);
   await toggle.focus(); await page.keyboard.press('Space');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(toggle.locator('[aria-label="menu-unfold"]')).toHaveCount(1);
-  await (await openTenantSwitcher(page)).fill('second');
-  await page.getByRole('button', { name: 'Use', exact: true }).click();
-  await expect(page).toHaveURL('/project/second/jobs?inbox=reviews');
+  await switchProject(page, 'second');
+  await expect(page).toHaveURL('/project/second/');
   await expect(desktop(page)).toHaveCSS('width', '256px');
   await expect(inboxes(page).getByRole('link', { name: 'All', exact: true })).toHaveAttribute('href', '/project/second/jobs');
   await page.reload();
@@ -340,9 +342,8 @@ for (const collapsed of [false, true]) test(`NAV login and tenant switching rema
   await page.getByPlaceholder('Email address').fill('returning@example.com');
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(desktop(page)).toHaveCSS('width', '256px');
-  await (await openTenantSwitcher(page)).fill('tenant-two');
-  await page.getByRole('button', { name: 'Use', exact: true }).click();
-  await expect(page).toHaveURL('/project/tenant-two/jobs?inbox=reviews');
+  await switchProject(page, 'tenant-two');
+  await expect(page).toHaveURL('/project/tenant-two/');
   await expect(inboxes(page).getByRole('link', { name: 'All', exact: true })).toHaveAttribute('href', '/project/tenant-two/jobs');
   await expect(page.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('href', '/project/tenant-two/admin');
   await expect(desktop(page)).toHaveCSS('width', '256px');

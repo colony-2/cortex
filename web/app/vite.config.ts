@@ -4,7 +4,16 @@ import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: 'cortex-project-home',
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if ((request.method === 'GET' || request.method === 'HEAD') && request.url?.split('?')[0] === '/') {
+          response.writeHead(302, { Location: '/project/c2/' }).end();
+        } else next();
+      });
+    },
+  }],
   define: { __CORTEX_UI_BUILD__: JSON.stringify(resolveUIBuild(process.env)) },
   server: {
     port: 3000,

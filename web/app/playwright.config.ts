@@ -72,7 +72,7 @@ export default defineConfig<FixtureProjectOptions>({
   projects: [
     {
       name: 'chromium',
-      testIgnore: ['job-id-copy.spec.ts', 'job-conversation-runtime.spec.ts', 'recipe-input.spec.ts', 'artifact-viewer.spec.ts', 'markup-preview.spec.ts', 'html-preview-security.spec.ts', 'markup-retained.spec.ts', 'review-changes.spec.ts'],
+      testIgnore: ['job-id-copy.spec.ts', 'job-conversation-runtime.spec.ts', 'recipe-input.spec.ts', 'artifact-viewer.spec.ts', 'markup-preview.spec.ts', 'html-preview-security.spec.ts', 'markup-retained.spec.ts', 'review-changes.spec.ts', 'projects-embedded.spec.ts'],
       use: { ...devices['Desktop Chrome'] },
     },
     {
@@ -83,7 +83,7 @@ export default defineConfig<FixtureProjectOptions>({
     },
     {
       name: 'production',
-      testMatch: ['api-integration.spec.ts', 'recipe-input.spec.ts', 'admin.spec.ts', 'account-menu.spec.ts'],
+      testMatch: ['api-integration.spec.ts', 'recipe-input.spec.ts', 'admin.spec.ts', 'account-menu.spec.ts', 'projects.spec.ts'],
       use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:18083', fixtureProjectApiURL },
     },
     {

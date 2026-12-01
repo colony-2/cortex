@@ -319,9 +319,9 @@ sequence:
         console.log('Verified immutable Critrev delivery:', identity.version);
         NODE
         pnpm --filter @colony2/app test src/components/ComposeJob.test.tsx src/components/NewGoalDialog.test.tsx src/components/GoalPrompt.test.tsx src/components/GoalJobOverview.test.tsx src/components/ReviewJobContext.test.tsx src/utils/goalPrompt.test.ts src/utils/promptImages.test.ts
-        # Surface responsive overflow and image/source/retry failures without retry masking.
+        # Surface responsive overflow, focus and image/source/retry failures without retry masking.
         # These journeys attach geometry, preserved Markdown or native selection on failure.
-        bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.composer.config.ts --grep 'desktop size and phone takeover|CX-03 first phone layout|pasted image survives modes|image deletion undo and redo|Link placeholder|RC-19 Italic' --retries=0
+        bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.composer.config.ts --grep 'desktop size and phone takeover|CX-03 first phone layout|Escape restores opener focus|Escape restores navigation focus|pasted image survives modes|image deletion undo and redo|Link placeholder|RC-19 Italic' --retries=0
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.composer.config.ts
         # Warm the native fixture's Go cache outside its 180-second readiness budget.
         timeout 10m node scripts/verify-command.mjs bash scripts/go.sh build -o /dev/null ./server/cmd/uitestserver
@@ -587,6 +587,36 @@ sequence:
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.review-history.config.ts navigation.spec.ts --workers=1 --retries=0
         # Keep compact action disclosure and full cell/prompt geometry covered before general shards.
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.review-history.config.ts story-scroll.spec.ts --grep 'navigation and resize|JC-016 long job cell' --workers=1 --retries=0
+  - id: project-catalog-browser-fixtures
+    op: command_execution
+    const: true
+    inputs:
+      working_directory: '${{ context.environment.op.worktree_path }}'
+      shell: bash
+      timeout: 15m
+      continue_on_error: false
+      capture_diagnostics: always
+      env: *verification-env
+      run: |
+        set -euo pipefail
+        pnpm install --frozen-lockfile
+        bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.review-history.config.ts projects.spec.ts --workers=1 --retries=0
+  - id: project-catalog-embedded-browser
+    op: command_execution
+    const: true
+    inputs:
+      working_directory: '${{ context.environment.op.worktree_path }}'
+      shell: bash
+      timeout: 15m
+      continue_on_error: false
+      capture_diagnostics: always
+      env: *verification-env
+      run: |
+        set -euo pipefail
+        pnpm install --frozen-lockfile
+        node scripts/verify-command.mjs make cortex
+        node scripts/verify-command.mjs bash scripts/go.sh build -o build/jobdb-project-test github.com/colony-2/jobdb/cmd/jobdb
+        bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.projects-embedded.config.ts --workers=1 --retries=0
   # Catch discovery regressions separately while retaining both upstream browser shards.
   - id: input-discovery-browser-regressions
     op: command_execution
@@ -619,8 +649,8 @@ sequence:
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
         pnpm install --frozen-lockfile
-        # Fail early on native zoom accessibility and thread layout before the full migration run.
-        bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.fixtures.config.ts mobile.spec.ts job-conversation.spec.ts --grep '200% zoom retains Compose|untitled thread keeps the original first line' --workers=1 --retries=0 --global-timeout=180000
+        # Fail early on native zoom accessibility, thread layout and archive dismissal before the full migration run.
+        bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.fixtures.config.ts mobile.spec.ts job-conversation.spec.ts goals.spec.ts --grep '200% zoom retains Compose|untitled thread keeps the original first line|archive partial failures' --workers=1 --retries=0 --global-timeout=180000
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.fixtures.config.ts goals.spec.ts goal-retirement.spec.ts job-conversation.spec.ts job-lease-timeline.spec.ts mobile.spec.ts --workers=1 --retries=0 --global-timeout=1500000
   - id: inbox-http-browser-tests
     op: command_execution

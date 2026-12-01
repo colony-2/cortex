@@ -85,24 +85,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, healthResponse{OK: true, Started: s.started.Format("2006-01-02T15:04:05Z07:00")})
 }
 
-func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
-	tenantID := s.tenantID(r)
-	writeJSON(w, http.StatusOK, []Project{{
-		ID:       tenantID,
-		TenantID: tenantID,
-		Name:     "Tenant " + tenantID,
-	}})
-}
-
-func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
-	tenantID := s.tenantID(r)
-	writeJSON(w, http.StatusOK, Project{
-		ID:       tenantID,
-		TenantID: tenantID,
-		Name:     "Tenant " + tenantID,
-	})
-}
-
 func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
 	tenantID := s.tenantID(r)
 	includeHidden := false

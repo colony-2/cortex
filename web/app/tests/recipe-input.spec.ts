@@ -116,7 +116,7 @@ const test = mergeTests(base, fixtureProjectTest).extend<{
       git('-c', 'user.name=Cortex Browser Test', '-c', 'user.email=browser@example.com', '-c', 'commit.gpgsign=false', 'commit', '-m', 'Input recipe fixture');
       const recipe = `git+${pathToFileURL(repo).href}//.c2/recipes/browser-input.yaml@main`;
 
-      await page.goto(`/?tenantId=${tenant}`);
+      await page.goto(`/project/${encodeURIComponent(tenant)}/jobs?inbox=reviews`);
       await page.getByPlaceholder('Email address').fill('browser@example.com');
       await page.getByRole('button', { name: 'Continue', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Reviews', exact: true })).toBeVisible();

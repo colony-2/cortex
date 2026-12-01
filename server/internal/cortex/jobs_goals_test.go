@@ -3,7 +3,6 @@ package cortex
 import (
 	"context"
 	"fmt"
-	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/colony-2/c2j/pkg/recipejob"
+	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/remote"
 	sqliteruntime "github.com/colony-2/jobdb/pkg/jobdb/runtime/sqlite"

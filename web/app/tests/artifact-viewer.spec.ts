@@ -309,7 +309,9 @@ for (const width of [1280, 390]) {
     };
     const longName = 'docs/' + 'long-path-segment/'.repeat(8) + 'brief.md';
     const files = [longName, 'docs/next.md', 'wide.png', 'input.bin', 'empty'];
-    let inventoryRequests = 0;
+    const job = { ...jobIdentity, tenant_id: 'tenant', job_id: 'job', title: 'Queued job', status: 'READY' };
+    const artifacts = files.map(name => ({ jobId: 'job', taskOrdinal: 0, inputOrdinal: 0, name, sizeBytes: name === 'empty' ? 0 : 120 }));
+    let separateInventoryRequests = 0;
     await page.route('**/api/**', async route => {
       const url = new URL(route.request().url());
       if (url.pathname.includes('/artifacts/')) {
@@ -318,14 +320,19 @@ for (const width of [1280, 390]) {
         return route.fulfill({ body: name === longName ? '# Submission brief\n\n[next](../../../../../../../../next.md)\n\n![input image](wide.png)' : '# Next input' });
       }
       let body: unknown = [];
-      if (url.pathname === '/api/projects') body = [{ tenant_id: 'tenant', name: 'Test tenant' }];
+      if (url.pathname === '/api/projects/tenant') body = { id: 'tenant', name: 'Test tenant' };
       else if (url.pathname.endsWith('/story')) return route.fulfill({ status: 500, body: 'replay unavailable' });
+      else if (url.pathname.endsWith('/recorded-trace')) body = { tasks: [], terminal: false };
+      else if (url.pathname.endsWith('/conversation')) body = {
+        tenant_id: job.tenant_id, job_id: job.job_id, entries: [], completeness: 'complete',
+        snapshot_token: 'queued-inputs', snapshot_revision: 1, current_input: null,
+        activity: { availability: 'available', value: job }, input_artifacts: artifacts,
+      };
       else if (url.pathname.endsWith('/input-artifacts')) {
-        inventoryRequests++;
-        body = { artifacts: files.map(name => ({ jobId: 'job', taskOrdinal: 0, name, sizeBytes: name === 'empty' ? 0 : 120 })) };
+        separateInventoryRequests++;
+        body = { artifacts };
       }
-      else if (url.pathname.endsWith('/jobs/job')) body = { ...jobIdentity, job_id: 'job', title: 'Queued job', status: 'READY' };
-      else if (url.pathname.endsWith('/jobs/job/conversation')) body = { tenant_id: 'tenant', job_id: 'job', entries: [], completeness: 'complete' };
+      else if (url.pathname.endsWith('/jobs/job')) body = job;
       else if (url.pathname.endsWith('/children')) body = { jobs: [] };
       else if (url.pathname.includes('/events')) return route.fulfill({ contentType: 'text/event-stream', body: ': fixture\n\n' });
       await route.fulfill({ json: body });
@@ -336,8 +343,6 @@ for (const width of [1280, 390]) {
     const inputPane = page.getByRole('region', { name: 'Input attachments' });
     await expect(inputPane.getByRole('heading', { name: 'Attachments', exact: true })).toBeVisible();
     await expect(inputPane.getByRole('button')).toHaveCount(5);
-    // The dev app uses StrictMode, which may repeat the initial effect.
-    const loadedInventoryRequests = inventoryRequests;
     await capture(`input-artifacts-${width}.png`, true);
     const runSummary = page.locator('.story-summary-disclosure');
     await expect(inputPane.locator(':scope > summary')).toHaveCount(0);
@@ -395,7 +400,7 @@ for (const width of [1280, 390]) {
     await page.keyboard.press('ArrowLeft');
     await expectActiveTab('Thread');
     await expect(page.getByRole('button', { name: longName, exact: true })).toBeVisible();
-    expect(inventoryRequests).toBe(loadedInventoryRequests);
+    expect(separateInventoryRequests).toBe(0);
 
     const opener = page.getByRole('button', { name: longName, exact: true });
     await opener.click();

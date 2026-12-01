@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { BrowserRouter, Link, matchPath, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { CloudServerOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MenuOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
-import { Alert, Button, Drawer, Empty, Input, Layout, Spin, Tooltip, Typography } from 'antd';
+import { Alert, Button, Drawer, Empty, Input, Layout, Tooltip, Typography } from 'antd';
 import {
   InputActivityProvider,
   getUserEmail,
   clearUserEmail,
   isAuthenticated,
-  listProjects,
+  getProject,
   useInputActivity,
 } from '@colony2/shared';
 import RunnersPage from './runners/RunnersPage';
@@ -28,44 +28,28 @@ import ComposeJob from './components/ComposeJob';
 import { ReviewReplyWindow } from './components/ReviewReply';
 import { ReviewReplyDock, reviewReplyKey, type ReviewReplyTarget } from './hooks/useReviewReplyDock';
 import InboxDraftsPage from './components/InboxDraftsPage';
+import ProjectsPage, { projectHome } from './components/ProjectsPage';
 import { JobInboxProvider } from './hooks/useJobInbox';
 import { reviewInboxPath } from './utils/reviewDocumentLocation';
 import './inbox.css';
 
 const { Header, Content, Sider } = Layout;
+const headerTooltipClassNames = { root: 'inbox-header-tooltip' };
 
 function App() {
-  const [defaultTenantId, setDefaultTenantId] = useState<string>();
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    let active = true;
-    listProjects().then(projects => {
-      const tenant = projects[0]?.tenant_id;
-      if (!tenant) throw new Error('The server did not provide a default tenant');
-      if (active) setDefaultTenantId(tenant);
-    }).catch(error => {
-      if (active) setError(error instanceof Error ? error.message : 'Could not load Cortex configuration');
-    });
-    return () => { active = false; };
-  }, []);
-
-  if (error) return <Alert type="error" showIcon message="Could not load Cortex configuration" description={error} />;
-  if (!defaultTenantId) return <Spin fullscreen tip="Loading Cortex…" />;
   return (
     <BrowserRouter>
       <InputActivityProvider>
-        <AppShell defaultTenantId={defaultTenantId} />
+        <AppShell />
       </InputActivityProvider>
     </BrowserRouter>
   );
 }
 
-function initialTenantId(search: string, pathname: string, defaultTenantId: string): string {
-  const fromPath = pathname.match(/^\/project\/([^/]+)/)?.[1];
-  if (fromPath) return decodeURIComponent(fromPath);
-  const fromQuery = new URLSearchParams(search).get('tenantId');
-  if (fromQuery?.trim()) return fromQuery.trim();
-  return defaultTenantId;
+function routeProject(pathname: string): string {
+  const encoded = pathname.match(/^\/project\/([^/]+)/)?.[1];
+  if (!encoded) return 'c2';
+  try { return decodeURIComponent(encoded); } catch { return encoded; }
 }
 
 const reviewDetailPath = '/project/:projectId/reviews/:jobId';
@@ -73,28 +57,41 @@ type DockEntry = { id:string; tenant:string; review?:ReviewReplyTarget; fromNavi
 const sidebarWidth = 256;
 const railWidth = 76;
 
-export function AppShell({ defaultTenantId }: { defaultTenantId: string }) {
-  const location = useLocation();
+export function AppShell() {
   const [identity, setIdentity] = useState(getUserEmail);
   useEffect(() => {
     const changed = () => setIdentity(getUserEmail());
     window.addEventListener('cortex-ui-identity', changed);
     return () => window.removeEventListener('cortex-ui-identity', changed);
   }, []);
-  const tenant = initialTenantId(location.search, location.pathname, defaultTenantId);
-  return <JobInboxProvider key={identity ?? ''} tenant={tenant}><InboxShell defaultTenantId={defaultTenantId} /></JobInboxProvider>;
+  return <ProjectRouter key={identity ?? ''} />;
 }
-function InboxShell({ defaultTenantId }: { defaultTenantId: string }) {
+
+function useDockState() {
+  const [composers, setComposers] = useState<DockEntry[]>([]);
+  const [activeComposer, setActiveComposer] = useState<string>();
+  return { composers, setComposers, activeComposer, setActiveComposer };
+}
+
+function ProjectRouter() {
+  const location = useLocation();
+  const dock = useDockState();
+  if (location.pathname === '/') return <Navigate to={projectHome('c2')} replace />;
+  if (matchPath('/projects', location.pathname)) return <ProjectsPage />;
+  const tenant = routeProject(location.pathname);
+  return <JobInboxProvider tenant={tenant}><InboxShell tenantId={tenant} dock={dock} /></JobInboxProvider>;
+}
+function InboxShell({ tenantId, dock }: { tenantId: string; dock: ReturnType<typeof useDockState> }) {
   const compact = useCompact();
   const location = useLocation();
   const selectors = new URLSearchParams(location.search);
   const useNavigationDrawer = compact;
-  const tenantId = initialTenantId(location.search, location.pathname, defaultTenantId);
+  const [metadata, setMetadata] = useState<{id: string; name: string}>();
+  const projectName = metadata?.id === tenantId ? metadata.name : tenantId;
   const [collapsed, setCollapsed] = useState(false);
-  const [composers, setComposers] = useState<DockEntry[]>([]);
+  const { composers, setComposers, activeComposer, setActiveComposer } = dock;
   const visibleComposers = composers.filter(entry => entry.review || entry.tenant === tenantId);
   const [sendingComposers, setSendingComposers] = useState<Set<string>>(() => new Set());
-  const [activeComposer, setActiveComposer] = useState<string>();
   const activeEntry = visibleComposers.find(entry => entry.id === activeComposer) ?? visibleComposers[visibleComposers.length-1];
   const activeId = activeEntry?.id;
   const backgroundInert = compact && !!activeId;
@@ -141,15 +138,29 @@ function InboxShell({ defaultTenantId }: { defaultTenantId: string }) {
   const reviewDrafts = useSavedReviewDrafts(tenantId);
   const draftJobCount = new Set(reviewDrafts.map(draft => draft.job)).size;
   const showDrafts = selectors.get('inbox') === 'drafts';
-  const showThreadList = !showDrafts && !!(matchPath('/jobs', location.pathname) || matchPath('/project/:projectId/jobs', location.pathname));
+  const showThreadList = !showDrafts && !!(matchPath('/jobs', location.pathname) || matchPath('/project/:projectId/jobs', location.pathname) || matchPath('/project/:projectId', location.pathname));
   const searchQuery = selectors.get('q') ?? '';
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   useEffect(() => setSearchDraft(searchQuery), [location.pathname, searchQuery]);
 
   useEffect(() => {
+    if (!authenticated) return;
     setCurrentProjectId(tenantId);
-    document.title = `cortex: tenant ${tenantId}`;
-  }, [tenantId, setCurrentProjectId]);
+    return () => setCurrentProjectId(null);
+  }, [authenticated, tenantId, setCurrentProjectId]);
+
+  useEffect(() => {
+    document.title = `cortex: ${projectName}`;
+  }, [projectName]);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    const controller = new AbortController();
+    getProject(tenantId, controller.signal).then(project => {
+      if (!controller.signal.aborted && project.id === tenantId && project.name) setMetadata(project);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [authenticated, tenantId]);
 
   useEffect(() => {
     const query = new URLSearchParams(location.search);
@@ -164,10 +175,6 @@ function InboxShell({ defaultTenantId }: { defaultTenantId: string }) {
   if (!authenticated) {
     return <LoginPage onLogin={() => setAuthenticated(true)} />;
   }
-
-  const applyTenant = (tenant: string) => {
-    navigate(reviewInboxPath(tenant.trim() || defaultTenantId, ''));
-  };
 
   const searchThreads = (query: string) => {
     const params = showThreadList ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -212,10 +219,14 @@ function InboxShell({ defaultTenantId }: { defaultTenantId: string }) {
           allowClear value={showThreadList ? searchQuery : searchDraft}
           onChange={event => showThreadList ? searchThreads(event.target.value) : setSearchDraft(event.target.value)}
           onPressEnter={() => { if (!showThreadList && searchDraft.trim()) searchThreads(searchDraft.trim()); }} />
+        <div className="project-header-control">
+          <Typography.Text strong className="project-header-name" title={projectName}>{projectName}</Typography.Text>
+          <Link className="project-switch" to="/projects" state={{ currentProject: tenantId }}>Switch project</Link>
+        </div>
         <div className="inbox-header-actions">
-          <Tooltip title="Runners" classNames={{ root: 'inbox-header-tooltip' }}><Link className="inbox-settings" aria-label="Runners" to={`/project/${encodeURIComponent(tenantId)}/runners`}><CloudServerOutlined /></Link></Tooltip>
-          <Tooltip title="Settings" classNames={{ root: 'inbox-header-tooltip' }}><Link className="inbox-settings" aria-label="Settings" to={`/project/${encodeURIComponent(tenantId)}/admin`}><SettingOutlined /></Link></Tooltip>
-          <AccountMenu tenant={tenantId} onSwitchTenant={applyTenant} onLogout={handleLogout} />
+          <Tooltip title="Runners" classNames={headerTooltipClassNames}><Link className="inbox-settings" aria-label="Runners" to={`/project/${encodeURIComponent(tenantId)}/runners`}><CloudServerOutlined /></Link></Tooltip>
+          <Tooltip title="Settings" classNames={headerTooltipClassNames}><Link className="inbox-settings" aria-label="Settings" to={`/project/${encodeURIComponent(tenantId)}/admin`}><SettingOutlined /></Link></Tooltip>
+          <AccountMenu onLogout={handleLogout} />
         </div>
       </Header>
       <Layout className="app-body" {...backgroundProps}>
@@ -226,8 +237,8 @@ function InboxShell({ defaultTenantId }: { defaultTenantId: string }) {
         }}>{navigation}</Drawer>
           : <Sider className="desktop-navigation" width={sidebarWidth} collapsedWidth={railWidth} collapsed={rail} theme="light" trigger={null}>{navigation}</Sider>}
         <Content className="app-content">
-          <Routes key={initialTenantId(location.search, location.pathname, defaultTenantId)}>
-            <Route path="/" element={<Navigate to={reviewInboxPath(tenantId, '')} replace />} />
+          <Routes key={tenantId}>
+            <Route path="/project/:projectId/" element={showDrafts ? draftsPage : <JobsRoute fallbackProjectId={tenantId} />} />
             <Route path="/jobs" element={showDrafts ? draftsPage : <JobsListPage key={tenantId} projectId={tenantId} />} />
             <Route path="/project/:projectId/jobs" element={showDrafts ? draftsPage : <JobsRoute fallbackProjectId={tenantId} />} />
             <Route path="/project/:projectId/goals" element={<Navigate to={`/project/${encodeURIComponent(tenantId)}/jobs`} replace />} />

@@ -2,6 +2,7 @@ package cortex
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"io/fs"
@@ -20,6 +21,7 @@ import (
 	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"github.com/colony-2/colony2/server/internal/webdist"
 	"github.com/colony-2/jobdb/pkg/jobdb"
+	"github.com/colony-2/jobdb/pkg/jobdb/projectcatalog"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/remote"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/sqlite"
 	jobworkflow "github.com/colony-2/jobdb/pkg/workflow"
@@ -217,20 +219,32 @@ func TestRetainedWaitKeepsExactProducer(t *testing.T) {
 
 func TestIndependentRestartLostResponseSQLiteHTTP(t *testing.T) {
 	ctx := testjobdb.Context(context.Background())
-	runtime, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "restart.db"), Projects: testjobdb.Projects("restart-receipt")})
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "restart.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	db.SetMaxOpenConns(1)
+	runtime, err := sqlite.New(db)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, runtime.Close(ctx)) })
+	const projectID, foreignProjectID = "c2", "0"
+	admin := jobdb.WithProjectAdministration(ctx, func(context.Context) error { return nil })
+	inventory, err := sqlite.InspectProjectInstallation(admin, db, projectcatalog.InstallationDigest([]byte("isolated restart fixture")))
+	require.NoError(t, err)
+	require.NoError(t, sqlite.InstallProjectCatalog(admin, db, inventory, []projectcatalog.Seed{
+		{ID: projectID, Name: projectID},
+		{ID: foreignProjectID, Name: foreignProjectID},
+	}))
 	backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(runtime)))
 	t.Cleanup(backend.Close)
 	server, err := NewRemoteServer(Config{WorkingDir: writeC2JConfig(t), JobDBURL: backend.URL})
 	require.NoError(t, err)
 	api := httptest.NewServer(testjobdb.Handler(server))
 	t.Cleanup(api.Close)
-	const project = "/api/projects/restart-receipt"
+	const project = "/api/projects/" + projectID
 	postJSON[jobdb.Cell](t, api.URL+project+"/cells", map[string]string{"name": "platform", "repo": "github.com/acme/platform"})
 	postJSON[recipejob.RecipeJob](t, api.URL+project+"/jobs", map[string]any{"job_id": "exact-source", "cell": "platform", "inputs": map[string]any{"prompt": "Retain the original inputs"}})
-	completePrimaryFixture(t, runtime, "restart-receipt", "exact-source", "failed_app")
-	source := jobdb.JobKey{TenantId: "restart-receipt", JobId: "exact-source"}
+	completePrimaryFixture(t, runtime, projectID, "exact-source", "failed_app")
+	source := jobdb.JobKey{TenantId: projectID, JobId: "exact-source"}
 	sourceState := func() string {
 		t.Helper()
 		info, err := runtime.GetJob(ctx, source)
@@ -269,7 +283,7 @@ func TestIndependentRestartLostResponseSQLiteHTTP(t *testing.T) {
 	const payload = `{"request_id":"lost-response","intent":"independent","chapter_ordinal":0}`
 	allowed := getJSON[recipejob.RecipeJob](t, api.URL+project+"/jobs/"+source.JobId)
 	require.Equal(t, source.JobId, allowed.JobID)
-	foreign := api.URL + "/api/projects/other/jobs/" + source.JobId
+	foreign := api.URL + "/api/projects/" + foreignProjectID + "/jobs/" + source.JobId
 	readDenied, err := http.Get(foreign)
 	require.NoError(t, err)
 	readDenied.Body.Close()

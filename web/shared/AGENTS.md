@@ -7,7 +7,8 @@ React app.
 This package should stay independent of the retired OpenAPI-generated client
 and the removed UI packages. Keep API calls aligned with the Go Cortex server:
 
-- `/api/projects?tenantId=...`
+- `/api/projects` (paginated GET and idempotent create POST)
+- `/api/projects/:projectId` (GET catalog metadata)
 - `/api/projects/:projectId/cells` (paginated GET and create POST)
 - `/api/projects/:projectId/cells/:cellId`
 - `/api/projects/:projectId/jobs`
@@ -15,7 +16,7 @@ and the removed UI packages. Keep API calls aligned with the Go Cortex server:
 - `/api/projects/:projectId/user-inputs/...`
 - `/api/projects/:projectId/admin` and `/admin/:kind` (tenant settings and existing cell hook overrides)
 
-`projectId` values are JobDB tenant IDs in the current UI.
+`projectId` values are immutable JobDB project IDs (retained as tenant keys for scoped resources).
 
 ## Commands
 

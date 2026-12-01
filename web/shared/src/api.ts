@@ -2,6 +2,7 @@ import type {
   CortexCell, ListCellsResponse, ListCellsOptions, CreateCellRequest, SubmittedJob,
   ListRecipeJobsResponse,
   Project,
+  ProjectPage,
   RecipeJob,
   RecipeJobStatus,
   RecipeJobFilterStatus,
@@ -26,11 +27,20 @@ async function handleResponse(response: Response, operation: string) {
   return response;
 }
 
-export async function listProjects(tenantId?: string): Promise<Project[]> {
-  const query = tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : '';
-  const response = await fetch(`${API_BASE}/projects${query}`);
-  await handleResponse(response, 'List projects');
-  return response.json();
+export async function listProjects(pageToken?: string, signal?: AbortSignal): Promise<ProjectPage> {
+  const query = pageToken ? `?${new URLSearchParams({ pageToken })}` : '';
+  return (await handleResponse(await fetch(`${API_BASE}/projects${query}`, { signal }), 'List projects')).json();
+}
+
+export async function getProject(id: string, signal?: AbortSignal): Promise<Project> {
+  return (await handleResponse(await fetch(`${API_BASE}/projects/${encodeURIComponent(id)}`, { signal }), 'Get project')).json();
+}
+
+export async function createProject(name: string, requestId: string, signal?: AbortSignal): Promise<Project> {
+  const response = await fetch(`${API_BASE}/projects`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, requestId }), signal,
+  });
+  return (await handleResponse(response, 'Create project')).json();
 }
 
 export async function listCells(projectId: string, options: ListCellsOptions = {}): Promise<ListCellsResponse> {

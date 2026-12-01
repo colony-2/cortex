@@ -16,7 +16,7 @@ import (
 	jobworkflow "github.com/colony-2/jobdb/pkg/workflow"
 )
 
-const defaultTenantID = "1"
+const defaultTenantID = "c2"
 const DefaultPulseURL = "http://localhost:8080"
 
 type Config struct {
@@ -53,6 +53,7 @@ type Server struct {
 	inputs         inputRuntime
 	history        input.HistoryService
 	cells          jobdb.CellRuntime
+	catalog        projectCatalog
 	configuration  jobdb.ConfigurationAdmin
 	secretAdmin    secretAdmin
 	logger         *slog.Logger

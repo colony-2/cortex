@@ -14,6 +14,7 @@ import (
 	"github.com/colony-2/c2j/pkg/jobdbschema"
 	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb"
+	"github.com/colony-2/jobdb/pkg/jobdb/projectcatalog"
 	runtimecore "github.com/colony-2/jobdb/pkg/jobdb/runtime/core"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/sqlite"
 	jobworkflow "github.com/colony-2/jobdb/pkg/workflow"
@@ -31,12 +32,20 @@ func TestInputArtifactsNonzeroStartNativeHTTP(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	runtime, err := sqlite.New(db, sqlite.WithProjects(testjobdb.Projects("retained")))
+	runtime, err := sqlite.New(db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer runtime.Close(context.Background())
-	engine, err := jobworkflow.NewEngineBuilder().WithRuntime(runtime).WithWorkerTenantId("retained").BuildEngine()
+	admin := jobdb.WithProjectAdministration(context.Background(), func(context.Context) error { return nil })
+	installInventory, err := sqlite.InspectProjectInstallation(admin, db, projectcatalog.InstallationDigest([]byte("isolated SQLite fixture")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlite.InstallProjectCatalog(admin, db, installInventory, []projectcatalog.Seed{{ID: "c2", Name: "c2"}}); err != nil {
+		t.Fatal(err)
+	}
+	engine, err := jobworkflow.NewEngineBuilder().WithRuntime(runtime).WithWorkerTenantId("c2").BuildEngine()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +56,7 @@ func TestInputArtifactsNonzeroStartNativeHTTP(t *testing.T) {
 	s.chapters = runtime
 	api := httptest.NewServer(testjobdb.Handler(s))
 	defer api.Close()
-	base := api.URL + "/api/projects/retained"
+	base := api.URL + "/api/projects/c2"
 	postJSON[jobdb.Cell](t, base+"/cells", map[string]string{"name": "self", "repo": "github.com/acme/self"})
 	contents := map[string]string{"docs/brief 雪 ?#%.md": "# Native retained input\n", "nested/raw.bin": "\x00\xff\x01", "empty": ""}
 	var artifacts []jobdb.Artifact
@@ -55,8 +64,8 @@ func TestInputArtifactsNonzeroStartNativeHTTP(t *testing.T) {
 		artifacts = append(artifacts, jobdb.NewArtifactFromBytes(name, []byte(data)))
 	}
 	ctx := testjobdb.Context(context.Background())
-	key := jobdb.JobKey{TenantId: "retained", JobId: "nonzero"}
-	_, err = s.engine.SubmitJob(ctx, jobdb.SubmitJob{TenantId: key.TenantId, JobID: key.JobId, JobType: "recipe", Cell: "self", CellRepo: "github.com/acme/self", Data: jobdb.NewTaskDataOrPanic(map[string]any{"tenantId": "retained", "cell": "self", "recipe": "test", "context": map[string]any{}, "inputs": map[string]any{"documents": map[string]any{"empty": map[string]any{"kind": "stored", "stored": map[string]any{"key": map[string]any{"jobId": "nonzero", "taskOrdinal": 1, "name": "empty"}}}}, "unrelated": "excluded"}}, artifacts...)})
+	key := jobdb.JobKey{TenantId: "c2", JobId: "nonzero"}
+	_, err = s.engine.SubmitJob(ctx, jobdb.SubmitJob{TenantId: key.TenantId, JobID: key.JobId, JobType: "recipe", Cell: "self", CellRepo: "github.com/acme/self", Data: jobdb.NewTaskDataOrPanic(map[string]any{"tenantId": key.TenantId, "cell": "self", "recipe": "test", "context": map[string]any{}, "inputs": map[string]any{"documents": map[string]any{"empty": map[string]any{"kind": "stored", "stored": map[string]any{"key": map[string]any{"jobId": "nonzero", "taskOrdinal": 1, "name": "empty"}}}}, "unrelated": "excluded"}}, artifacts...)})
 	if err != nil {
 		t.Fatal(err)
 	}

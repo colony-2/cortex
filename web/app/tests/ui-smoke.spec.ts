@@ -1,4 +1,4 @@
-import { jobIdentity, mockCells, cellFixture } from './helpers/cells';
+import { jobIdentity, mockCells } from './helpers/cells';
 import { test, expect } from '@playwright/test';
 
 const sampleJobs = {
@@ -40,7 +40,7 @@ test.describe('UI smoke (mocked API)', () => {
       } as any;
     });
 
-    await page.route('**/api/projects', route => route.fulfill({ json: [{ tenant_id: '1' }] }));
+    await page.route('**/api/projects/1', route => route.fulfill({ json: { id: '1', name: 'Smoke project' } }));
     await mockCells(page, ['platform', 'api']);
 
     await page.route(/\/api\/projects\/[^/]+\/jobs(\?.*)?$/, async (route) => {
@@ -70,7 +70,7 @@ test.describe('UI smoke (mocked API)', () => {
 
     await page.goto('/project/1/jobs');
 
-    await expect(page).toHaveTitle(/cortex: tenant 1/);
+    await expect(page).toHaveTitle('cortex: Smoke project');
     await expect(page.getByRole('heading', { name: 'All' })).toBeVisible();
     await expect(page.locator('.inbox-job-title').filter({ hasText: 'Build the platform' })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Jobs' }).getByText('Running', { exact: true })).toBeVisible();

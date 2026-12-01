@@ -4,6 +4,7 @@ import { APIError, cancelJob, archiveJob, getJob, DEFAULT_CANCELLATION_REASON, c
 
 import { isFinishedJob, type JobStatusInput } from '../utils/jobStatus';
 import { useComposerViewport } from '../hooks/useComposerViewport';
+import { useCompact } from '../hooks/useCompact';
 
 export type JobAction = 'cancel' | 'archive';
 
@@ -27,6 +28,7 @@ interface Props {
 // filtering, selection, or a background list refresh.
 export default function JobActionDialog({ projectId, jobIds, action, onClose, onComplete, onFailure, onBusyChange, scopeText, onSettled, focusFallback, disabled = false, immediate = false, job }: Props) {
   const viewportStyle = useComposerViewport('.job-action-dialog');
+  const compact = useCompact();
   const trigger = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => () => {
     if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
@@ -114,6 +116,7 @@ export default function JobActionDialog({ projectId, jobIds, action, onClose, on
   if (immediate && !failures.length) return <span role="status" aria-live="polite">Archiving jobs…</span>;
 
   return <Modal open zIndex={1100} className="job-action-dialog" wrapClassName="job-action-dialog-wrap" style={viewportStyle}
+    transitionName={compact ? '' : undefined}
     title={failures.length ? `${verb} failed jobs` : `${label}?`} okText={label} cancelText={failures.length ? "Close" : "Keep jobs"}
     onOk={submit} onCancel={onClose} closable={!busy} maskClosable={!busy} keyboard={!busy}
     okButtonProps={{ danger: true, loading: busy, disabled: disabled || busy || resolving || !!statusError || !!sizeError || !pending.length, 'aria-label': label }}

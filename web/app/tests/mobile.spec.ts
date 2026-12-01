@@ -28,7 +28,7 @@ test.beforeEach(async ({ page, context, baseURL }) => {
       close() {} addEventListener() {} removeEventListener() {}
     };
   });
-  await page.route('**/api/projects', route => route.fulfill({ json: [{ ...jobIdentity, tenant_id: 'phone' }] }));
+  await page.route('**/api/projects/phone', route => route.fulfill({ json: { id: 'phone', name: 'Phone' } }));
   await mockCells(page, ['platform', 'api']);
   await page.route(/\/api\/projects\/[^/]+\/user-inputs\/pending$/, route => route.fulfill({ json: [] }));
   await page.route(/\/api\/projects\/[^/]+\/jobs(?:\?.*)?$/, route => { const names = new URL(route.request().url()).searchParams.getAll('cellNames'); return route.fulfill({ json: { jobs: jobs.filter(job => !names.length || names.includes(job.cell_name)) } }); });
@@ -132,6 +132,7 @@ test.describe('native browser zoom',()=>{
 for(const width of [320,390,768,1440]) test(`ENV exact-job tab retains full requirements through failed Trace at ${width}px`,async({page},info)=>{
   await page.setViewportSize({width,height:1000});const reads=await routeEnvironment(page);
   await page.goto('/project/env/jobs/long/story?tab=env');
+  await expect(page).toHaveTitle('cortex: Environment');
   await expect(page.getByRole('tab',{name:'Execution',exact:true})).toHaveAttribute('aria-selected','true');
   await expect(page.getByText(longBase,{exact:true})).toBeVisible();
   await expect(page.getByText('0.5 cores',{exact:true})).toBeVisible();

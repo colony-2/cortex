@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { jobIdentity, mockCells } from './helpers/cells';
-import { openTenantSwitcher } from './helpers/inbox';
+import { switchProject } from './helpers/inbox';
 
 for (const width of [1440, 390]) test(`Reviews inbox search, sorting, and live updates at ${width}px`, async ({ page, context, baseURL }) => {
   await page.setViewportSize({ width, height: 1000 });
@@ -87,10 +87,8 @@ for (const width of [1440, 390]) test(`Reviews inbox search, sorting, and live u
   await expect(items).toHaveCount(1);
   await expect(items.first()).toContainText('Replacement project review');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-  const tenant = await openTenantSwitcher(page);
-  await tenant.fill('other');
-  await tenant.press('Enter');
-  await expect(page).toHaveURL('/project/other/jobs?inbox=reviews');
+  await switchProject(page, 'other');
+  await expect(page).toHaveURL('/project/other/');
   await expect(search).toHaveValue('');
   await expect(items).toHaveCount(0);
 });

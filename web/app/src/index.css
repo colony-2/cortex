@@ -430,8 +430,6 @@ body:has(.tree-phone) { overflow: hidden; }
 
 .account-dropdown { max-width: calc(100vw - 24px); width: 300px; }
 .account-email { display: block; overflow-wrap: anywhere; white-space: normal; user-select: text; color: #595959; }
-.account-tenant-form { display:grid; gap:8px; padding:14px; background:white; border-radius:8px; box-shadow:0 6px 20px #172a4633; }
-.account-tenant-form > div { display:flex; gap:8px; }
 .build-identity dl { margin: 0 0 20px; }
 .build-identity dl > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 12px; margin: 8px 0; }
 .build-identity dt { color: #595959; }

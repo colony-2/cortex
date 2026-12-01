@@ -40,7 +40,7 @@ test.describe('Console cleanliness', () => {
       } as any;
     });
 
-    await page.route('**/api/projects', route => route.fulfill({ json: [{ tenant_id: '1' }] }));
+    await page.route('**/api/projects/1', route => route.fulfill({ json: { id: '1', name: '1' } }));
     await mockCells(page, ['platform', 'api']);
 
     await page.route(/\/api\/projects\/[^/]+\/jobs(\?.*)?$/, async (route) => {
@@ -70,7 +70,7 @@ test.describe('Console cleanliness', () => {
 
     await page.goto('/project/1/jobs');
 
-    await expect(page).toHaveTitle(/cortex: tenant 1/);
+    await expect(page).toHaveTitle('cortex: 1');
     await expect(page.getByRole('heading', { name: 'All' })).toBeVisible();
     await expect(page.locator('.inbox-job-title').filter({ hasText: 'Build the platform' })).toBeVisible();
 

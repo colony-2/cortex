@@ -62,7 +62,7 @@ test('CX-01 CX-02 CX-03 desktop size and phone takeover preserve one draft acros
       outside: [...document.querySelectorAll('body *')].flatMap(el => {
         const r = el.getBoundingClientRect(), css = getComputedStyle(el);
         return r.width && (r.x < 0 || r.right > innerWidth) && css.visibility !== 'hidden'
-          ? [{ tag: el.tagName, className: el.className, x: r.x, right: r.right, width: r.width }] : [];
+          ? [{ tag: el.tagName, className: el.className, text: el.textContent?.slice(0, 100), x: r.x, y: r.y, right: r.right, width: r.width }] : [];
       }),
     }));
     if (layout.scrollWidth > layout.width) await attachJSON(testInfo, `overflow-${layout.width}`, layout);
@@ -120,6 +120,7 @@ test('CX-04 CX-06 long content scrolls under reachable actions and Escape restor
   await openCompose(page);
   const opener = page.getByRole('button', { name: 'Open navigation', exact: true });
   const dialog = page.getByRole('region', { name: 'New message' });
+  await expect(page.locator('.ant-drawer-content-wrapper')).toBeHidden();
   await dialog.getByLabel('Message', { exact: true }).fill('A long prompt\n'.repeat(90));
   const footer = dialog.locator('footer');
   const header = dialog.locator('header');

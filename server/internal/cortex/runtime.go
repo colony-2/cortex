@@ -35,6 +35,7 @@ func NewRemoteServer(cfg Config) (*Server, error) {
 	}
 	server, err := NewServer(cfg, jobdbschema.WorkflowEngine{Engine: engine, Registry: runtime})
 	if err == nil {
+		server.catalog = clientRuntime
 		server.documentClient = client
 		server.jobDeletion = runtime
 		server.chapters = runtime
@@ -89,6 +90,7 @@ func NewUITestServerWithRuntime(cfg Config, runtime *toy.Runtime) (*Server, erro
 	server, err := NewServer(cfg, jobdbschema.WorkflowEngine{Engine: engine, Registry: runtime})
 	if err == nil {
 		server.router = testjobdb.Handler(server.router)
+		server.catalog = runtime
 		server.jobDeletion = runtime
 		server.chapters = runtime
 		server.leaseEvents = runtime

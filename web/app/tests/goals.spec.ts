@@ -10,7 +10,10 @@ import { inboxFolder, storyAction } from './helpers/inbox';
 test.beforeEach(async ({page}, info) => {
   if (info.project.name === 'goals-runtime') return;
   await page.addInitScript(() => { (window as any).EventSource = class { readyState=1; close(){} addEventListener(){} removeEventListener(){} }; });
-  await page.route('**/api/projects', route=>route.fulfill({json:[{tenant_id:'copy'}]}));
+  await page.route(url => /^\/api\/projects\/(copy|flat|search|archive-ui)$/.test(url.pathname), route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
+    return route.fulfill({ json: { id, name: id } });
+  });
   await page.route('**/user-inputs/pending', route=>route.fulfill({json:[]}));
 });
 
@@ -222,9 +225,15 @@ for (const width of [1440, 390]) {
     expect(changes.slice(0, 2).sort()).toEqual(['failed', 'finished']);
     expect(changes.slice(2)).toEqual(['failed']);
     await page.getByRole('checkbox',{name:'Select job ready',exact:true}).check();
-    await archive.click();await expect(dialog).toBeVisible();
-    await dialog.getByRole('button',{name:'Keep jobs'}).click();
-    await expect(archive).toBeFocused();expect(changes).toHaveLength(3);
+    await archive.click();
+    const keepJobs = dialog.getByRole('button', { name: 'Keep jobs', exact: true });
+    await expect(keepJobs).toBeInViewport({ ratio: 1 });
+    await keepJobs.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(archive).toBeEnabled();
+    await expect(archive).toBeFocused();
+    await expect(page.getByRole('checkbox', { name: 'Select job ready', exact: true })).toBeChecked();
+    expect(changes).toHaveLength(3);
     await inboxFolder(page,'Archive');await expect(page.locator('.inbox-job-row')).toHaveCount(2);
     await expect(page.getByRole('button',{name:'Archive selected'})).toHaveCount(0);
   });

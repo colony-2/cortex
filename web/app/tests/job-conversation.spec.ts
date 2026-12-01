@@ -16,7 +16,7 @@ test.beforeEach(async ({ page, context, baseURL }) => {
     if (url.pathname.endsWith('/conversation')) return route.fulfill({ json: { activity:{availability:'available',value:{...jobIdentity,tenant_id:'demo',job_id:'job',status:'COMPLETED',store:'ARCHIVED'}},final_documents:{availability:'available',value:{job_id:'job',state:'empty'}}, tenant_id: 'demo', job_id: 'job', entries: [], snapshot_token: 'snapshot', completeness: 'partial' } });
     if (url.pathname.endsWith('/final-documents')) return route.fulfill({json:{job_id:'job',manifest_id:'none',state:'absent',documents:[]}});
     if (url.pathname.endsWith('/conversation/entry')) return route.fulfill({ status: 404, json: { error: 'Not retained', code: 'history_not_found' } });
-    if (url.pathname === '/api/projects') return route.fulfill({ json: [{ tenant_id: 'demo' }] });
+    if (url.pathname === '/api/projects/demo') return route.fulfill({ json: { id: 'demo', name: 'Demo' } });
     if (url.pathname.endsWith('/cells')) return route.fulfill({ json: { cells: [] } });
     if (url.pathname.endsWith('/jobs')) return route.fulfill({ json: { jobs: [] } });
     if (url.pathname.endsWith('/user-inputs/pending')) return route.fulfill({ json: [] });

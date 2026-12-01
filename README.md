@@ -242,7 +242,7 @@ npm (Node.js 14 or newer and `tar` required):
 ```sh
 npm install -g @colony2/cortex
 cortex version
-cortex --jobdb http://127.0.0.1:9047/c2 --working-dir /path/to/cell
+cortex --jobdb http://127.0.0.1:9047 --working-dir /path/to/cell
 ```
 
 The npm installer downloads the matching binary from
@@ -268,12 +268,11 @@ short flags use `-` (`-h` for help). `cortex serve` explicitly starts the server
 `cortex` with the same flags is equivalent. Use `cortex version` or
 `cortex --version` to identify the release. Source builds report `dev`.
 
-The JobDB URI includes the tenant, just like c2j:
+When starting Cortex, point it at the JobDB server without a tenant suffix:
 
 ```sh
-cortex serve --jobdb http://localhost:9047/c2
-# Or share the same environment setting with c2j:
-C2J_JOBDB=http://localhost:9047/c2 cortex
+cortex serve --jobdb http://localhost:9047
+C2J_JOBDB=http://localhost:9047 cortex
 ```
 
 Resolution follows `--jobdb`, then `C2J_JOBDB`, then the nearest ancestor
@@ -281,7 +280,7 @@ Resolution follows `--jobdb`, then `C2J_JOBDB`, then the nearest ancestor
 `ProjectConfig.JobDBURI` directly, including support for command-valued settings:
 
 ```yaml
-jobdb: http://localhost:9047/c2
+jobdb: http://localhost:9047/c2 # use a tenant suffix when this file is shared with c2j
 # Alternatively:
 # jobdb:
 #   command: your-command-that-prints-a-jobdb-uri
@@ -294,15 +293,29 @@ Run `cortex` from that cell or a subdirectory, or select the configuration direc
 with `--working-dir`. Cortex requires a remote HTTP(S) JobDB server; `embed:///`
 is not supported.
 
-For migration, `--jobdb-url` remains a deprecated alias accepting either the new
-URI or a server-only URL with `--tenant-id`. Legacy `JOBDB_URL` is used only when
+`--jobdb-url` remains a deprecated alias. Legacy `JOBDB_URL` is used only when
 neither a connection flag nor `C2J_JOBDB` is set, before consulting the config.
-`CORTEX_TENANT_ID` applies only to legacy server-only URLs (default `1`).
+Cortex accepts one legacy tenant suffix with a warning; the suffix, `--tenant-id`,
+and `CORTEX_TENANT_ID` do not select the browser project. These Cortex changes do
+not change c2j's tenant-scoped connection settings.
 
-Opening the UI uses the tenant in your configured JobDB URI. To override it,
-select a tenant in the header, use `/?tenantId=42`, or open a tenant route such as
-`/project/42/jobs`. The email screen records an identity cookie; it does not
-provide server-side authentication.
+`/` redirects to `/project/c2/`, the default project's All jobs inbox. Existing
+scoped links keep their IDs. Replace root bookmarks such as `/?tenantId=42`
+with `/project/42/`. **Switch project** opens the catalog; creating a project
+opens the new, permanent ID assigned by JobDB.
+
+Cortex uses the existing JobDB connection for the catalog, without adding
+credentials, a separate URL, or an enable flag. The JobDB host decides whether
+to allow catalog operations. Cortex's email cookie is not authentication and
+is not forwarded to JobDB. A denied request is distinct from an unavailable
+catalog; neither blocks Cortex startup or changes the ID used for scoped requests.
+
+Before adopting the catalog on a deployment that does not already have it,
+inventory the project IDs in the database and in external stores and links.
+Check that the target JobDB installer preserves every ID unchanged: `c2` is
+supported, but the historical Cortex default `1` is not supported by the
+pinned catalog. Stop the rollout if an ID cannot be preserved. Cortex does not
+install the catalog, seed projects, or remap IDs.
 
 ### Pulse runners
 
@@ -389,7 +402,7 @@ downloads enabled. The Go wrapper selects the version in [`.go-version`](.go-ver
 pnpm install --frozen-lockfile
 bash scripts/go.sh -C server mod download
 make build
-./build/cortex --jobdb http://127.0.0.1:9047/c2 --working-dir /path/to/cell
+./build/cortex --jobdb http://127.0.0.1:9047 --working-dir /path/to/cell
 ```
 
 `make build` builds the web packages, copies their output into the Go embed

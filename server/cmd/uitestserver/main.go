@@ -98,10 +98,17 @@ func sqliteFixtureHandler(next http.Handler) http.Handler {
 
 func browserFixtureHandler(jobdbHTTP, app http.Handler) http.Handler {
 	router := http.NewServeMux()
-	router.HandleFunc("POST /v1/projects", func(w http.ResponseWriter, r *http.Request) {
-		ctx := jobdb.WithProjectAdministration(r.Context(), func(context.Context) error { return nil })
-		jobdbHTTP.ServeHTTP(w, r.WithContext(ctx))
-	})
+	withCatalogAccess := func(handler http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := jobdb.WithProjectAdministration(r.Context(), func(context.Context) error { return nil })
+			handler.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+	router.Handle("POST /v1/projects", withCatalogAccess(jobdbHTTP))
+	router.Handle("GET /v1/projects", withCatalogAccess(jobdbHTTP))
+	router.Handle("GET /v1/projects/{id}", withCatalogAccess(jobdbHTTP))
+	router.Handle("GET /api/projects", withCatalogAccess(app))
+	router.Handle("GET /api/projects/{id}", withCatalogAccess(app))
 	router.Handle("/", app)
 	return router
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/colony-2/c2j/pkg/jobdbschema"
+	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/remote"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/toy"
@@ -48,9 +48,12 @@ func testTenantCellsAndRecipeJobs(t *testing.T, srv *Server) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	projects := getJSON[[]Project](t, ts.URL+"/api/projects")
-	if len(projects) != 1 || projects[0].TenantID != "1" {
-		t.Fatalf("projects = %#v, want tenant 1", projects)
+	for _, path := range []string{"/", "/?tenantId=1"} {
+		response := httptest.NewRecorder()
+		srv.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusFound || response.Header().Get("Location") != "/project/c2/" {
+			t.Fatalf("%s: got %d Location: %s", path, response.Code, response.Header().Get("Location"))
+		}
 	}
 
 	cells := getJSON[jobdb.ListCellsResponse](t, ts.URL+"/api/projects/42/cells")

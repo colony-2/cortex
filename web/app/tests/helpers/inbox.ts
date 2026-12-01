@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Route } from '@playwright/test';
 
 export async function storyAction(page: Page, name: string | RegExp, includeHidden = false) {
   return page.getByRole('group', { name: 'Job actions', exact: true, includeHidden })
@@ -28,10 +28,16 @@ export async function inboxFolder(page: Page, name: string) {
   if (await drawer.isVisible()) await drawer.click();
   await page.getByRole('navigation', { name: 'Inboxes' }).getByRole('link', { name, exact: true }).click();
 }
-export async function openTenantSwitcher(page: Page) {
-  await page.getByRole('button', { name: 'User account' }).click();
-  await page.getByRole('menuitem', { name: 'Switch tenant' }).click();
-  return page.getByRole('searchbox', { name: 'Tenant ID' });
+export async function switchProject(page: Page, id: string) {
+  const catalog = '**/api/projects';
+  const showProject = (route: Route) => route.fulfill({ json: { projects: [{ id, name: id }] } });
+  await page.route(catalog, showProject);
+  try {
+    await page.getByRole('link', { name: 'Switch project' }).click();
+    await page.getByRole('link', { name: `Open ${id}`, exact: true }).click();
+  } finally {
+    await page.unroute(catalog, showProject);
+  }
 }
 export async function openCompose(page: Page, recipient?: string) {
   await expect(page.getByRole('banner')).toBeVisible();

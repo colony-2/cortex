@@ -114,8 +114,8 @@ func (s *Server) buildRouter(inputService ops.ManagementService) http.Handler {
 	s.registerPulseRoutes(api)
 	api.HandleFunc("/build-info", s.handleBuildInfo).Methods(http.MethodGet, http.MethodOptions)
 	api.HandleFunc("/health", s.handleHealth).Methods(http.MethodGet, http.MethodOptions)
-	api.HandleFunc("/projects", s.handleListProjects).Methods(http.MethodGet, http.MethodOptions)
-	api.HandleFunc("/projects/{projectId}", s.handleGetProject).Methods(http.MethodGet, http.MethodOptions)
+	api.HandleFunc("/projects", s.handleProjectCatalog)
+	api.HandleFunc("/projects/{projectId}", s.handleProjectCatalog)
 	api.HandleFunc("/projects/{projectId}/cells", s.handleListCells).Methods(http.MethodGet, http.MethodOptions)
 	api.HandleFunc("/projects/{projectId}/cells", s.handleCreateCell).Methods(http.MethodPost, http.MethodOptions)
 	api.HandleFunc("/projects/{projectId}/cells/{cellId}", s.handleGetCell).Methods(http.MethodGet, http.MethodOptions)
@@ -170,6 +170,7 @@ func (s *Server) buildRouter(inputService ops.ManagementService) http.Handler {
 		r.HandleFunc(route.Path, route.Handler).Methods(route.Method, http.MethodOptions)
 	}
 
+	r.Handle("/", http.RedirectHandler("/project/c2/", http.StatusFound)).Methods(http.MethodGet, http.MethodHead)
 	if s.cfg.StaticFS != nil {
 		r.PathPrefix("/").Handler(spaHandler(s.cfg.StaticFS))
 	}

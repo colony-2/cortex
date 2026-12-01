@@ -43,34 +43,38 @@ func TestConnectionPrecedenceAndCobraCommands(t *testing.T) {
 		args      []string
 		env, want string
 	}{
-		{"root flag", []string{"--jobdb", "http://localhost:9047/flag"}, "http://localhost:9047/env", "flag"},
-		{"serve flag", []string{"serve", "--jobdb=http://localhost:9047/flag"}, "", "flag"},
-		{"inherited flag", []string{"--jobdb", "http://localhost:9047/flag", "serve"}, "", "flag"},
-		{"environment", []string{"serve"}, "http://localhost:9047/env", "env"},
-		{"project config", nil, "", "config"},
-		{"legacy URI", []string{"--jobdb-url", "http://localhost:9047/c2"}, "", "c2"},
-		{"legacy root", []string{"--jobdb-url", "http://localhost:9047", "--tenant-id", "old"}, "", "old"},
+		{"root flag", []string{"--jobdb", "http://flag:9047"}, "http://env:9047", "http://flag:9047"},
+		{"serve flag", []string{"serve", "--jobdb=http://flag:9047/"}, "", "http://flag:9047"},
+		{"inherited flag", []string{"--jobdb", "http://flag:9047", "serve"}, "", "http://flag:9047"},
+		{"environment", []string{"serve"}, "http://env:9047", "http://env:9047"},
+		{"project config", nil, "", "http://config:9047"},
+		{"legacy URI", []string{"--jobdb-url", "http://legacy:9047/c2"}, "", "http://legacy:9047"},
+		{"legacy root", []string{"--jobdb-url", "http://legacy:9047", "--tenant-id", "old"}, "", "http://legacy:9047"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cleanEnv(t)
-			root := configDir(t, "jobdb: http://localhost:9047/config\n")
+			root := configDir(t, "jobdb: http://config:9047\n")
 			t.Setenv("C2J_JOBDB", tc.env)
 			called := false
 			cmd := newCommand(Options{}, func(_ *cobra.Command, cfg cortex.Config) error {
 				called = true
-				if cfg.JobDBURL != "http://localhost:9047" || cfg.DefaultTenantID != tc.want {
+				if cfg.JobDBURL != tc.want || cfg.DefaultTenantID != "" {
 					t.Fatalf("resolved config: %+v", cfg)
 				}
 				return nil
 			})
 			cmd.SetOut(io.Discard)
-			cmd.SetErr(io.Discard)
+			var warnings bytes.Buffer
+			cmd.SetErr(&warnings)
 			cmd.SetArgs(append(tc.args, "--working-dir", root))
 			if err := cmd.Execute(); err != nil {
 				t.Fatal(err)
 			}
 			if !called {
 				t.Fatal("server was not started")
+			}
+			if tc.name == "legacy URI" && !strings.Contains(warnings.String(), "ignoring the legacy tenant path") {
+				t.Fatalf("legacy warning missing: %s", warnings.String())
 			}
 		})
 	}
@@ -106,19 +110,19 @@ func TestPulseControllerAddress(t *testing.T) {
 func TestUsesC2JConfigDiscoveryAndCommandResolution(t *testing.T) {
 	cleanEnv(t)
 	root := configDir(t, "jobdb:\n  command: cat connection.txt\n")
-	if err := os.WriteFile(filepath.Join(root, "connection.txt"), []byte("http://localhost:9047/from-command\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "connection.txt"), []byte("http://from-command:9047\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	nested := filepath.Join(root, "nested", "directory")
 	if err := os.MkdirAll(nested, 0755); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := resolveConnection(testjobdb.Context(context.Background()), cortex.Config{WorkingDir: nested}, "", "")
+	cfg, _, err := resolveConnection(testjobdb.Context(context.Background()), cortex.Config{WorkingDir: nested}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.DefaultTenantID != "from-command" {
-		t.Fatalf("tenant = %q", cfg.DefaultTenantID)
+	if cfg.JobDBURL != "http://from-command:9047" {
+		t.Fatalf("JobDB URL = %q", cfg.JobDBURL)
 	}
 }
 
@@ -127,25 +131,24 @@ func TestOverridesDoNotEvaluateConfigCommands(t *testing.T) {
 	root := configDir(t, "jobdb:\n  command: exit 99\n")
 	for _, explicit := range []string{"http://localhost:9047/flag", ""} {
 		t.Setenv("C2J_JOBDB", "http://localhost:9047/env")
-		if _, err := resolveConnection(testjobdb.Context(context.Background()), cortex.Config{WorkingDir: root}, explicit, ""); err != nil {
+		if _, _, err := resolveConnection(testjobdb.Context(context.Background()), cortex.Config{WorkingDir: root}, explicit, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
 	t.Setenv("C2J_JOBDB", "")
-	if _, err := resolveConnection(testjobdb.Context(context.Background()), cortex.Config{WorkingDir: root}, "", ""); err == nil {
+	if _, _, err := resolveConnection(testjobdb.Context(context.Background()), cortex.Config{WorkingDir: root}, "", ""); err == nil {
 		t.Fatal("config command failure was ignored")
 	}
 }
 
 func TestInvalidTargetsAndFlagsFailBeforeServing(t *testing.T) {
 	for _, args := range [][]string{
-		{"--jobdb", "http://localhost:9047"}, {"--jobdb", "http://localhost:9047/a/b"},
+		{"--jobdb", "http://localhost:9047/a/b"},
 		{"--jobdb", "http://localhost:9047/a%2Fb"}, {"--jobdb", "http://user:secret@localhost/c2"},
 		{"--jobdb", "http://localhost/c2?token=secret"}, {"--jobdb", "http://localhost/c2#fragment"},
 		{"--jobdb", "embed:///"}, {"--jobdb", "ftp://localhost/c2"},
 		{"-jobdb", "http://localhost/c2"}, {"serve", "unexpected"}, {"unknown"},
 		{"--jobdb", "http://localhost/c2", "--jobdb-url", "http://localhost"},
-		{"--jobdb", "http://localhost/c2", "--tenant-id", "other"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			cleanEnv(t)
@@ -177,7 +180,7 @@ func TestHelpAndVersionDoNotRequireConfig(t *testing.T) {
 	}
 }
 
-func TestTenantURIReachesRealJobDBEndpoints(t *testing.T) {
+func TestBareOriginReachesScopedJobDBEndpoints(t *testing.T) {
 	cleanEnv(t)
 	jobdb := httptest.NewServer(testjobdb.Handler(remote.NewServer(toy.New(toy.WithProjects(testjobdb.Projects("c2"))))))
 	defer jobdb.Close()
@@ -186,19 +189,16 @@ func TestTenantURIReachesRealJobDBEndpoints(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for _, path := range []string{"/api/projects", "/api/projects/c2/jobs", "/api/projects/c2/user-inputs/pending"} {
+		for _, path := range []string{"/api/projects/c2/jobs", "/api/projects/c2/user-inputs/pending"} {
 			response := httptest.NewRecorder()
 			server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 			if response.Code != 200 {
 				t.Fatalf("%s: %d %s", path, response.Code, response.Body.String())
 			}
-			if path == "/api/projects" && !strings.Contains(response.Body.String(), `"tenant_id":"c2"`) {
-				t.Fatalf("default tenant missing: %s", response.Body.String())
-			}
 		}
 		return nil
 	})
-	cmd.SetArgs([]string{"--jobdb", jobdb.URL + "/c2"})
+	cmd.SetArgs([]string{"--jobdb", jobdb.URL})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}

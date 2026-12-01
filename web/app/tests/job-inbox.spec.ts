@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { authorizeV2, reviewV2BrowserFixture, v2Selected } from './helpers/reviewV2';
 import { cellFixture } from './helpers/cells';
-import { openTenantSwitcher } from './helpers/inbox';
+import { switchProject } from './helpers/inbox';
 import { jobStatusValue } from '../src/utils/jobStatus';
 
 async function dropFiles(target: Locator, ...names: string[]) {
@@ -617,10 +617,8 @@ test('attachment drops in inline and popped-out replies survive navigation', asy
   await page.getByRole('navigation', { name: 'Inboxes' }).getByRole('link', { name: 'All', exact: true }).click();
   await expect(docked.getByLabel(field, { exact: true })).toHaveValue(feedback);
   await expect(page.getByRole('link', { name: 'platform: Make reviews easier to read', exact: true }).getByText('Draft', { exact: true })).toBeVisible();
-  const tenantField = await openTenantSwitcher(page);
-  await tenantField.fill('other');
-  await tenantField.press('Enter');
-  await expect(page).toHaveURL('/project/other/jobs?inbox=reviews');
+  await switchProject(page, 'other');
+  await expect(page).toHaveURL('/project/other/');
   await expect(docked.getByLabel(field, { exact: true })).toHaveValue(feedback);
   await docked.getByRole('button', { name: 'Maximize composer', exact: true }).click();
   await expect(docked).toHaveClass(/maximized/);

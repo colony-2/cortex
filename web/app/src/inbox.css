@@ -1,14 +1,32 @@
 /* The inbox shell deliberately shares the existing tenant and review services. */
 .app-shell { background:#f6f8fc; color:#202b3d; }
 .app-shell .app-header.ant-layout-header {
- display:grid; grid-template-columns:var(--inbox-sidebar-width) minmax(0, 1fr) auto;
+ display:grid; grid-template-columns:var(--inbox-sidebar-width) minmax(0, 1fr) fit-content(min(300px, 30vw)) auto;
  background:#f6f8fc; border:0; height:64px; padding:8px 16px 8px 0; gap:0;
 }
 .app-shell .app-brand { color:#233c57; font-size:22px; letter-spacing:-.5px; padding-inline:12px; gap:8px; }
-.inbox-rail .app-brand { padding-inline:4px; gap:2px; font-size:16px; }
+.inbox-rail .app-brand { padding-inline:2px; gap:2px; font-size:14px; white-space:nowrap; }
 .inbox-rail .inbox-navigation-toggle.ant-btn { width:24px; }
 .inbox-header-actions { display:flex; align-items:center; gap:4px; padding-inline-start:12px; }
 .ant-tooltip.inbox-header-tooltip { position:fixed; }
+.project-header-control { display:flex; align-items:center; gap:8px; min-width:0; padding-inline:12px; }
+.project-header-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.project-switch { display:inline-flex; align-items:center; flex:none; min-height:32px; box-sizing:border-box; padding:4px 12px; border:1px solid #cdd8e6; border-radius:6px; color:#264762; background:white; line-height:1.4; }
+.project-switch:hover,.project-switch:focus-visible { border-color:#1677ff; color:#0958d9; }
+.projects-shell { min-height:100vh; color:#202b3d; background:#f6f8fc; }
+.projects-shell > header { padding:12px 24px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #dce3ed; }
+.projects-shell > header strong { color:#233c57; font-size:22px; }
+.projects-page { max-width:840px; margin:auto; padding:24px 16px 48px; }
+.projects-title-row { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-block:16px; }
+.projects-title-row h1 { margin:0; }
+.projects-title-row p { margin:4px 0 0; color:#526174; }
+.project-list { padding:0; list-style:none; border:1px solid #dce3ed; border-radius:8px; background:white; }
+.project-list li { display:flex; align-items:center; gap:8px; padding:12px; }
+.project-list li + li { border-top:1px solid #dce3ed; }
+.project-list li > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+.project-list code { display:block; color:#526174; }
+.project-empty { padding:24px; border:1px solid #dce3ed; border-radius:8px; background:white; }
+#project-create-error { color:#a8071a; }
 @media (min-width:768px) {
  html:has(.app-shell) { scroll-padding-top:64px; }
  .app-shell .app-header.ant-layout-header { position:sticky; top:0; z-index:35; }
@@ -159,8 +177,11 @@
  .app-shell .desktop-navigation.ant-layout-sider { display:none; }
  .app-shell .app-brand { font-size:18px; padding:0; }
  .inbox-header-actions { grid-row:1; grid-column:2; padding:0; }
- .inbox-thread-search.ant-input-affix-wrapper { grid-row:2; grid-column:1 / -1; max-width:none; }
  .app-shell .desktop-navigation.ant-layout-sider { display:none; }
+ .project-header-control { grid-row:2; grid-column:1 / -1; padding:0; }
+ .inbox-thread-search.ant-input-affix-wrapper { grid-row:3; grid-column:1 / -1; max-width:none; }
+ .project-list li { flex-wrap:wrap; }
+ .project-list li > div { flex-basis:100%; }
  .app-shell .app-content { border-radius:0; }
  .ant-drawer-body:has(.inbox-navigation) { padding:8px; overflow:hidden; }
  .inbox-navigation { height:100%; }
