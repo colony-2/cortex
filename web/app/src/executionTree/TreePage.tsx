@@ -2,14 +2,16 @@ import { jobPath } from '../components/JobWaitLinks';
 import { JobActionIcons } from '../components/JobActionIcons';
 import RestartJobDialog from '../components/RestartJobDialog';
 import { Button, Modal, Tooltip } from 'antd';
-import { AimOutlined, ArrowLeftOutlined, CommentOutlined, InfoCircleOutlined, ReloadOutlined } from '@ant-design/icons';
+import { AimOutlined, ArrowLeftOutlined, CommentOutlined, CloseOutlined, InfoCircleOutlined, ReloadOutlined } from '@ant-design/icons';
 import JobActionDialog from '../components/JobActionDialog';
 import { canArchiveImmediately, isFinishedJob } from '../utils/jobStatus';
 import { useJobCancellation } from './useJobCancellation';
 import { useEffect, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState, type ReactNode, type Ref } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { TreeNode } from '@colony2/shared';
-import { dagPath, dagReturnPath } from './navigation';
+import { dagPath, dagReturnPath, nextGraphHistoryIndex } from './navigation';
+import { usePhoneGraph } from './phoneGraph';
+import { useTreeGestures } from './useTreeGestures';
 import { Traversal, emptyWait } from './traversal';
 import { headline, jobStatus, statusPalette } from './presentation';
 import { timing } from './timing';
@@ -19,9 +21,12 @@ import { GEOMETRY, layoutGraph, revealPaths } from './layout';
 import { useOptionalJobInbox } from '../hooks/useJobInbox';
 export { GEOMETRY } from './layout';
 export default function TreePage(){
-  const {projectId='',jobId=''}=useParams(),location=useLocation();
+  const {projectId='',jobId=''}=useParams(),location=useLocation(),navigate=useNavigate();
   const returnTo=dagReturnPath(location.state?.treeWaitFrom,projectId);
-  return <main>{returnTo&&<nav><Link className="compact-touch-link" to={returnTo}>Back to waiting job graph</Link></nav>}<TreeWorkspace key={JSON.stringify([projectId,jobId])} tenant={projectId} entry={jobId}/></main>;
+  return <main>{returnTo&&<nav className="tree-wait-return"><Link className="compact-touch-link" to={returnTo}>Back to waiting job graph</Link></nav>}<TreeWorkspace key={JSON.stringify([projectId,jobId])} tenant={projectId} entry={jobId}
+    onCloseGraph={() => navigate(returnTo ?? `/project/${encodeURIComponent(projectId)}/jobs`, {
+      replace: true, state: returnTo ? undefined : { focusJobsHeading: true },
+    })}/></main>;
 }
 function TreePrompt({ prompt }: { prompt: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -35,7 +40,7 @@ function TreePrompt({ prompt }: { prompt: string }) {
 export interface TreeWorkspaceActions {
   reconcileEntry(scope: string, action: 'cancel' | 'archive', succeeded: string[], failures?: {id:string; error:string}[]): Promise<boolean>;
 }
-export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChanged,relationships,actionsRef}:{tenant:string;entry:string;active?:boolean;embedded?:boolean;onJobChanged?:(node:TreeNode)=>void;relationships?:ReactNode;actionsRef?:Ref<TreeWorkspaceActions>}){
+export function TreeWorkspace({tenant,entry,active=true,embedded=false,onCloseGraph,onJobChanged,relationships,actionsRef}:{tenant:string;entry:string;active?:boolean;embedded?:boolean;onCloseGraph?:()=>void;onJobChanged?:(node:TreeNode)=>void;relationships?:ReactNode;actionsRef?:Ref<TreeWorkspaceActions>}){
   const inbox=useOptionalJobInbox();
   const [action, setAction] = useState<{job:TreeNode; type:"restart" | "archive"}>();
   const pending=new Set(inbox?.tenant===tenant?inbox.pending.map(input=>input.id):[]);
@@ -46,15 +51,44 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
   const cancellation=useJobCancellation(tenant,entry,onJobChanged,retainActionSearchReveal),detailHeading=useRef<HTMLHeadingElement>(null),viewport=useRef<HTMLDivElement>(null),selectedCard=useRef<HTMLButtonElement>(null),initiallyRevealed=useRef(false);
   const workspace = useRef<HTMLDivElement>(null);
   const detailPane = useRef<HTMLElement>(null);
-  const pan = useRef<{ pointer: number; x: number; y: number; left: number; top: number }>();
+  const phone = usePhoneGraph() && active;
+  const location = useLocation(), navigate = useNavigate();
+  const detailEntry = location.state?.treePhoneDetail;
+  const detailEntryJob = typeof detailEntry?.job === 'string' && detailEntry.path === location.pathname + location.search
+    && detailEntry.index > 0 && detailEntry.index === window.history.state?.idx ? detailEntry.job as string : undefined;
+  const phoneDetails = phone && !!detailEntryJob;
+  const closeButton = useRef<HTMLButtonElement>(null), backButton = useRef<HTMLButtonElement>(null);
+  const cardOpener = useRef<HTMLButtonElement>();
+  const revealOnReturn = useRef<() => void>();
+  const gestures = useTreeGestures(viewport, phone, zoom, setZoom);
+  const closeDetails = () => navigate(-1);
+  const openDetails = (card: HTMLButtonElement, job: string) => {
+    if (!phone) return;
+    cardOpener.current = card;
+    navigate(location, { state: { ...location.state,
+      treePhoneDetail: { job, path: location.pathname + location.search, index: nextGraphHistoryIndex() },
+    }});
+  };
+  const foreground = phoneDetails ? 'details' : phone ? 'graph' : undefined;
+  useLayoutEffect(() => {
+    if (foreground === 'details') {
+      backButton.current?.focus({ preventScroll: true });
+    } else if (foreground === 'graph') {
+      const reveal = revealOnReturn.current;
+      revealOnReturn.current = undefined;
+      if (reveal) reveal();
+      else (cardOpener.current?.isConnected ? cardOpener.current : closeButton.current)?.focus({ preventScroll: true });
+      cardOpener.current = undefined;
+    }
+  }, [foreground]);
   const scrollPosition = useRef<{ left: number; top: number }>();
   const restoreScroll = useRef(false);
   const [showRelationships, setShowRelationships] = useState(false);
   useEffect(() => { if (!active) setShowRelationships(false); }, [active]);
-  useLayoutEffect(() => { if (detailPane.current) detailPane.current.scrollTop = 0; }, [selected]);
+  useLayoutEffect(() => { if (detailPane.current) detailPane.current.scrollTop = 0; }, [selected, phoneDetails]);
   useLayoutEffect(() => {
     const element = workspace.current;
-    if (!element || !active) return;
+    if (!element || !active || phone) return;
     const measure = () => {
       const top = element.getBoundingClientRect().top + window.scrollY;
       const available = window.innerHeight - top - (embedded || window.innerWidth >= 768 ? 24 : 12);
@@ -65,7 +99,7 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
     for (const header of document.querySelectorAll('.app-header, .job-story-header, .job-detail-tabs')) observer?.observe(header);
     window.addEventListener('resize', measure);
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
-  }, [active, embedded]);
+  }, [active, embedded, phone]);
   const [now,setNow]=useState(Date.now),[documentVisible,setDocumentVisible]=useState(document.visibilityState!=='hidden');
   const visible=active&&documentVisible,visibleRef=useRef(visible);visibleRef.current=visible;
   const previousConsumer=useRef(entry),focusedCard=useRef<HTMLElement>();
@@ -139,61 +173,64 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
   useEffect(()=>{if(visible&&detail)controller?.inspect(detail.job_id);},[selected,detail?.job_id,visible,controller]);
   const selectedKey=graph?.key(selected),incoming=graph?[...graph.edges.values()].filter(e=>e.kind==='wait'&&e.target===selectedKey):[];
   const selectRuntime=(id:string)=>{const consumer=graph&&[...graph.edges.values()].find(e=>e.kind==='wait'&&e.target===graph.key(id));if(consumer)previousConsumer.current=graph!.nodes.get(consumer.source)!.id;select(id);setSelectedSearchMatch(previous=>matches.has(id)||previous===id?id:undefined);setPreferredTarget(undefined);if(visible)controller?.inspect(id);};
+  useEffect(() => { if (detailEntryJob) select(detailEntryJob); }, [detailEntryJob]);
   const selectTarget=(target:WaitTarget)=>{previousConsumer.current=selected;selectRuntime(target.id);setPreferredTarget(target.key);};
-  const showTarget=(target:WaitTarget)=>{setPreferredTarget(target.key);requestAnimationFrame(()=>{const el=[...(viewport.current?.querySelectorAll<HTMLElement>('[data-wait-ref],[data-job-id]')||[])].find(e=>e.dataset.waitRef===target.key||e.dataset.jobId===target.id);el?.scrollIntoView?.({block:'center',inline:'center',behavior:'smooth'});});};
+  const revealInGraph = (reveal: () => void) => {
+    if (phoneDetails) {
+      revealOnReturn.current = () => requestAnimationFrame(reveal);
+      closeDetails();
+    } else requestAnimationFrame(reveal);
+  };
+  const showTarget=(target:WaitTarget)=>{setPreferredTarget(target.key);revealInGraph(()=>{
+    const el=[...(viewport.current?.querySelectorAll<HTMLElement>('[data-wait-ref],[data-job-id]')||[])].find(e=>e.dataset.waitRef===target.key||e.dataset.jobId===target.id);
+    if (phone) (el?.querySelector<HTMLButtonElement>('.tree-card-select') ?? el ?? closeButton.current)?.focus({preventScroll:true});
+    el?.scrollIntoView?.({block:'center',inline:'center',behavior:'smooth'});
+  });};
   useEffect(()=>{
     if(!graph||state?.loading)return;
     if(selected!==entry&&!graph.nodes.has(graph.key(selected))){select(graph.nodes.has(graph.key(previousConsumer.current))?previousConsumer.current:entry);requestAnimationFrame(()=>detailHeading.current?.focus({preventScroll:true}));}
     const old=focusedCard.current;if(old&&!old.isConnected&&(!document.activeElement||document.activeElement===document.body)){focusedCard.current=undefined;requestAnimationFrame(()=>{const key=old.dataset.waitRef;const item=key&&graph.nodes.get(key);const card=item&&[...(viewport.current?.querySelectorAll<HTMLElement>('[data-job-id] .tree-card-select')||[])].find(el=>el.closest<HTMLElement>('[data-job-id]')?.dataset.jobId===item.id);if(card)card.focus({preventScroll:true});else detailHeading.current?.focus({preventScroll:true});});}
   });
   const toggle=(key:string)=>collapse(old=>{const next=new Set(old);next.has(key)?next.delete(key):next.add(key);return next;});
-  const findEntry=()=>{selectRuntime(entry);collapse(new Set());requestAnimationFrame(()=>{selectedCard.current?.focus({preventScroll:true});selectedCard.current?.scrollIntoView?.({block:'center',inline:'center',behavior:'smooth'});});};
+  const findEntry=()=>{selectRuntime(entry);collapse(new Set());revealInGraph(()=>{selectedCard.current?.focus({preventScroll:true});selectedCard.current?.scrollIntoView?.({block:'center',inline:'center',behavior:'smooth'});});};
   const root=state?.confirmedRoot?byID.get(state.confirmedRoot):undefined;
   const branchText=(id:string)=>{const b=state?.branches.get(id);const kids=graph&&[...graph.edges.values()].some(e=>e.kind==='child'&&e.source===graph.key(id));return b?.reason||(b?.state==='exhausted'&&!kids?'No children found in this traversal':b?.state||'pending');};
   const incomplete=!!controller?.interrupted||!!controller?.canResume||!!state?.boundary||!!state?.stop||!!state?.warnings.length||[...(state?.branches.values()||[])].some(b=>b.state!=='exhausted')||[...(state?.waits.entries()||[])].some(([id,b])=>controller?.distances().has(graph!.key(id))&&(b.state!=='exhausted'||b.observation.snapshot?.state!=='available'||b.observation.snapshot.status==='PENDING_JOBS'&&!b.observation.rows.length&&!b.observation.hasGoalWait))||!!state?.summaries.size;
   const cycles=graph?.components().filter(c=>c.length>1||[...graph.edges.values()].some(e=>e.source===c[0]&&e.target===c[0]))||[];
-  const returnTo=dagPath(tenant,entry,byID.get(entry)?.job_type);
-  return <section className={embedded?'execution-tree':'app-page execution-tree'} onFocusCapture={e=>{const el=(e.target as HTMLElement).closest<HTMLElement>('[data-job-id],[data-wait-ref]');if(el)focusedCard.current=el;}}>
+  const returnTo=dagPath(tenant,entry,phone && !embedded ? undefined : byID.get(entry)?.job_type);
+  return <section className={`${embedded?'execution-tree':'app-page execution-tree'}${phone?' tree-phone':''}`} onFocusCapture={e=>{const el=(e.target as HTMLElement).closest<HTMLElement>('[data-job-id],[data-wait-ref]');if(el)focusedCard.current=el;}}>
     <div className="tree-workspace" ref={workspace}>
-      <div className="tree-diagram-column">
-        <div className="tree-toolbar" role="group" aria-label="Graph zoom">
+      <div className="tree-diagram-column" {...(phoneDetails ? { inert: '' } : {})}>
+        {phone && <button ref={closeButton} type="button" className="tree-phone-close" aria-label="Close graph" onClick={onCloseGraph}><CloseOutlined aria-hidden /></button>}
+        {!phone && <div className="tree-toolbar" role="group" aria-label="Graph zoom">
           <button aria-label="Zoom out" onClick={()=>setZoom(z=>Math.max(.05,z-.2))}>−</button>
           <output aria-label="Zoom">{Math.round(zoom*100)}%</output>
           <button aria-label="Zoom in" onClick={()=>setZoom(z=>Math.min(2,z+.2))}>+</button>
           <button onClick={()=>setZoom(Math.max(.05,Math.min(1,(viewport.current?.clientWidth||800)/canvasWidth,(viewport.current?.clientHeight||500)/canvasHeight)))}>Fit</button>
           {relationships && <Tooltip title="Related jobs"><Button aria-label="Related jobs" icon={<InfoCircleOutlined aria-hidden />} onClick={() => setShowRelationships(true)} /></Tooltip>}
-        </div>
-        {state?.error?<div role="alert"><p>{state.error}</p><button onClick={()=>void controller?.run()}>Retry entry</button></div>:<div ref={viewport} className="tree-viewport" aria-label="Execution diagram" onScroll={event => {
+        </div>}
+        {state?.error?<div className="tree-entry-error" role="alert"><p>{state.error}</p><button onClick={()=>void controller?.run()}>Retry entry</button></div>:<div ref={viewport} className="tree-viewport" aria-label="Execution diagram" onScroll={event => {
           const element = event.currentTarget;
           if (embedded && visible && hasDiagram && !restoreScroll.current && element.clientWidth && element.clientHeight) {
             scrollPosition.current = { left: element.scrollLeft, top: element.scrollTop };
           }
-        }} onPointerDown={event => {
-          if (event.button !== 0 || (event.target as Element).closest('button, a')) return;
-          const element = event.currentTarget;
-          pan.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop };
-          element.setPointerCapture(event.pointerId);
-        }} onPointerMove={event => {
-          const start = pan.current;
-          if (start?.pointer !== event.pointerId) return;
-          event.currentTarget.scrollLeft = start.left + start.x - event.clientX;
-          event.currentTarget.scrollTop = start.top + start.y - event.clientY;
-        }} onLostPointerCapture={() => { pan.current = undefined; }}><div className="tree-zoom-frame" style={{width:canvasWidth*zoom,height:canvasHeight*zoom}}><div className="tree-canvas" style={{width:canvasWidth,height:canvasHeight,transform:`scale(${zoom})`}}>
+        }} {...gestures}><div className="tree-zoom-frame" style={{width:canvasWidth*zoom,height:canvasHeight*zoom}}><div className="tree-canvas" style={{width:canvasWidth,height:canvasHeight,transform:`scale(${zoom})`}}>
           <svg aria-label="Runtime parent connections" width="100%" height="100%">{graph&&[...graph.edges.values()].filter(e=>e.kind==='child'&&routes.has(e.key)).map(e=><path key={e.key} data-parent={graph.nodes.get(e.source)?.id} data-child={graph.nodes.get(e.target)?.id} d={routes.get(e.key)!.path} className={e.previous?'tree-waits-previous':''}/>)}</svg>
           <svg className="tree-wait-connections" aria-label="Waits-for connections" width="100%" height="100%">
             <defs><marker id={`wait-arrow-${embedded?'embedded':'standalone'}`} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><polygon points="0,0 8,4 0,8" fill="#6941a5"/></marker></defs>
             {graph&&[...graph.edges.values()].filter(e=>e.kind==='wait'&&routes.has(e.key)).map(e=>{const route=routes.get(e.key)!,conditions=[...new Set(e.rows.map(r=>r.legacy?'legacy':r.condition))].join(', ');return <g key={e.key} className={e.previous?'tree-waits-previous':''}><path data-wait-source={graph.nodes.get(e.source)?.id} data-wait-target={e.target} markerEnd={`url(#wait-arrow-${embedded?'embedded':'standalone'})`} d={route.path}><title>Waits for · {conditions} · {graph.nodes.get(e.target)?.id}</title></path><text x={route.label.x} y={route.label.y+12}>{conditions.length>18?'Wait conditions':conditions}</text></g>;})}
           </svg>
-          {graph&&[...positions].map(([key,p])=>{const item=graph.nodes.get(key)!;const n=byID.get(item.id),target=allTargets.find(t=>t.key===key);if(!n)return <button key={key} data-wait-ref={key} className="tree-wait-reference" style={{left:p.x,top:p.y,width,height}} aria-label={`Job wait target · ${item.id}`} aria-pressed={selected===item.id} onClick={()=>target&&selectTarget(target)}><span>Job summary unavailable</span><strong>{item.id}</strong><span>{state?.summaries.get(item.id)?.state==='loading'?'Loading summary…':'Select to inspect'}</span></button>;
+          {graph&&[...positions].map(([key,p])=>{const item=graph.nodes.get(key)!;const n=byID.get(item.id),target=allTargets.find(t=>t.key===key);if(!n)return <button key={key} data-wait-ref={key} className="tree-wait-reference" style={{left:p.x,top:p.y,width,height}} aria-label={`Job wait target · ${item.id}`} aria-pressed={phone?undefined:selected===item.id} onClick={event=>{if(target){selectTarget(target);openDetails(event.currentTarget,item.id);}}}><span>Job summary unavailable</span><strong>{item.id}</strong><span>{state?.summaries.get(item.id)?.state==='loading'?'Loading summary…':'Select to inspect'}</span></button>;
             const status=jobStatus(n,pending.has(n.job_id));
             const [fill,border,text]=statusPalette[status.color]||statusPalette.default,time=timing(n,state?.family.has(n.job_id)?root:undefined,now,!state?.family.has(n.job_id));
             const hasKids=[...graph.edges.values()].some(e=>e.source===key&&e.target!==key);
             const archived = cancellation.state(item.id)?.archivedFromInbox;
-            return <div key={key} data-job-id={item.id} className={`tree-card ${target?'tree-job-wait-target':''} ${item.id===entry?'tree-entry':''} ${matches.has(item.id)?'tree-match':''}`} style={{left:p.x,top:p.y,width,height,background:fill,borderColor:border,color:text}}><button className="tree-card-select" ref={item.id===entry?selectedCard:undefined} aria-label={`${headline(n)} · ${n.cell||'Unknown cell'}${item.id===entry?' · Opened job':''}${archived?' · Archived from inbox':''}`} aria-pressed={selected===item.id} onClick={()=>selectRuntime(item.id)}><span className="tree-cell">{n.cell||'Unknown cell'}</span><strong title={n.title||n.prompt}>{headline(n)}</strong><span className="tree-status">{status.label||'Unknown status'}{archived?' · Archived':''}</span><span>{time.submission}</span><span>{time.span}</span>{item.id===entry&&<span className="tree-opened">Opened job</span>}{target&&<span className="tree-wait-badge">Wait target</span>}</button>{hasKids&&<button className="tree-branch" aria-label={`Toggle branch ${headline(n)}`} aria-expanded={!collapsed.has(key)||reveal.has(key)} onClick={()=>toggle(key)}>{collapsed.has(key)?'Expand':'Collapse'}</button>}</div>;
+            return <div key={key} data-job-id={item.id} className={`tree-card ${target?'tree-job-wait-target':''} ${item.id===entry?'tree-entry':''} ${matches.has(item.id)?'tree-match':''}`} style={{left:p.x,top:p.y,width,height,background:fill,borderColor:border,color:text}}><button className="tree-card-select" ref={item.id===entry?selectedCard:undefined} aria-label={`${headline(n)} · ${n.cell||'Unknown cell'}${item.id===entry?' · Opened job':''}${archived?' · Archived from inbox':''}`} aria-pressed={phone?undefined:selected===item.id} onClick={event=>{selectRuntime(item.id);openDetails(event.currentTarget,item.id);}}><span className="tree-cell">{n.cell||'Unknown cell'}</span><strong title={n.title||n.prompt}>{headline(n)}</strong><span className="tree-status">{status.label||'Unknown status'}{archived?' · Archived':''}</span><span>{time.submission}</span><span>{time.span}</span>{item.id===entry&&<span className="tree-opened">Opened job</span>}{target&&<span className="tree-wait-badge">Wait target</span>}</button>{hasKids&&<button className="tree-branch" aria-label={`Toggle branch ${headline(n)}`} aria-expanded={!collapsed.has(key)||reveal.has(key)} onClick={()=>toggle(key)}>{collapsed.has(key)?'Expand':'Collapse'}</button>}</div>;
           })}
         </div></div></div>}
       </div>
-      <aside ref={detailPane} aria-label="Selected job details" className="tree-details" tabIndex={0}>
+      <aside ref={detailPane} aria-label="Selected job details" className="tree-details" tabIndex={0} hidden={phone && !phoneDetails}>
+        {phoneDetails && <button ref={backButton} type="button" className="tree-phone-back" onClick={closeDetails}><ArrowLeftOutlined aria-hidden /> Back to graph</button>}
         {state&&!state.error&&<div className="tree-details-header"><h2 ref={detailHeading} tabIndex={-1}>Selected job</h2>
           {detail&&<div className="tree-detail-actions" role="group" aria-label="Selected job actions">
             <JobActionIcons graph={dagPath(tenant, detail.job_id, detail.job_type)} onRefresh={() => controller?.refresh()}
@@ -204,7 +241,8 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onJobChan
         </div>}
         {detail?.prompt && <TreePrompt key={detail.job_id} prompt={detail.prompt} />}
         <div className="tree-tools" role="group" aria-label="Graph tools">
-          {!embedded&&<Tooltip title="Back to jobs"><Link className="tree-detail-action" aria-label="Back to jobs" to={`/project/${encodeURIComponent(tenant)}/jobs`}><ArrowLeftOutlined/></Link></Tooltip>}
+          {phone && relationships && <Button onClick={() => setShowRelationships(true)}>Related jobs for opened job</Button>}
+          {!embedded&&!phone&&<Tooltip title="Back to jobs"><Link className="tree-detail-action" aria-label="Back to jobs" to={`/project/${encodeURIComponent(tenant)}/jobs`}><ArrowLeftOutlined/></Link></Tooltip>}
           <Tooltip title="Refresh tree"><Button aria-label="Refresh tree" icon={<ReloadOutlined/>} onClick={()=>controller?.refresh()}/></Tooltip>
           <Tooltip title="Find opened job"><Button aria-label="Find opened job" icon={<AimOutlined/>} disabled={!byID.has(entry)} onClick={findEntry}/></Tooltip>
           {controller && (controller.interrupted || controller.canResume)&&<Button disabled={discovery?.loading} onClick={()=>{if(visibleRef.current)void controller.run();}}>Resume discovery</Button>}

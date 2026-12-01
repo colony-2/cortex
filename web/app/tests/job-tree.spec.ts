@@ -57,15 +57,23 @@ test('TREE-001,012,013,014,017,020,021,030 diagram and loaded search preserve en
  if(process.env.CORTEX_TREE_SCREENSHOTS){mkdirSync(process.env.CORTEX_TREE_SCREENSHOTS,{recursive:true});await page.screenshot({path:process.env.CORTEX_TREE_SCREENSHOTS+'/desktop.png',fullPage:true});}
  await page.getByRole('button',{name:'Refresh tree'}).click();await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('4 loaded jobs');
 });
-test('TREE-015,016 generic summary and keyboard mobile graph',async({page})=>{
- await page.setViewportSize({width:390,height:844});await page.goto('/project/demo/jobs/entry/tree');
- await expect(page.getByText('Discovery finished',{exact:false})).toBeVisible();
- const outline=page.getByLabel('Execution diagram');const middle=outline.getByRole('button',{name:'Validate compact records · jobdb',exact:false});await middle.focus();await page.keyboard.press('Enter');
- const details=page.getByRole('complementary',{name:'Selected job details'});await expect(details).toContainText('Generic job summary');await expect(details.getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/demo/jobs/middle/story');
- await expect(middle).toHaveAttribute('aria-pressed','true');await expect(page.getByLabel('Execution diagram')).toBeVisible();
- const entry=outline.getByRole('button',{name:'Build the readable family graph · c2j · Opened job',exact:false});await entry.click();await expect(details.getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/demo/jobs/entry/story');
- await expect(outline.getByRole('button',{name:'Toggle branch Plan the DAG improvements'})).toHaveAttribute('aria-expanded','true');
- if(process.env.CORTEX_TREE_SCREENSHOTS){mkdirSync(process.env.CORTEX_TREE_SCREENSHOTS,{recursive:true});await page.screenshot({path:process.env.CORTEX_TREE_SCREENSHOTS+'/mobile.png',fullPage:true});}
+test('TREE-015,016 keyboard opens and closes the phone job details', async ({page}) => {
+ await page.setViewportSize({width:390,height:844});
+ await page.goto('/project/demo/jobs/entry/tree');
+ const diagram = page.getByLabel('Execution diagram');
+ const middle = diagram.getByRole('button', {name:/Validate compact records · jobdb/});
+ await middle.focus();
+ await page.keyboard.press('Enter');
+ const details = page.getByRole('complementary',{name:'Selected job details'});
+ await expect(details).toContainText('Generic job summary');
+ await expect(details.getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/demo/jobs/middle/story');
+ await expect(diagram).toBeHidden();
+ const back = details.getByRole('button',{name:'Back to graph'});
+ await expect(back).toBeFocused();
+ await back.press('Space');
+ await expect(diagram).toBeVisible();
+ await expect(middle).toBeFocused();
+ await expect(diagram.locator('[aria-pressed]')).toHaveCount(0);
 });
 test('TREE-009,012 failure keeps entry and retry recovers',async({page})=>{
  fail=true;await page.goto('/project/demo/jobs/entry/tree');await expect(page.getByText('Partial discovery',{exact:true})).toBeVisible();
@@ -189,12 +197,11 @@ test('DAG-01,02,04,05,08,15 embedded DAG discovers lazily and retains local stat
  await panel.getByRole('button',{name:'Toggle branch Plan the DAG improvements'}).click();
  if(process.env.CORTEX_TREE_SCREENSHOTS) await page.screenshot({path:process.env.CORTEX_TREE_SCREENSHOTS+'/embedded-desktop.png',fullPage:true});
  await page.setViewportSize({width:390,height:844});
- // Wait until the responsive shell has adopted its phone navigation.
- await expect(page.getByRole('button',{name:'Open navigation',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Close graph'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Open navigation',exact:true})).toHaveCount(0);
  await expect(panel.getByLabel('Execution diagram')).toBeVisible();
- await expect(panel.getByRole('region',{name:'Execution outline'})).toHaveCount(0);
- expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
- if(process.env.CORTEX_TREE_SCREENSHOTS) await page.screenshot({path:process.env.CORTEX_TREE_SCREENSHOTS+'/embedded-mobile.png',fullPage:true});
+ await expect(panel.getByRole('complementary',{name:'Selected job details'})).toHaveCount(0);
+ await expect(panel.getByRole('group',{name:'Graph zoom'})).toHaveCount(0);
 });
 
 test('DAG-06 interrupted entry aborts on tab departure and resumes', async ({page}) => {
@@ -326,7 +333,7 @@ async function capture(page:Page,name:string) {
  mkdirSync(process.env.CORTEX_TREE_SCREENSHOTS,{recursive:true});
  await page.screenshot({path:`${process.env.CORTEX_TREE_SCREENSHOTS}/${name}.png`,fullPage:!name.endsWith('confirmation'),animations:'disabled'});
 }
-for(const size of [{width:1600,height:1000},{width:390,height:844}]) {
+for(const size of [{width:1600,height:1000},{width:844,height:390}]) {
  test(`DAGUI-006,008,018,025–032 rendered graph geometry, markers and controls ${size.width}`,async({page})=>{
   await page.setViewportSize(size);
   let reads=0;page.on('request',r=>{if(/tree-(node|children)/.test(r.url()))reads++;});
@@ -434,10 +441,13 @@ for(const size of [{width:1600,height:1000},{width:390,height:844}]) {
   let reads=0;
   page.on('request',request=>{if(/tree-(node|children)/.test(request.url()))reads++;});
   await page.goto('/project/demo/jobs/entry/tree');
-  await expect(page.getByRole('button',{name:'Resume discovery'})).toBeEnabled();
-  const coverage = page.getByRole('region',{name:'Discovery coverage'});
-  await coverage.getByText('Partial discovery',{exact:true}).click();
-  await expect(coverage.getByText(/0 loaded jobs/)).toBeVisible();
+  if(size.width < 768) await expect(closeGraph(page)).toBeVisible();
+  else {
+   await expect(page.getByRole('button',{name:'Resume discovery'})).toBeEnabled();
+   const coverage = page.getByRole('region',{name:'Discovery coverage'});
+   await coverage.getByText('Partial discovery',{exact:true}).click();
+   await expect(coverage.getByText(/0 loaded jobs/)).toBeVisible();
+  }
   expect(reads).toBe(0);await expect(page.locator('.tree-card')).toHaveCount(0);
   await capture(page,`initially-paused-${size.width}`);
   const visibility=(value:DocumentVisibilityState)=>page.evaluate(value=>{
@@ -445,12 +455,17 @@ for(const size of [{width:1600,height:1000},{width:390,height:844}]) {
    document.dispatchEvent(new Event('visibilitychange'));
   },value);
   await visibility('visible');
-  await expect(page.getByText('Discovery finished',{exact:false})).toBeVisible();
-  await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('4 loaded jobs');
+  if(size.width < 768) await expect(page.locator('.tree-card')).toHaveCount(4);
+  else {
+   await expect(page.getByText('Discovery finished',{exact:false})).toBeVisible();
+   await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('4 loaded jobs');
+  }
   await expect(page.locator('.tree-card[data-job-id="root"]')).toHaveCount(1);
   await expect(page.locator('.tree-card[data-job-id="middle"]')).toHaveCount(1);
   const opened=page.locator('.tree-card[data-job-id="entry"] .tree-card-select');
-  await expect(opened).toHaveAttribute('aria-pressed','true');await expect(opened).toBeInViewport();
+  if(size.width < 768) await expect(opened).not.toHaveAttribute('aria-pressed');
+  else await expect(opened).toHaveAttribute('aria-pressed','true');
+  await expect(opened).toBeInViewport();
   await expect(opened).not.toBeFocused();await expect(opened).toContainText('Submitted +2m 10s');
   expect((await checkGeometry(page)).edges).toBe(3);
   await capture(page,`initial-visibility-${size.width}`);
@@ -470,6 +485,7 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
    return r.fulfill({json:{nodes:nodes.filter(n=>n.parent_job_id===id).map(n=>n.job_id==='entry'?{...n,status:'ACTIVE'}:n),observed_at:at}});
   });
   await page.goto('/project/demo/jobs/entry/'+route);
+  if (width < 768) await entryFace(page).click();
   await expect(page.getByText('Discovery finished',{exact:false})).toBeVisible();
   const details=page.getByRole('complementary',{name:'Selected job details'});
   await expect(details.locator('.tree-detail-status')).toHaveText('Running');
@@ -483,7 +499,7 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
   await expect.poll(async()=>Promise.all(measured.map(e=>e.boundingBox()))).not.toContain(null);
   const boxes=await Promise.all(measured.map(e=>e.boundingBox()));
   const [pane,group,...controls]=boxes;
-  expect(Math.abs(group!.x+group!.width-(pane!.x+pane!.width-17))).toBeLessThanOrEqual(1);
+  expect(Math.abs(group!.x+group!.width-(pane!.x+pane!.width-(width<768?16:17)))).toBeLessThanOrEqual(1);
   const heading = await details.getByRole('heading', {name:'Selected job'}).boundingBox();
   expect(group!.y).toBeLessThanOrEqual(heading!.y + heading!.height + 8);
   const [cancelBox, threadBox] = controls;
@@ -544,15 +560,17 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
    submitted=true;await r.fulfill({status:204});
   });
   await page.goto('/project/demo/jobs/entry/'+route);
-  await expect(page.getByText('Discovery finished',{exact:false})).toBeVisible();
+  const phone = width < 768;
   const card=page.locator('.tree-card[data-job-id="middle"]');
+  if (phone) await card.getByRole('button',{name:'Toggle branch Validate compact records'}).click();
+  else await expect(page.getByText('Discovery finished',{exact:false})).toBeVisible();
   await card.locator('.tree-card-select').click();
   const details=page.getByRole('complementary',{name:'Selected job details'});
   await expect(details).toContainText(width===390?'Waiting':'Job keeps failing');
   await expect(details.getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/demo/jobs/middle/story');
-  await card.getByRole('button',{name:'Toggle branch Validate compact records'}).click();
+  if (!phone) await card.getByRole('button',{name:'Toggle branch Validate compact records'}).click();
   await page.getByRole('searchbox',{name:'Search loaded jobs'}).fill('Review');
-  await page.getByRole('button',{name:'Zoom in'}).click();
+  if (!phone) await page.getByRole('button',{name:'Zoom in'}).click();
   await details.scrollIntoViewIfNeeded();
   await capture(page,`cancel-${width}-${route.startsWith('story')?'dag':'tree'}-selected`);
   const diagramScroll=await page.getByLabel('Execution diagram').evaluate(e=>[e.scrollLeft,e.scrollTop]);
@@ -602,9 +620,10 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
   await expect(card).toContainText('Cancellation requested');
   expect(await page.getByLabel('Execution diagram').evaluate(e=>[e.scrollLeft,e.scrollTop])).toEqual(diagramScroll);
   await expect(page.getByRole('searchbox',{name:'Search loaded jobs'})).toHaveValue('Review');
-  await expect(page.getByLabel('Zoom',{exact:true})).toHaveText('120%');
+  if (!phone) await expect(page.getByLabel('Zoom',{exact:true})).toHaveText('120%');
   await expect(card.locator('.tree-branch')).toHaveAttribute('aria-expanded','false');
-  await expect(card.locator('.tree-card-select')).toHaveAttribute('aria-pressed','true');
+  if (phone) await expect(card.locator('.tree-card-select')).not.toHaveAttribute('aria-pressed');
+  else await expect(card.locator('.tree-card-select')).toHaveAttribute('aria-pressed','true');
   await capture(page,`cancel-${width}-${route.startsWith('story')?'dag':'tree'}-pending`);
   finished=true;await details.getByRole('button',{name:'Refresh status'}).click();
   await expect(details).toContainText('Cancelled');await expect(card).toContainText('Cancelled');
@@ -614,6 +633,11 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
   await page.getByRole('button',{name:'Refresh tree'}).click();
   await expect(page.getByText('Discovery finished',{exact:false})).toBeVisible();
+  if (phone) {
+   await details.getByRole('button',{name:'Back to graph'}).click();
+   await expect(card.locator('.tree-card-select')).toBeFocused();
+   expect(await diagram(page).evaluate(element => [element.scrollLeft,element.scrollTop])).toEqual(diagramScroll);
+  }
   await card.locator('.tree-card-select').click();await expect(details).toContainText('Cancelled');
  });
 }
@@ -641,25 +665,31 @@ for(const width of [1280,390,320])for(const route of ['tree','story?tab=dag']){
   await page.goto('/project/demo/jobs/entry/'+route);
   await expect(page.locator('.tree-card')).toHaveCount(5);await expect(page.getByText('Discovering…',{exact:true})).toHaveCount(0);
   expect(f.reads).not.toContain('node:outside');expect(f.reads.filter(s=>s==='waits:dependency')).toHaveLength(1);
-  await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('cycle boundaries');
   const target=page.locator('[data-job-id="dependency"] .tree-card-select');await expect(target).toContainText('Prepare the shared dependency');await expect(target).toContainText('platform');await expect(target).toContainText('Wait target');await expect(target).toContainText('UTC');
-  const before=f.reads.length;await target.focus();await page.keyboard.press('Enter');await expect(target).toBeFocused();
+  const before=f.reads.length;await target.focus();await page.keyboard.press('Enter');
+  if(width>=768) await expect(target).toBeFocused();
   const pane=page.getByRole('complementary',{name:'Selected job details'});await expect(pane).toContainText('Full dependency prompt 雪 <script>literal</script>');await expect(pane).toContainText('Runtime parent');await expect(pane).toContainText('outside');await expect(pane).toContainText('Waiting job: entry');
+  await expect(pane.getByRole('region',{name:'Discovery coverage'})).toContainText('cycle boundaries');
   await expect(pane.getByRole('button',{name:'Cancel job',exact:true})).toBeAttached();await expect(pane.getByRole('link',{name:'Open thread',exact:true})).toHaveAttribute('href','/project/demo/jobs/dependency/story');
   expect(f.reads.length).toBe(before);await expect(page.locator('.tree-card')).toHaveCount(5);
   await capture(page,`recursive-details-${width}-${route.startsWith('story')?'embedded':'standalone'}`);
-  await page.getByRole('button',{name:'Fit',exact:true}).click();await checkWaitGeometry(page,true);
   if(width<768){
-   const graph=await page.getByLabel('Execution diagram').boundingBox(),detail=await pane.boundingBox();
-   expect(detail!.y).toBeGreaterThanOrEqual(graph!.y+graph!.height);
+   await expect(pane.getByRole('button',{name:'Back to graph'})).toBeFocused();
+   await expect(diagram(page)).toBeHidden();
+   expect(await pane.boundingBox()).toEqual({x:0,y:0,width,height:1000});
    for(const action of await pane.locator('button,a').all()){
     const box=await action.boundingBox();
     if(box) expect(box.height, (await action.getAttribute('aria-label')) ?? (await action.innerText())).toBeGreaterThanOrEqual(44);
    }
-  }
+   await pane.getByRole('button',{name:'Back to graph'}).click();
+   await expect(target).toBeFocused();
+  } else await page.getByRole('button',{name:'Fit',exact:true}).click();
+  await checkWaitGeometry(page,width>=768);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
   await capture(page,`recursive-${width}-${route.startsWith('story')?'embedded':'standalone'}`);
-  await page.getByRole('button',{name:'Toggle branch Publish the reviewed change'}).click();await page.getByRole('searchbox',{name:'Search loaded jobs'}).fill('Review downstream leaf');await expect(page.locator('[data-job-id="leaf"]')).toBeAttached();expect(f.reads.length).toBe(before);
+  await page.getByRole('button',{name:'Toggle branch Publish the reviewed change'}).click();
+  if(width<768) await page.locator('[data-job-id="entry"] .tree-card-select').click();
+  await page.getByRole('searchbox',{name:'Search loaded jobs'}).fill('Review downstream leaf');await expect(page.locator('[data-job-id="leaf"]')).toBeAttached();expect(f.reads.length).toBe(before);
   await page.getByRole('button',{name:'Find opened job'}).click();await expect(page.locator('[data-job-id="entry"] .tree-card-select')).toBeFocused();
  });
 }
@@ -931,3 +961,262 @@ async function checkWaitGeometry(page:Page,fitted=false){
   return errors;
  },fitted);expect(intersections).toEqual([]);
 }
+
+const standaloneGraph = '/project/demo/jobs/entry/tree';
+const storyPage = '/project/demo/jobs/entry/story';
+const embeddedGraph = `${storyPage}?tab=dag`;
+const closeGraph = (page: Page) => page.getByRole('button', {name:'Close graph'});
+const diagram = (page: Page) => page.getByLabel('Execution diagram');
+const details = (page: Page) => page.getByRole('complementary', {name:'Selected job details'});
+const entryFace = (page: Page) => diagram(page).getByRole('button', {name:/Build the readable family graph · c2j · Opened job/});
+const graphPosition = (page: Page) => diagram(page).evaluate(element => ({
+ left: element.scrollLeft, top: element.scrollTop,
+ zoom: new DOMMatrix(getComputedStyle(element.querySelector('.tree-canvas')!).transform).a,
+ pageScale: visualViewport!.scale, pageX: scrollX, pageY: scrollY,
+}));
+
+async function fullPhoneGraph(page: Page) {
+ await expect(closeGraph(page)).toBeVisible();
+ await expect(diagram(page)).toBeVisible();
+ await expect(details(page)).toHaveCount(0);
+ await expect(page.getByRole('group',{name:'Graph zoom'})).toHaveCount(0);
+ await expect(page.getByRole('tablist',{name:'Job detail'})).toHaveCount(0);
+ await expect(page.locator('.app-header')).toBeHidden();
+ await expect(diagram(page).locator('[aria-pressed]')).toHaveCount(0);
+ expect(await diagram(page).boundingBox()).toEqual({x:0,y:0,...page.viewportSize()!});
+}
+
+async function captureGraph(page: Page, file: string) {
+ const folder = process.env.CORTEX_TREE_SCREENSHOTS;
+ if (!folder) return;
+ mkdirSync(folder, {recursive:true});
+ await page.screenshot({path:`${folder}/${file}.png`, animations:'disabled'});
+}
+
+test.describe('touch-first phone', () => {
+ test.use({viewport:{width:390,height:844}, hasTouch:true, isMobile:true});
+ for (const [name, route] of [['standalone', standaloneGraph], ['embedded', embeddedGraph]]) {
+  test(`phone ${name} graph pinches only the canvas and restores scroll after details`, async ({page}) => {
+   longPrompt = true;
+   await page.goto(route);
+   await expect(entryFace(page)).toBeVisible();
+   await fullPhoneGraph(page);
+   const cdp = await page.context().newCDPSession(page);
+   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: [number, number, number][] = []) =>
+    cdp.send('Input.dispatchTouchEvent', {type, touchPoints:points.map(([id,x,y])=>({id,x,y}))});
+   const node = await entryFace(page).boundingBox();
+   const nodeX = Math.round(Math.min(node!.x + 80, 330)), nodeY = Math.round(node!.y + 40);
+   const beforePan = await graphPosition(page);
+   const dragEndX = nodeX + (beforePan.left > 40 ? 35 : -35);
+   await touch('touchStart', [[1,nodeX,nodeY]]);
+   await touch('touchMove', [[1,dragEndX,nodeY]]);
+   await touch('touchEnd');
+   await expect.poll(async()=> (await graphPosition(page)).left).not.toBe(beforePan.left);
+   await expect(details(page)).toHaveCount(0);
+   const beforeCanvasPan = await graphPosition(page);
+   const canvasEndX = beforeCanvasPan.left > 40 ? 145 : 75;
+   await touch('touchStart', [[1,110,32]]);
+   await touch('touchMove', [[1,canvasEndX,32]]);
+   await touch('touchEnd');
+   await expect.poll(async()=> (await graphPosition(page)).left).not.toBe(beforeCanvasPan.left);
+   await expect(details(page)).toHaveCount(0);
+
+   const pinch = async (from: number, to: number) => {
+    const face = (await entryFace(page).boundingBox())!;
+    const centerX = Math.round(Math.max(125, Math.min(face.x + 110, 250)));
+    const centerY = Math.round(Math.max(130, Math.min(face.y + 48, 680)));
+    await touch('touchStart', [[1, centerX, centerY]]);
+    await touch('touchStart', [[1, centerX, centerY], [2, centerX + from, centerY]]);
+    await touch('touchMove', [[1, centerX + (from - to) / 2, centerY], [2, centerX + (from + to) / 2, centerY]]);
+    await touch('touchEnd', [[1,centerX + (from - to) / 2,centerY]]);
+    await touch('touchEnd');
+   };
+   const before = await graphPosition(page), closeBounds = await closeGraph(page).boundingBox();
+   await pinch(55, 98);
+   await expect.poll(async () => (await graphPosition(page)).zoom).toBeGreaterThan(before.zoom);
+   const larger = await graphPosition(page);
+   await expect(details(page)).toHaveCount(0);
+   expect(await closeGraph(page).boundingBox()).toEqual(closeBounds);
+   await pinch(100, 45);
+   await expect.poll(async () => (await graphPosition(page)).zoom).toBeLessThan(larger.zoom);
+   const smaller = await graphPosition(page);
+   for (const position of [larger, smaller]) {
+    expect(position.pageScale).toBe(before.pageScale);
+    expect([position.pageX,position.pageY]).toEqual([before.pageX,before.pageY]);
+   }
+   await expect(details(page)).toHaveCount(0);
+   await captureGraph(page, `${name}-phone-portrait-graph`);
+
+   const visibleNode = await entryFace(page).boundingBox();
+   const tapX = Math.round(Math.max(10, Math.min(300, visibleNode!.x + visibleNode!.width / 2)));
+   const tapY = Math.round(visibleNode!.y + 35);
+   await page.touchscreen.tap(tapX,tapY);
+   await expect(details(page).getByRole('link',{name:'Open thread'})).toHaveAttribute('href',storyPage);
+   await expect(diagram(page)).toBeHidden();
+   await expect(closeGraph(page)).toHaveCount(0);
+   expect(await details(page).boundingBox()).toEqual({x:0,y:0,...page.viewportSize()!});
+   await captureGraph(page, `${name}-phone-portrait-details`);
+   await details(page).evaluate(element => element.scrollTop = element.scrollHeight);
+   await expect.poll(() => details(page).evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+   await page.goBack();
+   await fullPhoneGraph(page);
+   await expect(entryFace(page)).toBeFocused();
+   expect(await graphPosition(page)).toEqual(smaller);
+
+   await entryFace(page).tap();
+   await page.setViewportSize({width:844,height:390});
+   await expect(details(page).getByRole('link',{name:'Open thread'})).toHaveAttribute('href',storyPage);
+   expect(await details(page).boundingBox()).toEqual({x:0,y:0,width:844,height:390});
+   await expect(details(page).getByRole('button',{name:'Back to graph'})).toBeInViewport();
+   expect(await details(page).evaluate(element => element.scrollTop)).toBe(0);
+   await captureGraph(page, `${name}-phone-landscape-details`);
+   await details(page).getByRole('button',{name:'Back to graph'}).tap();
+   await fullPhoneGraph(page);
+   expect((await graphPosition(page)).zoom).toBe(smaller.zoom);
+   await captureGraph(page, `${name}-phone-landscape-graph`);
+   await closeGraph(page).tap();
+   await expect(page).toHaveURL(route === standaloneGraph ? /\/project\/demo\/jobs$/ : /\/story\?tab=conversation$/);
+   if (route === embeddedGraph) await expect(page.getByRole('tab',{name:'Thread',exact:true})).toBeFocused();
+   else await expect(page.getByRole('heading',{level:1})).toBeFocused();
+  });
+ }
+
+ test('phone landscape opens either graph route directly and keeps branch and retry controls', async ({page}) => {
+  await page.setViewportSize({width:844,height:390});
+  expect(await page.evaluate(()=>matchMedia('(pointer: coarse) and (hover: none)').matches)).toBe(true);
+  for (const route of [standaloneGraph,embeddedGraph]) {
+   missing = true;
+   await page.goto(route);
+   await expect(closeGraph(page)).toBeVisible();
+   await expect(page.getByRole('alert').filter({hasText:'Entry job unavailable'})).toBeVisible();
+   missing = false;
+   await page.getByRole('button',{name:'Retry entry'}).tap();
+   await fullPhoneGraph(page);
+   await diagram(page).getByRole('button',{name:'Toggle branch Validate compact records'}).tap();
+   await expect(details(page)).toHaveCount(0);
+   await expect(entryFace(page)).toHaveCount(0);
+  }
+ });
+
+ test('phone X restores Thread through the tab and Trace through the header Graph link', async ({page}) => {
+  const thread = `${storyPage}?tab=conversation&occurrenceId=review-context&input=1`;
+  await page.goto(thread);
+  await expect(page.getByRole('tab',{name:'Thread',exact:true})).toHaveAttribute('aria-selected','true');
+  const threadState = await page.evaluate(() => {
+   history.replaceState({...history.state, usr:{...history.state.usr,inboxReturnTo:'/project/demo/jobs?inbox=waiting'}}, '');
+   return history.state;
+  });
+  await page.reload();
+  await page.getByRole('tab',{name:'Graph',exact:true}).tap();
+  await fullPhoneGraph(page);
+  await closeGraph(page).tap();
+  await expect(page).toHaveURL(thread);
+  expect(await page.evaluate(()=>history.state)).toEqual(threadState);
+  await expect(page.getByRole('tab',{name:'Thread',exact:true})).toBeFocused();
+
+  await page.setViewportSize({width:844,height:390});
+  const trace = `${storyPage}?tab=execution&taskOrdinal=1`;
+  await page.goto(trace);
+  await expect(page.getByRole('tab',{name:'Trace',exact:true})).toHaveAttribute('aria-selected','true');
+  await page.locator('.job-story-actions').getByRole('link',{name:'Graph',exact:true}).tap();
+  await fullPhoneGraph(page);
+  await closeGraph(page).tap();
+  await expect(page).toHaveURL(trace);
+  await expect(page.getByRole('tab',{name:'Trace',exact:true})).toBeFocused();
+  await expect(page.locator('.app-header')).toBeVisible();
+ });
+
+ test('phone standalone X honors the waiting graph and replaces a direct graph with the Jobs fallback', async ({page}) => {
+  await page.goto(`${storyPage}?tab=conversation`);
+  await page.goto(standaloneGraph);
+  await closeGraph(page).tap();
+  await expect(page).toHaveURL(/\/project\/demo\/jobs$/);
+  await page.goBack();
+  await expect(page).toHaveURL(`${storyPage}?tab=conversation`);
+  await recursiveFixture(page);
+  await page.route('**/jobs/entry/tree-waits?*', r=>r.fulfill({json:waitsPage('entry',[waitJob('dependency')])}));
+  await page.goto(standaloneGraph);
+  await page.locator('[data-job-id="entry"] .tree-card-select').tap();
+  await details(page).getByRole('region',{name:'Waits for'}).getByRole('link',{name:'Open job DAG'}).tap();
+  await expect(page).toHaveURL(/\/dependency\/tree$/);
+  await closeGraph(page).tap();
+  await expect(page).toHaveURL(standaloneGraph);
+ });
+
+});
+
+for (const size of [{width:844,height:390},{width:1440,height:900}]) {
+ test(`desktop graphs retain split layout at ${size.width}×${size.height}`, async ({page}) => {
+  await page.setViewportSize(size);
+  expect(await page.evaluate(()=>matchMedia('(pointer: fine) and (hover: hover)').matches)).toBe(true);
+  for (const route of [standaloneGraph, embeddedGraph]) {
+   await page.goto(route);
+   await expect(entryFace(page)).toHaveAttribute('aria-pressed','true');
+   await expect(page.getByRole('button',{name:'Fit',exact:true})).toBeVisible();
+   await expect(closeGraph(page)).toHaveCount(0);
+   const graphBounds = (await diagram(page).boundingBox())!;
+   const detailBounds = (await details(page).boundingBox())!;
+   expect(graphBounds.x + graphBounds.width).toBeLessThan(detailBounds.x);
+  }
+  await page.getByRole('tab',{name:'Trace',exact:true}).click();
+  await expect(page.locator('.app-header')).toBeVisible();
+  await expect(page.getByRole('tab',{name:'Trace',exact:true})).toHaveAttribute('aria-selected','true');
+ });
+}
+
+test('desktop node and canvas drags pan without selection, while short clicks and keyboard still select', async ({page}) => {
+ await page.setViewportSize({width:844,height:390});
+ await page.goto(standaloneGraph);
+ const face = diagram(page).getByRole('button',{name:/Validate compact records · jobdb/});
+ await face.scrollIntoViewIfNeeded();
+ const drag = async (startX: number, startY: number) => {
+  const old = await graphPosition(page);
+  await page.mouse.move(startX,startY);
+  await page.mouse.down();
+  await page.mouse.move(startX+(old.left > 35 ? 32 : -32), startY, {steps:5});
+  await page.mouse.up();
+  await expect.poll(async()=>(await graphPosition(page)).left).not.toBe(old.left);
+  await expect(face).toHaveAttribute('aria-pressed','false');
+  await expect(entryFace(page)).toHaveAttribute('aria-pressed','true');
+ };
+ const faceBounds = (await face.boundingBox())!;
+ await drag(Math.max(20, Math.min(440, faceBounds.x+85)),faceBounds.y+32);
+ const canvas = (await diagram(page).boundingBox())!;
+ await drag(canvas.x+90,canvas.y+9);
+ await face.scrollIntoViewIfNeeded();
+ const target = (await face.boundingBox())!;
+ const clickX=Math.max(canvas.x+10,Math.min(target.x+80,canvas.x+canvas.width-10)),clickY=target.y+30;
+ await page.mouse.move(clickX,clickY);
+ await page.mouse.down();
+ await face.dispatchEvent('pointercancel',{pointerId:1, pointerType:'mouse', bubbles:true});
+ await page.mouse.up();
+ await expect(face).toHaveAttribute('aria-pressed','false');
+ await page.mouse.move(clickX,clickY);
+ await page.mouse.down();
+ await page.mouse.move(clickX+2,clickY+1);
+ await page.mouse.up();
+ await expect(face).toHaveAttribute('aria-pressed','true');
+ await entryFace(page).press('Space');
+ await expect(entryFace(page)).toHaveAttribute('aria-pressed','true');
+});
+
+test('dragging an unresolved wait card pans, then clicking it inspects the wait', async ({page}) => {
+ await page.setViewportSize({width:844,height:390});
+ await recursiveFixture(page,{partial:true});
+ await page.goto(standaloneGraph);
+ const reference = page.getByRole('button',{name:'Job wait target · missing',exact:true});
+ await reference.scrollIntoViewIfNeeded();
+ const cardBounds = (await reference.boundingBox())!, viewBounds = (await diagram(page).boundingBox())!;
+ const startX = Math.max(viewBounds.x+16,Math.min(cardBounds.x+80,viewBounds.x+viewBounds.width-16));
+ const startY = Math.max(viewBounds.y+16,Math.min(cardBounds.y+30,viewBounds.y+viewBounds.height-16));
+ const before = await graphPosition(page);
+ await page.mouse.move(startX,startY);
+ await page.mouse.down();
+ await page.mouse.move(startX+(before.left>35?32:-32),startY,{steps:5});
+ await page.mouse.up();
+ await expect.poll(async()=>(await graphPosition(page)).left).not.toBe(before.left);
+ await expect(reference).toHaveAttribute('aria-pressed','false');
+ await reference.click();
+ await expect(reference).toHaveAttribute('aria-pressed','true');
+ await expect(details(page)).toContainText('Job summary unavailable');
+});

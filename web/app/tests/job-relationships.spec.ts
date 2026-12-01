@@ -47,6 +47,15 @@ async function fixtures(page: Page, baseURL: string) {
     const match=url.pathname.match(/\/jobs\/([^/]+)(?:\/(.*))?$/);
     if (match) {
       const id=decodeURIComponent(match[1]), suffix=match[2];
+      const job = id === current.job_id ? current : children.find(child => child.job_id === id);
+      if (suffix === 'tree-node') return route.fulfill(job
+        ? { json: { node: { ...job, cell: job.cell_name }, observed_at: current.created_at } }
+        : { status: 404, json: { error: 'Job not found' } });
+      if (suffix === 'tree-children') return route.fulfill({ json: { nodes: [], observed_at: current.created_at } });
+      if (suffix === 'tree-waits') return route.fulfill({ json: {
+        consumer: { tenant_id: 'demo', job_id: id }, waits: [], issues: [], observed_at: current.created_at,
+        consumer_snapshot: { state: 'available', observed_at: current.created_at, status: job?.status },
+      } });
       if(id==='release-104' && (suffix==='conversation' || suffix==='story' || !suffix)) return route.fulfill({status:404,json:{error:'Job not found'}});
       if(suffix==='conversation') return route.fulfill({json:{
         tenant_id:'demo',job_id:id,entries:[],snapshot_token:'snapshot',snapshot_revision:1,completeness:'complete',
@@ -73,12 +82,34 @@ async function capture(page: Page, name: string) {
 const related=(page:Page)=>page.getByRole('region',{name:'Related jobs'});
 const disclosure=(page:Page)=>related(page).locator('details');
 async function selectStoryTab(page: Page, name: string) {
-  if (!new URL(page.url()).pathname.endsWith('/story')) return;
+  const location = new URL(page.url());
+  if (!location.pathname.endsWith('/story')) return;
   const tab = page.getByRole('tab', { name, exact: true });
   const dialog = page.getByRole('dialog', { name: 'Job relationships', exact: true });
   if (name !== 'Graph' && await dialog.isVisible()) {
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toBeHidden();
+  }
+  if ((page.viewportSize()?.width ?? 0) < 768) {
+    const inGraph = location.searchParams.get('tab') === 'dag';
+    const closeGraph = page.getByRole('button', { name: 'Close graph', exact: true });
+    const details = page.getByRole('complementary', { name: 'Selected job details', exact: true });
+    const relationshipAction = { name: 'Related jobs for opened job', exact: true };
+    if (name === 'Graph') {
+      if (!inGraph) await tab.click();
+      if (await dialog.isVisible()) return;
+      await expect(closeGraph.or(details)).toBeVisible();
+      if (!await details.isVisible()) {
+        await expect(page.getByRole('button', { name: /Related jobs/i })).toHaveCount(0);
+        await page.getByLabel('Execution diagram').getByRole('button', { name: / · Opened job$/ }).click();
+      }
+      await details.getByRole('button', relationshipAction).click();
+      return;
+    }
+    if (inGraph) {
+      if (await details.isVisible()) await details.getByRole('button', { name: 'Back to graph', exact: true }).click();
+      await closeGraph.click();
+    }
   }
   if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
   if (name === 'Graph' && !await dialog.isVisible()) await page.getByRole('button', { name: 'Related jobs' }).click();

@@ -10,7 +10,8 @@ import { useSavedReviewDrafts } from '../hooks/useReviewDraft';
 import { reviewThreadPath } from '../utils/reviewDocumentLocation';
 import { InputRequestReader } from './InputDetailPage';
 import ReviewV2 from './ReviewV2';
-import { dagReturnPath } from '../executionTree/navigation';
+import { canPopGraphEntry, dagReturnPath, graphEntryState } from '../executionTree/navigation';
+import { usePhoneGraph } from '../executionTree/phoneGraph';
 import { TreeWorkspace, type TreeWorkspaceActions } from '../executionTree/TreePage';
 import InboxPanel, { inboxCount } from './InboxPanel';
 import JobLeaseTimeline from './JobLeaseTimeline';
@@ -352,6 +353,21 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
   const threadParams = activeTab === 'conversation' ? searchParams : savedThreadParams ?? searchParams;
   const threadRequestId = threadParams.get('occurrenceId') ?? threadParams.get('requestId');
   const requestId = searchParams.get('occurrenceId') ?? searchParams.get('requestId');
+  const phoneGraph = usePhoneGraph() && activeTab === 'dag';
+  const focusTabOnGraphExit = useRef(false);
+  useEffect(() => {
+    if (!focusTabOnGraphExit.current || activeTab === 'dag') return;
+    focusTabOnGraphExit.current = false;
+    document.getElementById(`job-tab-${activeTab}`)?.focus({ preventScroll: true });
+  }, [activeTab]);
+  const closeGraph = () => {
+    focusTabOnGraphExit.current = true;
+    if (canPopGraphEntry(location)) navigate(-1);
+    else navigate({ pathname: location.pathname, search: '?tab=conversation' }, {
+      replace: true, state: { ...location.state, graphOrigin: undefined, treePhoneDetail: undefined },
+    });
+  };
+  const enteringGraphState = activeTab !== 'dag' ? graphEntryState(location) : undefined;
   const selectTab = (tab: JobDetailTab) => setSearchParams(previous => {
     const next = new URLSearchParams(previous);
     next.set('tab', tab);
@@ -361,7 +377,7 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
       else next.delete(key);
     }
     return next;
-  });
+  }, tab === 'dag' && enteringGraphState ? { state: enteringGraphState } : undefined);
   const wantInput = searchParams.get('input') === '1';
   const threadWantsInput = threadParams.get('input') === '1';
   const taskOrdinalParamRaw = searchParams.get('taskOrdinal');
@@ -834,7 +850,7 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
             </div>
           </div>
           <div className="job-story-actions" role="group" aria-label="Job actions">
-            <JobActionIcons graph={`/project/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(jobId)}/story?tab=dag`}
+            <JobActionIcons graph={`/project/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(jobId)}/story?tab=dag`} graphState={enteringGraphState}
               onRefresh={load} onRestart={() => openRestart()} onArchive={() => setArchiveTarget({job, immediate:canArchiveImmediately([jobId], job ? [job] : [])})}
             >
               {requestId === null && <CancelJobButton iconOnly projectId={projectId} jobId={jobId}
@@ -907,9 +923,9 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
             resume={() => { crashMutationBusy.current = false; }} refresh={() => loadMetadata(true)} />
           {activeTab === 'runtime' && <JobLeaseTimeline expanded projectId={projectId} jobId={jobId} createdAt={job?.created_at} />}
         </section>
-        <section role="tabpanel" id="job-panel-dag" aria-labelledby="job-tab-dag" hidden={activeTab !== 'dag'} tabIndex={0} className="job-detail-panel">
+        <section role="tabpanel" id="job-panel-dag" aria-label={phoneGraph ? 'Graph' : undefined} aria-labelledby={phoneGraph ? undefined : 'job-tab-dag'} hidden={activeTab !== 'dag'} tabIndex={phoneGraph ? undefined : 0} className="job-detail-panel">
           {(activeTab === 'dag' || dagVisited === dagIdentity) && <>
-            <TreeWorkspace key={dagIdentity} tenant={projectId} entry={jobId!} active={activeTab === 'dag'} embedded actionsRef={treeActions} onJobChanged={node => { if (node.tenant_id === projectId && node.job_id === jobId) { void loadMetadata(); void refreshPendingInputs(); } }}
+            <TreeWorkspace key={dagIdentity} tenant={projectId} entry={jobId!} active={activeTab === 'dag'} embedded onCloseGraph={closeGraph} actionsRef={treeActions} onJobChanged={node => { if (node.tenant_id === projectId && node.job_id === jobId) { void loadMetadata(); void refreshPendingInputs(); } }}
               relationships={job && <JobRelationships projectId={projectId} jobId={jobId!} job={job} />} />
           </>}
         </section>

@@ -357,22 +357,43 @@ for (const width of [1280, 390]) {
     }
     await capture(`input-panes-direct-${width}.png`, true);
     // Keyboard selection of the tabs exposes content without a second activation.
-    await page.getByRole('tab', { name: 'Thread', exact: true }).focus();
-    await page.keyboard.press('End');
-    await expect(page.getByRole('tab', { name: 'Trace2', exact: true })).toBeFocused();
-    await expect(page.getByRole('tabpanel', { name: 'Trace2', exact: true })).toBeVisible();
-    for (const name of ['Trace', 'Graph', 'Execution', 'Thread']) {
-      await page.keyboard.press('ArrowLeft');
+    const expectActiveTab = async (name: string) => {
       const tab = page.getByRole('tab', { name, exact: true });
       await expect(tab).toBeFocused();
       await expect(tab).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByRole('tabpanel', { name, exact: true })).toBeVisible();
-      if (name === 'Trace') await expect(runSummary.getByRole('heading', { name: 'Run Summary', exact: true })).toBeVisible();
-      if (name === 'Execution') {
-        await expect(page.getByRole('heading', { name: 'Execution requirements', exact: true })).toBeVisible();
-        await expect(page.getByRole('button', { name: longName, exact: true })).not.toBeVisible();
-      }
+    };
+    await page.getByRole('tab', { name: 'Thread', exact: true }).focus();
+    await page.keyboard.press('End');
+    await expectActiveTab('Trace2');
+    await page.keyboard.press('ArrowLeft');
+    await expectActiveTab('Trace');
+    await expect(runSummary.getByRole('heading', { name: 'Run Summary', exact: true })).toBeVisible();
+    const traceURL = page.url();
+    await page.keyboard.press('ArrowLeft');
+    if (width === 390) {
+      const graph = page.getByRole('tabpanel', { name: 'Graph', exact: true });
+      const close = graph.getByRole('button', { name: 'Close graph', exact: true });
+      await expect(close).toBeVisible();
+      await expect(page.getByRole('tablist', { name: 'Job detail' })).toBeHidden();
+      await expect(close).toBeInViewport();
+      await expect(close).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(close).toBeHidden();
+      await expect(page).toHaveURL(traceURL);
+      await expectActiveTab('Trace');
+      await page.keyboard.press('Home');
+      await expectActiveTab('Thread');
+      await page.keyboard.press('ArrowRight');
+    } else {
+      await expectActiveTab('Graph');
+      await page.keyboard.press('ArrowLeft');
     }
+    await expectActiveTab('Execution');
+    await expect(page.getByRole('heading', { name: 'Execution requirements', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: longName, exact: true })).not.toBeVisible();
+    await page.keyboard.press('ArrowLeft');
+    await expectActiveTab('Thread');
     await expect(page.getByRole('button', { name: longName, exact: true })).toBeVisible();
     expect(inventoryRequests).toBe(loadedInventoryRequests);
 

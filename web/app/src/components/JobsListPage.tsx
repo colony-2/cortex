@@ -1,5 +1,5 @@
 import './JobsListPage.css';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Checkbox, Dropdown, Empty, Spin, Tag, Tooltip } from 'antd';
 import { FilterOutlined, InboxOutlined, ReloadOutlined, SortAscendingOutlined } from '@ant-design/icons';
@@ -22,6 +22,10 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
   const compact = useCompact();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (location.state?.focusJobsHeading) heading.current?.focus({ preventScroll: true });
+  }, [location.key, location.state]);
   const [operation, setOperation] = useState<{action: JobAction; ids: string[]; job?: InboxJob}>();
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const folder = inboxFolder(params.get('inbox')), cellId = params.get('cellId');
@@ -74,7 +78,7 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
   const today = new Date();
   const reviewsUnavailable = folder === 'reviews' && inbox.counts.status === 'unavailable';
   return <div className="app-page inbox-page">
-    <div className="inbox-list-toolbar"><h1>{label}</h1><span className="inbox-list-count">{inbox.loaded ? `${rows.length} jobs${inbox.nextPageToken ? ' shown' : ''}` : inbox.loading ? 'Loading jobs…' : ''}</span>
+    <div className="inbox-list-toolbar"><h1 tabIndex={-1} ref={heading}>{label}</h1><span className="inbox-list-count">{inbox.loaded ? `${rows.length} jobs${inbox.nextPageToken ? ' shown' : ''}` : inbox.loading ? 'Loading jobs…' : ''}</span>
       <div className="inbox-list-controls"><Dropdown trigger={['click']} menu={{ items: inboxSortOptions, selectable: true, selectedKeys: [sort], onClick: ({ key }) => {
         setParams(previous => {
           const next = new URLSearchParams(previous);

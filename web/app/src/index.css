@@ -372,7 +372,7 @@ html:has(.review-actions) { scroll-padding-bottom: calc(var(--review-action-heig
 .tree-coverage summary { cursor:pointer; }
 .tree-coverage p { margin: 5px 0; }
 .tree-workspace { display: grid; height: var(--tree-workspace-height, 70dvh); grid-template-columns: minmax(0,1fr) 300px; grid-template-rows: minmax(0,1fr); gap: 12px; }
-.tree-viewport { flex: 1; min-height: 0; overflow: hidden; touch-action: none; cursor: grab; background: #f7f9fc; border: 1px solid #cad8e6; border-radius: 8px; }
+.tree-viewport { flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: #f7f9fc; border: 1px solid #cad8e6; border-radius: 8px; }
 .tree-viewport:active { cursor: grabbing; }
 .tree-zoom-frame { overflow: hidden; }
 .tree-canvas { position: relative; transform-origin: top left; }
@@ -401,11 +401,26 @@ html:has(.review-actions) { scroll-padding-bottom: calc(var(--review-action-heig
 .execution-tree .tree-detail-cancel { color: #cf1322; border-color: #ffa39e; }
 .execution-tree .tree-detail-cancel:hover { color: #a8071a; background: #fff1f0; border-color: #cf1322; }
 .tree-details dt { font-weight: 600; }.tree-details dd { margin: 0 0 10px; }
-@media (max-width: 767px) { .execution-tree { padding: 12px; } .tree-workspace { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) minmax(0,1fr); } .execution-tree button { min-height: 44px; } .tree-details { min-width: 0; } }
-@media (max-width: 767px) {
-  .execution-tree .tree-detail-action { width: 44px; height: 44px; }
-  .tree-details .job-icon-link, .tree-details .job-action-icons .ant-btn { min-width: 44px; min-height: 44px; }
+.app-shell:has(.tree-phone) :is(.app-header, .desktop-navigation, .tree-wait-return),
+.job-story-page:has(.tree-phone) > .ant-space > .ant-space-item:not(:has(.tree-phone)) { display: none; }
+body:has(.tree-phone) { overflow: hidden; }
+.execution-tree.tree-phone { position: fixed; z-index: 100; inset: 0; padding: 0 !important; background: #f7f9fc; }
+.tree-phone .tree-workspace { position: relative; display: block; height: 100%; }
+.tree-phone .tree-diagram-column, .tree-phone .tree-details { position: absolute; inset: 0; border: 0; border-radius: 0; }
+.tree-phone .tree-diagram-column[inert] { visibility: hidden; }
+.tree-phone .tree-viewport { border: 0; border-radius: 0; -webkit-tap-highlight-color: transparent; }
+.tree-phone .tree-details {
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
+.tree-phone .tree-details[hidden] { display: none; }
+.tree-phone button { min-height: 44px; }
+.tree-phone .tree-detail-action, .tree-phone .tree-details .job-icon-link, .tree-phone .tree-details .job-action-icons .ant-btn { min-width: 44px; min-height: 44px; }
+.execution-tree .tree-phone-close {
+  position: absolute; z-index: 1; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
+  width: 44px; padding: 0; font-size: 18px; box-shadow: 0 2px 8px #172a4626;
+}
+.execution-tree .tree-phone-back { margin-bottom: 12px; }
+.tree-phone .tree-entry-error { padding: max(60px, calc(env(safe-area-inset-top) + 48px)) max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left)); }
 
 
 /* Long original markup remains scrollable beside the inline phone controls. */

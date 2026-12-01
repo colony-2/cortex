@@ -831,6 +831,14 @@ test('JS-010,036,037 header Restart submits before Trace and retries the saved r
 
 for(const width of [1440,390]) test(`JS-004,005,010,036 summary deep link and shared Restart at ${width}px`,async({page},info)=>{
   await page.setViewportSize({width,height:900});
+  const observedAt = '2026-11-01T10:02:15Z';
+  const job = { ...jobIdentity, tenant_id: 'demo', job_id: 'job', title: 'Conversation fixture', status: 'COMPLETED', store: 'ARCHIVED', completion_status: 'success' };
+  await page.route('**/api/projects/demo/jobs/job/tree-node', route => route.fulfill({ json: { node: { ...job, cell: job.cell_name }, observed_at: observedAt } }));
+  await page.route('**/api/projects/demo/jobs/job/tree-children?*', route => route.fulfill({ json: { nodes: [], observed_at: observedAt } }));
+  await page.route('**/api/projects/demo/jobs/job/tree-waits?*', route => route.fulfill({ json: {
+    consumer: { tenant_id: 'demo', job_id: 'job' }, waits: [], issues: [], observed_at: observedAt,
+    consumer_snapshot: { state: 'available', observed_at: observedAt, status: job.status },
+  } }));
   await page.route('**/api/projects/demo/jobs/job/story',route=>route.fulfill({json:{job_id:'job',status:'completed',recipe:{name:'release-checks',source:'fixture.yaml'},started_at:'2026-11-01T10:00:00Z',finished_at:'2026-11-01T10:02:15Z',invocation_sequence:42,root:null}}));
   await page.route('**/api/projects/demo/jobs/job/restart-points', route => route.fulfill({ json: [
     { scope_id: 'submission', chapter_ordinal: 0, title: 'Original submission' },
@@ -845,7 +853,19 @@ for(const width of [1440,390]) test(`JS-004,005,010,036 summary deep link and sh
   await page.screenshot({path:info.outputPath(`trace-summary-${width}.png`),fullPage:true,animations:'disabled'});
   for(const tab of ['Thread','Execution','Graph','Trace']){
     await page.getByRole('tab',{name:tab,exact:true}).click();
-    const opener=await storyAction(page, 'Restart');
+    const phoneGraph = width === 390 && tab === 'Graph';
+    const details = page.getByRole('complementary', { name: 'Selected job details', exact: true });
+    const closeGraph = page.getByRole('button', { name: 'Close graph', exact: true });
+    let opener: Locator;
+    if (phoneGraph) {
+      await expect(closeGraph).toBeVisible();
+      await expect(await storyAction(page, 'Restart')).toBeHidden();
+      await expect(details).toBeHidden();
+      await page.getByLabel('Execution diagram').getByRole('button', { name: / · Opened job$/ }).click();
+      opener = details.getByRole('button', { name: 'Restart', exact: true });
+    } else {
+      opener = await storyAction(page, 'Restart');
+    }
     await opener.click();
     const dialog=page.getByRole('dialog');
     await expect(dialog.getByRole('combobox',{name:'Restart point'})).toBeVisible();
@@ -854,6 +874,15 @@ for(const width of [1440,390]) test(`JS-004,005,010,036 summary deep link and sh
     await expect.poll(()=>dialog.evaluate(element=>element.contains(document.activeElement))).toBe(true);
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0); await expect(opener).toBeFocused();
-    await expect(page.getByRole('tab',{name:tab,exact:true})).toHaveAttribute('aria-selected','true');
+    if (phoneGraph) {
+      await details.getByRole('button', { name: 'Back to graph', exact: true }).click();
+      await expect(details).toBeHidden();
+      await closeGraph.click();
+      const execution = page.getByRole('tab', { name: 'Execution', exact: true });
+      await expect(execution).toHaveAttribute('aria-selected', 'true');
+      await expect(execution).toBeFocused();
+    } else {
+      await expect(page.getByRole('tab',{name:tab,exact:true})).toHaveAttribute('aria-selected','true');
+    }
   }
 });

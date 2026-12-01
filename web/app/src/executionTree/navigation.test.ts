@@ -1,5 +1,24 @@
 import { expect, it } from 'vitest';
-import { dagPath, dagReturnPath } from './navigation';
+import { canPopGraphEntry, dagPath, dagReturnPath, graphEntryState } from './navigation';
+it('only pops a recorded graph entry at its original history index and route', () => {
+ const pathname = '/project/t/jobs/j/story';
+ const thread = { pathname, search: '?occurrenceId=abc', hash: '', key: 'thread', state: { inboxReturnTo: '/project/t/jobs' } };
+ const previous = window.history.state;
+ try {
+  window.history.replaceState({idx: 3}, '');
+  const graph = { ...thread, search: '?tab=dag', state: graphEntryState(thread) };
+  expect(canPopGraphEntry(graph)).toBe(false);
+  window.history.replaceState({idx: 4}, '');
+  expect(canPopGraphEntry(graph)).toBe(true);
+  expect(canPopGraphEntry({...graph, pathname: '/project/t/jobs/other/story'})).toBe(false);
+  expect(canPopGraphEntry({...graph, state: null})).toBe(false);
+  window.history.replaceState({idx: 5}, '');
+  expect(canPopGraphEntry(graph)).toBe(false);
+ } finally {
+  window.history.replaceState(previous, '');
+ }
+});
+
 it('DAG-09 routes known recipes to the story DAG and generic jobs to standalone', () => {
  expect(dagPath('t','j','recipe')).toBe('/project/t/jobs/j/story?tab=dag');
  expect(dagPath('t','j','generic')).toBe('/project/t/jobs/j/tree');
