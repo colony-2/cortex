@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/colony-2/c2j/pkg/joblabel"
 	"github.com/colony-2/jobdb/pkg/jobdb"
 	jobworkflow "github.com/colony-2/jobdb/pkg/workflow"
 	"github.com/gorilla/mux"
@@ -47,11 +48,16 @@ func streamSummary(revision int64) []jobdb.JobSummary {
 
 func TestInputStreamTracksSequentialTasksAndRemoval(t *testing.T) {
 	engine := &inputStreamEngine{
-		snapshots: make(chan []jobdb.JobSummary, 4),
+		snapshots: make(chan []jobdb.JobSummary, 5),
 		requests:  make(chan jobdb.ListJobsRequest, 10),
 	}
 	engine.snapshots <- streamSummary(7)
 	engine.snapshots <- streamSummary(7) // no duplicate event
+	labeled := streamSummary(7)
+	labeled[0].ExtendedMetadata = map[string]jobdb.JobMetadataEntry{
+		"c2j.label.team": {Version: 1, Present: true, Value: json.RawMessage(`{"value":"Cortex","color":"blue"}`)},
+	}
+	engine.snapshots <- labeled
 	engine.snapshots <- streamSummary(9) // no empty snapshot between prompts
 	engine.snapshots <- nil              // expiry/cancellation by another process
 	s := &Server{engine: engine}
@@ -95,16 +101,22 @@ func TestInputStreamTracksSequentialTasksAndRemoval(t *testing.T) {
 	if event, _ := next(); event != "connected" {
 		t.Fatalf("first event = %s", event)
 	}
-	for _, ordinal := range []float64{7, 9} {
+	for index, ordinal := range []float64{7, 7, 9} {
 		event, data := next()
 		if event != "inputs_changed" || len(data["inputs"].([]any)) != 1 || data["inputs"].([]any)[0].(map[string]any)["client_payload_revision"] != ordinal {
 			t.Fatalf("expected pending task %v, got %s %v", ordinal, event, data)
+		}
+		if index == 1 {
+			row := data["inputs"].([]any)[0].(map[string]any)
+			if row["labels_projection"] != string(joblabel.Projected) || len(row["labels"].([]any)) != 1 {
+				t.Fatalf("label-only update not projected: %v", row)
+			}
 		}
 	}
 	if event, data := next(); event != "inputs_changed" || len(data["inputs"].([]any)) != 0 {
 		t.Fatalf("expected removed input, got %s %v", event, data)
 	}
-	for range 4 {
+	for range 5 {
 		req := <-engine.requests
 		if !reflect.DeepEqual(req.TenantIds, []string{"tenant-a"}) || !reflect.DeepEqual(req.JobTasks, []jobdb.JobTaskFilter{{JobType: "recipe", TaskType: "input:collect_user_input"}}) {
 			t.Fatalf("incorrect task filter: %+v", req)

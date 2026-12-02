@@ -1,0 +1,17 @@
+.thread-job-labels, .job-label-chips, .job-label-chip, .job-label-editor {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.job-label-chip { gap: 1px; }
+.job-label-chip .ant-tag { margin: 0; white-space: normal; overflow-wrap: anywhere; }
+.job-label-note { color: var(--ant-color-text-secondary, #595959); font-size: 12px; }
+.job-label-editor, .job-label-message { flex-basis: 100%; }
+.job-label-editor { align-items: end; }
+.job-label-editor label { display: flex; flex-direction: column; font-size: 12px; }
+.job-label-editor input { max-width: 100%; }
+.job-label-editor input, .job-label-editor select { font: inherit; color: inherit; padding: 4px; }

@@ -29,6 +29,9 @@ type Config struct {
 	StaticFS        fs.FS
 	HTTPClient      *http.Client
 	Logger          *slog.Logger
+	// AuthorizeJobLabelEdit authenticates the request and authorizes this exact
+	// tenant and job. If unset, labels are read-only.
+	AuthorizeJobLabelEdit func(*http.Request, jobdb.JobKey) bool
 	// Deprecated: retained for Go configuration compatibility; saved diff reads do not reconstruct Git history.
 	Changes jobinspect.ChangesConfig
 }
@@ -44,6 +47,7 @@ type Server struct {
 	cfg            Config
 	engine         jobworkflow.Engine
 	jobDeletion    jobdb.JobDeletionRuntime
+	jobLabels      jobdb.ConsumerRuntime
 	chapters       chapterReader
 	documentClient *http.Client
 	leaseEvents    jobdb.LeaseEventReader

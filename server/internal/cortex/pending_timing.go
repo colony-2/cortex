@@ -72,7 +72,10 @@ func (c *pendingTiming) acquire(ctx context.Context, tenant string) (*tenantTimi
 	}
 }
 func summaryVersion(row pendingInputSummary) string {
-	data, _ := json.Marshal(row.RecipeJob)
+	job := row.RecipeJob
+	job.Labels, job.LabelsProjection = nil, ""
+	job.LabelsComplete, job.LabelStates = false, nil
+	data, _ := json.Marshal(job)
 	return string(data)
 }
 

@@ -9,6 +9,7 @@ import { useCompact } from '../hooks/useCompact';
 import './PendingInputsListPage.css';
 import { abbreviatePrompt } from '../utils/goalPresentation';
 import { useInputActivity } from '@colony2/shared';
+import { JobLabelChips } from './JobLabels';
 
 export default function PendingInputsListPage({ projectId }: { projectId: string }) {
   const navigate = useNavigate();
@@ -69,6 +70,7 @@ export default function PendingInputsListPage({ projectId }: { projectId: string
               <Space><FileSearchOutlined /><Typography.Text strong>{abbreviatePrompt(reviewTitle(input))}</Typography.Text></Space>
               <Typography.Text type="secondary">Job ID: {input.id}</Typography.Text>
               <Typography.Text>Cell: {reviewCell(input)}</Typography.Text>
+              <JobLabelChips job={input} />
               {Number.isFinite(requestTime(input)) ? <Tooltip title={exactRequestTime(requestTime(input))} trigger={['hover', 'focus']}>
                 <time tabIndex={0} dateTime={input.requested_at} title={exactRequestTime(requestTime(input))} aria-label={`${reviewAge(requestTime(input), now)}. ${exactRequestTime(requestTime(input))}`}>{reviewAge(requestTime(input), now)}</time>
               </Tooltip> : <Typography.Text type="secondary">Request time unavailable</Typography.Text>}

@@ -38,6 +38,7 @@ func NewRemoteServer(cfg Config) (*Server, error) {
 		server.catalog = clientRuntime
 		server.documentClient = client
 		server.jobDeletion = runtime
+		server.jobLabels = runtime
 		server.chapters = runtime
 		server.leaseEvents = runtime
 		server.crashConcern = runtime
@@ -92,6 +93,7 @@ func NewUITestServerWithRuntime(cfg Config, runtime *toy.Runtime) (*Server, erro
 		server.router = testjobdb.Handler(server.router)
 		server.catalog = runtime
 		server.jobDeletion = runtime
+		server.jobLabels = runtime
 		server.chapters = runtime
 		server.leaseEvents = runtime
 		server.crashConcern = runtime

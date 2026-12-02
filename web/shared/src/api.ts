@@ -3,6 +3,7 @@ import type {
   ListRecipeJobsResponse,
   Project,
   ProjectPage,
+  JobLabelColor,
   RecipeJob,
   RecipeJobStatus,
   RecipeJobFilterStatus,
@@ -145,6 +146,27 @@ export async function getJob(projectId: string, jobId: string, includeLaunch = f
   const job = parseJobJSON(await response.text()) as RecipeJob;
   validateJobCell(job);
   return job;
+}
+
+function jobLabelURL(projectId: string, jobId: string) {
+  return `${API_BASE}/projects/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(jobId)}/labels`;
+}
+
+export async function getJobLabelState(projectId: string, jobId: string, key: string): Promise<{
+  status: 'present' | 'malformed' | 'tombstone' | 'absent' | 'unknown'; version?: string;
+}> {
+  const response = await fetch(`${jobLabelURL(projectId, jobId)}?${new URLSearchParams({ key })}`);
+  await handleResponse(response, 'Read label');
+  return response.json();
+}
+
+export async function editJobLabel(projectId: string, jobId: string, edit: { key: string; expected_version: string } & (
+  { action: 'set'; value: string; color: JobLabelColor } | { action: 'remove' }
+)): Promise<void> {
+  const response = await fetch(jobLabelURL(projectId, jobId), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(edit),
+  });
+  await handleResponse(response, 'Edit label');
 }
 
 export interface RecipeGitSource { path?: string; commit?: string }

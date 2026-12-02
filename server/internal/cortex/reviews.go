@@ -52,7 +52,7 @@ func (s *Server) pendingInputSummaries(ctx context.Context, tenant string) ([]pe
 				return nil, err
 			}
 			if ok {
-				inputs = append(inputs, pendingInputSummary{ID: job.JobID, RecipeJob: job})
+				inputs = append(inputs, pendingInputSummary{ID: job.JobID, RecipeJob: withVerifiedLabelDisplay(job)})
 			}
 		}
 		if page.NextPageToken == "" {

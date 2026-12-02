@@ -14,6 +14,7 @@ type jobWithExecutionRequirements struct {
 	CancelledBy       string          `json:"cancelled_by,omitempty"`
 	LaunchID          string          `json:"launch_id,omitempty"`
 	RecordedExecution *execution.View `json:"recorded_execution,omitempty"`
+	CanEditLabels     bool            `json:"can_edit_labels,omitempty"`
 }
 
 func withExecutionRequirements(job recipejob.RecipeJob) jobWithExecutionRequirements {

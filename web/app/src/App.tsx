@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { BrowserRouter, Link, matchPath, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { BrowserRouter, Link, matchPath, Navigate, Route, Routes, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
 import { CloudServerOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MenuOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
 import { Alert, Button, Drawer, Empty, Input, Layout, Tooltip, Typography } from 'antd';
 import {
@@ -16,7 +16,9 @@ import CellsList from './components/CellsList';
 import CellPage from './components/CellPage';
 import AdminPage from './components/AdminPage';
 import JobsListPage from './components/JobsListPage';
-import JobStoryPage from './components/JobStoryPage';
+import JobStoryPage, { type StoryThread } from './components/JobStoryPage';
+import { jobDetailTab } from './components/JobDetailTabs';
+import { ThreadSnapshotContext, type ThreadSnapshot } from './hooks/useThreadInput';
 import { useCompact } from './hooks/useCompact';
 import AccountMenu from './components/AccountMenu';
 import LoginPage from './components/LoginPage';
@@ -53,6 +55,8 @@ function routeProject(pathname: string): string {
 }
 
 const reviewDetailPath = '/project/:projectId/reviews/:jobId';
+const storyPath = '/project/:projectId/jobs/:jobId/story';
+const loadingStoryThread: ThreadSnapshot = { refresh: async () => {} };
 type DockEntry = { id:string; tenant:string; review?:ReviewReplyTarget; fromNavigationDrawer?:boolean };
 const sidebarWidth = 256;
 const railWidth = 76;
@@ -85,6 +89,14 @@ function InboxShell({ tenantId, dock }: { tenantId: string; dock: ReturnType<typ
   const compact = useCompact();
   const location = useLocation();
   const selectors = new URLSearchParams(location.search);
+  const storyRoute = useMatch(storyPath);
+  const [storyThread, setStoryThread] = useState<StoryThread>();
+  const replyThread = (target: ReviewReplyTarget) => {
+    if (storyRoute?.params.projectId !== target.tenant || storyRoute.params.jobId !== target.job ||
+      jobDetailTab(selectors) !== 'conversation') return undefined;
+    return storyThread?.projectId === target.tenant && storyThread.jobId === target.job
+      ? storyThread.snapshot : loadingStoryThread;
+  };
   const useNavigationDrawer = compact;
   const [metadata, setMetadata] = useState<{id: string; name: string}>();
   const projectName = metadata?.id === tenantId ? metadata.name : tenantId;
@@ -244,7 +256,7 @@ function InboxShell({ tenantId, dock }: { tenantId: string; dock: ReturnType<typ
             <Route path="/project/:projectId/goals" element={<Navigate to={`/project/${encodeURIComponent(tenantId)}/jobs`} replace />} />
             <Route path="/project/:projectId/goals/:goalId" element={<Alert type="info" message="Goal links have been retired" description={<Link to={`/project/${encodeURIComponent(tenantId)}/jobs`}>Open All jobs</Link>} />} />
             <Route path="/project/:projectId/jobs/:jobId/tree" element={<TreePage />} />
-            <Route path="/project/:projectId/jobs/:jobId/story" element={<StoryRoute fallbackProjectId={tenantId} />} />
+            <Route path={storyPath} element={<StoryRoute fallbackProjectId={tenantId} onThreadChange={setStoryThread} />} />
             <Route path="/reviews" element={<LegacyReviewRedirect fallbackProjectId={tenantId} />} />
             <Route path="/project/:projectId/reviews" element={<LegacyReviewRedirect fallbackProjectId={tenantId} />} />
             <Route path={reviewDetailPath} element={<LegacyReviewRedirect fallbackProjectId={tenantId} />} />
@@ -258,8 +270,10 @@ function InboxShell({ tenantId, dock }: { tenantId: string; dock: ReturnType<typ
         </Content>
       </Layout>
       {!!visibleComposers.length && <div ref={composerDock} className="inbox-composer-dock">
-        {visibleComposers.map(({id,review}) => review ? <ReviewReplyWindow key={id} target={review} active={activeId === id}
-          onActivate={() => setActiveComposer(id)} onClose={() => closeComposer(id)} onSendingChange={sending=>markSending(id,sending)} />
+        {visibleComposers.map(({id,review}) => review ? <ThreadSnapshotContext.Provider key={id} value={replyThread(review)}>
+          <ReviewReplyWindow target={review} active={activeId === id} onActivate={() => setActiveComposer(id)}
+            onClose={() => closeComposer(id)} onSendingChange={sending=>markSending(id,sending)} />
+        </ThreadSnapshotContext.Provider>
           : <ComposeJob key={id} id={id} open active={activeId === id} onActivate={() => setActiveComposer(id)}
             onClose={() => closeComposer(id)} onRemove={() => closeComposer(id)} onSendingChange={sending=>markSending(id,sending)} />)}
       </div>}
@@ -304,13 +318,13 @@ function CellRoute({ fallbackProjectId }: { fallbackProjectId: string }) {
   return <CellPage key={`${projectId}/${cellId}`} projectId={projectId} cellId={cellId!} />;
 }
 
-function StoryRoute({ fallbackProjectId }: { fallbackProjectId: string }) {
+function StoryRoute({ fallbackProjectId, onThreadChange }: { fallbackProjectId: string; onThreadChange: (thread?: StoryThread) => void }) {
   const projectId = useRouteProjectId(fallbackProjectId);
   const { jobId } = useParams<{ jobId: string }>();
   if (!jobId) {
     return <Empty description="Missing job ID" />;
   }
-  return <JobStoryPage key={`${projectId}/${jobId}`} projectId={projectId} />;
+  return <JobStoryPage key={`${projectId}/${jobId}`} projectId={projectId} onThreadChange={onThreadChange} />;
 }
 
 export default App;

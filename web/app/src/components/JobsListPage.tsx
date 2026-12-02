@@ -13,6 +13,7 @@ import { matchesSearchTerms, searchTerms } from '../utils/searchTerms';
 import JobActionDialog, { type JobAction } from './JobActionDialog';
 import CopyJobId from './CopyJobId';
 import JobExecutionRequirements from './JobExecutionRequirements';
+import { JobLabelChips } from './JobLabels';
 import InboxSelectionToolbar, { type InboxSelectionMode } from './InboxSelectionToolbar';
 
 const byText = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare;
@@ -117,7 +118,10 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
         {rows.map(({ job, date, status, title }) => {
           const unread = inbox.isUnread(job);
           const checked = selected.has(job.job_id);
-          const statusTag = <Tag color={status.color} className={status.label === 'Needs review' ? 'inbox-needs-review' : undefined}>{status.label}</Tag>;
+          const statusAndLabels = <span className="inbox-job-status">
+            {(!compact || folder !== 'reviews') && <Tag color={status.color}>{status.label}</Tag>}
+            <JobLabelChips job={job} inline />
+          </span>;
           return <li key={job.job_id} className={`inbox-job-row${unread ? ' unread' : ''}${!job.inboxArchived && pendingByJob.has(job.job_id) ? ' waiting' : ''}${checked ? ' selected' : ''}`}>
             <Checkbox className="inbox-row-select" aria-label={`Select job ${job.job_id}`} disabled={!!operation} checked={checked} onChange={event => {
               const next = new Set(selected);
@@ -129,12 +133,12 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
               <span className="inbox-correspondent" title={job.cell_name}>{unread && <span className="inbox-unread-dot" aria-label="Unread" />}{job.cell_name}</span>
               <span className="inbox-job-subject">
                 <span className="inbox-job-title">{compact && !job.title?.trim() ? job.prompt?.trim() || title : title}</span>
-                {!compact && statusTag}
+                {!compact && statusAndLabels}
                 {draftJobs.has(job.job_id) && <Tag color="magenta">Draft</Tag>}
                 {job.title?.trim() && job.prompt?.trim() && <span className="inbox-job-snippet">{job.prompt.replace(/\s+/g, ' ')}</span>}
               </span>
               <span className="inbox-job-stamp">
-                {compact && folder !== 'reviews' && statusTag}
+                {compact && statusAndLabels}
                 <Tooltip title={date ? new Date(date).toLocaleString(undefined, { timeZoneName: 'long' })
                   : folder === 'reviews' ? 'No activity or submission date was recorded' : 'No job date was recorded'}>
                   <time dateTime={date}>{date ? formatInboxUpdate(date, today) : 'Date unavailable'}</time>

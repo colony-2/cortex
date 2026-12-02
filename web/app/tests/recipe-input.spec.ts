@@ -1350,6 +1350,9 @@ test.describe('review/v2 continuous discussion',()=>{
     const {tenant,jobID,stopWorker,startWorker}=recipeRun;
     await stopWorker();
     const inputReads:number[]=[];
+    const detailPath=`/api/projects/${tenant}/user-inputs/${jobID}`;
+    let inputStarts=0;
+    page.on('request',request=>{if(request.method()==='GET' && new URL(request.url()).pathname===detailPath)inputStarts++;});
     page.on('response',response=>{if(response.url().endsWith(`/user-inputs/${jobID}`))inputReads.push(response.status());});
     const capture=async(name:string)=>{
       const session=await page.context().newCDPSession(page);
@@ -1388,7 +1391,11 @@ test.describe('review/v2 continuous discussion',()=>{
     await expect(page.locator('.review-v2-response').getByText('Response style:',{exact:false})).toBeVisible();
     await page.evaluate(()=>window.scrollTo(0,0));
     await capture('review-v2-desktop.png');
-    await page.getByRole('button',{name:'Send · Ask a question',exact:true}).click();
+    await page.getByRole('button',{name:'Pop out reply',exact:true}).click();
+    const dock=page.getByRole('region',{name:'Popped-out review reply'});
+    await expect(dock.getByLabel('Question or requested change (required)',{exact:true})).toHaveValue(exactQuestion);
+    await page.screenshot({path:testInfo.outputPath('review-v2-docked-desktop.png'),animations:'disabled'});
+    await dock.getByRole('button',{name:'Send · Ask a question',exact:true}).click();
     await expect(page).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
     await page.goto(reviewURL);
     await expect(page.getByText('Response pending',{exact:true})).toBeVisible();
@@ -1404,7 +1411,9 @@ test.describe('review/v2 continuous discussion',()=>{
     expect(inputReads.every(status=>status===200 || status===204)).toBe(true);
     startWorker();
     await expect(page.getByText('Saved drafts return when you reopen the app.',{exact:true})).toBeVisible({timeout:30000});
+    console.log('First successor detail reads:',JSON.stringify({starts:inputStarts,responses:inputReads}));
     expect(inputReads).toEqual([]);
+    expect(inputStarts).toBe(0);
     await stopWorker();
     await page.getByRole('button',{name:'Ask a question',exact:true}).click();
     await page.getByLabel('Attach notes',{exact:true}).setInputFiles([
@@ -1423,8 +1432,22 @@ test.describe('review/v2 continuous discussion',()=>{
     await page.setViewportSize({width:390,height:844});
     await capture('review-v2-phone.png');
     await page.getByRole('button',{name:'Approve direction',exact:true}).click();
-    await page.getByRole('button',{name:'Send · Approve direction',exact:true}).click();
+    const approve=dock.getByRole('button',{name:'Send · Approve direction',exact:true});
+    await expect(approve).toBeEnabled();
+    await page.screenshot({path:testInfo.outputPath('review-v2-docked-phone.png'),animations:'disabled'});
+    expect(inputReads).toEqual([]);
+    expect(inputStarts).toBe(0);
+    await page.setViewportSize({width:1280,height:720});
+    const standaloneRead=page.waitForResponse(response=>response.request().method()==='GET' && new URL(response.url()).pathname===detailPath);
+    await page.getByRole('link',{name:'Reviews',exact:true}).click();
     await expect(page).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
+    const standaloneResponse=await standaloneRead;
+    expect(standaloneResponse.status()).toBe(200);
+    expect(inputStarts).toBe(1);
+    console.log('Standalone reply detail reads:',JSON.stringify({starts:inputStarts,responses:inputReads}));
+    await expect(approve).toBeEnabled();
+    await approve.click();
+    await expect(dock).toBeHidden();
     startWorker();
     let output:any;
     await expect.poll(async()=>{

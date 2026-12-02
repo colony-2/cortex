@@ -64,7 +64,19 @@ export interface ExecutionView {
   initial?: Record<string, unknown>;
 }
 
+export type JobLabelColor = 'gray' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple';
+
+export interface JobLabel {
+  key: string;
+  value: string;
+  color: JobLabelColor;
+  version: string;
+}
+
 export interface RecipeJob {
+  labels?: JobLabel[];
+  labels_projection?: 'projected' | 'unknown';
+  can_edit_labels?: boolean;
   launch_id?: string;
   title?: string;
   metadata?: Record<string, unknown>;
@@ -139,7 +151,7 @@ export interface DependencyWait {
 }
 
 // Stored fields are available in lists; memberships and wait explanations need inspection.
-export type RecipeJobSummary = Omit<RecipeJob, 'other_goal_ids' | 'blocking_wait'>;
+export type RecipeJobSummary = Omit<RecipeJob, 'other_goal_ids' | 'blocking_wait' | 'can_edit_labels'>;
 
 export interface ListRecipeJobsResponse {
   jobs: RecipeJobSummary[];

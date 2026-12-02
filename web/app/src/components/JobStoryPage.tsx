@@ -1,4 +1,5 @@
 import RecordedTaskRow, { ResourceWaitRow } from './RecordedTaskRow';
+import { ThreadJobLabels } from './JobLabels';
 import RecordedTaskMetrics from './RecordedTaskMetrics';
 import { compactDuration, recordedTimeline } from '../utils/recordedTaskTiming';
 import { useRecordedTasks } from '../hooks/useRecordedTasks';
@@ -28,7 +29,7 @@ import { cellLabel } from '../utils/cellPresentation';
 import { resolveArtifactLink, type NavigationIntent } from './review/artifactLinks';
 import ArtifactContents from './ArtifactContents';
 import './JobStoryPage.css';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import {
   Alert,
@@ -244,16 +245,19 @@ function unionKeys(a: string[], b: string[]): string[] {
   return Array.from(set);
 }
 
+export type StoryThread = { projectId: string; jobId: string; snapshot: ThreadSnapshot };
+
 interface JobStoryPageProps {
   projectId: string;
+  onThreadChange?: (thread?: StoryThread) => void;
 }
 
-export default function JobStoryPage({ projectId }: JobStoryPageProps) {
+export default function JobStoryPage(props: JobStoryPageProps) {
   const { jobId } = useParams<{ jobId: string }>();
-  return <JobStoryContent key={JSON.stringify([projectId, jobId])} projectId={projectId} />;
+  return <JobStoryContent key={JSON.stringify([props.projectId, jobId])} {...props} />;
 }
 
-function JobStoryContent({ projectId }: JobStoryPageProps) {
+function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
   const inbox = useOptionalJobInbox();
   const [activeTreeKey, setActiveTreeKey] = useState<string | null>(null);
   const { jobId: routeJobId } = useParams<{ jobId: string }>();
@@ -386,6 +390,11 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
   const refreshThread = useCallback(async () => setHistoryRevision(value => value + 1), []);
   const loadingThread = useMemo<ThreadSnapshot>(() => ({refresh:refreshThread}), [refreshThread]);
   const thread = activeTab === 'conversation' || threadVisited ? snapshot ?? loadingThread : undefined;
+  useLayoutEffect(() => {
+    if (!onThreadChange || !jobId || !thread) return;
+    onThreadChange({ projectId, jobId, snapshot: thread });
+    return () => onThreadChange(undefined);
+  }, [jobId, onThreadChange, projectId, thread]);
   const unified = hasThreadInput(thread);
   const selectedInput = useThreadInput(projectId, jobId, activeTab !== 'trace2' && (activeTab !== 'runtime' || threadVisited) && requestId === null, thread);
   const isPendingInput = !!selectedInput.version;
@@ -881,6 +890,9 @@ function JobStoryContent({ projectId }: JobStoryPageProps) {
             ) : null}
           </div>
         </div>
+
+        {job && <ThreadJobLabels projectId={projectId} jobId={jobId} job={job}
+          onRefreshLists={() => { if (inbox) inbox.refresh(); else void refreshPendingInputs(); }} />}
 
         {!job && (!metadata || metadata.status === 'loading') && <Text role="status" aria-label="Job details loading">Loading job details...</Text>}
         {metadata?.status === 'failed' && <Alert type="warning" showIcon message="Job details unavailable"

@@ -78,7 +78,7 @@ func listJobsByDisplayStatus(ctx context.Context, lister recipejob.Lister, req r
 		}
 		for _, job := range page.Jobs {
 			if slices.Contains(statuses, jobDisplayStatus(job)) {
-				result.Jobs = append(result.Jobs, job)
+				result.Jobs = append(result.Jobs, withVerifiedLabelDisplay(job))
 			}
 		}
 		result.NextPageToken = page.NextPageToken

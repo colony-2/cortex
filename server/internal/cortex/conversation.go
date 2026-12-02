@@ -445,7 +445,12 @@ func (s *Server) conversationSections(r *http.Request, inventory *conversationIn
 	if err != nil {
 		return unavailable, unavailable
 	}
-	activity := conversationSection{Availability: "available", Value: withExecutionRequirements(before), ObservedAt: time.Now().UTC()}
+	activityValue := func(job recipejob.RecipeJob) jobWithExecutionRequirements {
+		result := withExecutionRequirements(withVerifiedLabelDisplay(job))
+		result.CanEditLabels = s.canEditJobLabels(r, key)
+		return result
+	}
+	activity := conversationSection{Availability: "available", Value: activityValue(before), ObservedAt: time.Now().UTC()}
 	if before.Status != jobdb.JobStatusCompleted && before.Store != jobdb.JobStoreArchived {
 		return activity, conversationSection{Availability: "available", Value: map[string]string{"job_id": key.JobId, "state": "pending"}, ObservedAt: time.Now().UTC()}
 	}
@@ -479,7 +484,7 @@ func (s *Server) conversationSections(r *http.Request, inventory *conversationIn
 		if err != nil {
 			return unavailable, unavailable
 		}
-		activity.Value = withExecutionRequirements(after)
+		activity.Value = activityValue(after)
 		activity.AttemptOrdinal = nil
 		later := run
 		if reader, ok := s.chapters.(chapterLookup); ok && inventory.run != nil {

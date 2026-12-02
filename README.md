@@ -317,6 +317,22 @@ supported, but the historical Cortex default `1` is not supported by the
 pinned catalog. Stop the rollout if an ID cannot be preserved. Cortex does not
 install the catalog, seed projects, or remap IDs.
 
+### Job labels
+
+Threads and Reviews show labels beside the job status, using the existing JobDB
+job summaries. Confirmed-empty jobs show no chips or placeholder in the lists.
+“Labels unavailable” means the server could not verify the projection, including
+when JobDB omits extended metadata. Cortex does not infer a label version from
+an omitted projection.
+
+Label editing is opt-in at the server's trusted authentication boundary. A
+Cortex host integration must supply `Config.AuthorizeJobLabelEdit` to authorize
+the authenticated request for the exact tenant and job. The stock executable
+does not supply an authorizer and serves labels read-only. The display email
+cookie does not grant permission. Only the individual thread has edit controls.
+After a conflicting or unconfirmed write, the thread reads the recorded labels
+again; it never automatically resends the edit.
+
 ### Pulse runners
 
 Cortex reads Pulse at `http://localhost:8080` by default. To run Cortex alongside Pulse on the same host, use a separate Cortex port, for example `cortex serve --addr :8081`. To reach a different controller, set `CORTEX_PULSE_URL` or pass `--pulse-url`. The Runners section exposes the connected controller’s fleet diagnostics and retained launch logs to Cortex users.

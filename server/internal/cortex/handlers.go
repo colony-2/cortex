@@ -246,7 +246,9 @@ func (s *Server) handleGetJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	result := withExecutionRequirements(job)
+	result := withExecutionRequirements(withVerifiedLabelDisplay(job))
+	result.CanEditLabels = s.canEditJobLabels(r, jobdb.JobKey{TenantId: job.TenantID, JobId: job.JobID})
+	w.Header().Set("Cache-Control", "no-store")
 	if r.URL.Query().Get("includeLaunch") == "true" && s.leaseEvents != nil {
 		page, err := s.leaseEvents.ListLeaseEvents(r.Context(), jobdb.ListLeaseEventsRequest{
 			TenantID: job.TenantID, JobIDs: []string{job.JobID}, IncludeHidden: true, PageSize: 1,
