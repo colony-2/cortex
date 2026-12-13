@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
@@ -12,6 +11,8 @@ import (
 	"time"
 
 	"github.com/colony-2/c2j/pkg/recipejob"
+	"github.com/colony-2/c2j/pkg/workflowctl"
+	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/remote"
 	sqliteruntime "github.com/colony-2/jobdb/pkg/jobdb/runtime/sqlite"
@@ -199,9 +200,16 @@ func TestDisplayStatusFilteringWithRemoteSQLite(t *testing.T) {
 	outcomes := []string{"failed_app", "failed_system", "failed_app", "success"}
 	for i := range outcomes {
 		id := fmt.Sprintf("job-%d", i)
-		job := submitPrimaryFixture(t, server, "tenant", id, "alpha", goal, nil)
 		if i == 0 {
-			goal = job.GoalID
+			goal = submitPrimaryFixture(t, server, "tenant", id, "alpha", "", nil).GoalID
+		} else {
+			_, err := runtime.Runtime.SubmitJob(primaryFixtureContext(ctx), jobdb.SubmitJobRequest{Job: jobdb.SubmitJob{
+				TenantId: "tenant", JobID: id, Cell: "alpha", JobType: "recipe", GoalID: goal,
+				Data: jobdb.NewTaskDataOrPanic(workflowctl.StartJob{TenantId: "tenant", Cell: "alpha", RecipeName: "smoke"}),
+			}})
+			if err != nil {
+				t.Fatalf("seed historical job %s: %v", id, err)
+			}
 		}
 		completePrimaryFixture(t, server.engine, "tenant", id, outcomes[i])
 	}

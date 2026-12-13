@@ -44,8 +44,8 @@ github.com/cockroachdb/swiss v0.0.0-20260820225851-333444432258 h1:IJ+uNItEm0qx9
 github.com/cockroachdb/swiss v0.0.0-20260820225851-333444432258/go.mod h1:yBRu/cnL4ks9bgy4vAASdjIW+/xMlFwuHKqtmh3GZQg=
 github.com/cockroachdb/tokenbucket v0.0.0-20230807174530-cc333fc44b06 h1:zuQyyAKVxetITBuuhv3BI9cMrmStnpT18zmgmTxunpo=
 github.com/cockroachdb/tokenbucket v0.0.0-20230807174530-cc333fc44b06/go.mod h1:7nc4anLGjupUW/PeY5qiNYsdNXj7zopG+eqsS7To5IQ=
-github.com/colony-2/c2j v0.0.129-0.20261201080543-c268fe0c5d9f h1:SMh+21gu3Fs+xnK+067N8GrKYLNAnoc3MM6mssOGGL4=
-github.com/colony-2/c2j v0.0.129-0.20261201080543-c268fe0c5d9f/go.mod h1:ZT8fT+XbEhPvDaVSzBDjiks1tFDS5UmmInJrKczDoe4=
+github.com/colony-2/c2j v0.0.129-0.20261201202237-5bda757c90a7 h1:Lcv8/26Mr7uqLuPpj5l/L06Bj2X3CtxvlDIcdETWK6U=
+github.com/colony-2/c2j v0.0.129-0.20261201202237-5bda757c90a7/go.mod h1:ZT8fT+XbEhPvDaVSzBDjiks1tFDS5UmmInJrKczDoe4=
 github.com/colony-2/jobdb v0.0.99-0.20261129203413-96420cb21738 h1:ox7nYDDHTlfXNH7IjLUDCkY5HAsADzwkocZUD974AKw=
 github.com/colony-2/jobdb v0.0.99-0.20261129203413-96420cb21738/go.mod h1:45c4NbbKzZt8uRHgWUktOoGhsTkO8ogELlfxdqXJ4Ek=
 github.com/colony-2/strata-go v0.0.0-20260621025934-747fa0c819c0 h1:F1hn6GpewkXWOSkFurnN82j0nAwvCMRf5c16n5mE/iA=

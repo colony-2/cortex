@@ -13,8 +13,9 @@ legacy project editing/admin pages, retired graph traversal screens, old task-ru
 the retired auxiliary UI packages.
 
 Tenant administration is available under Admin for hook policies, configuration,
-Git profiles, and write-only secrets. Cell tabs expose existing hook overrides;
-other settings remain tenant-wide. Never fetch or display stored secret values.
+Git profiles, and write-only secrets. Cell tabs expose ordinary configuration and
+Git profile overrides by cell ID, as well as the existing hook policy view.
+Never fetch or display stored secret values.
 
 ## Commands
 

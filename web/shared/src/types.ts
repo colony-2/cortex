@@ -164,6 +164,7 @@ export interface SubmitRecipeJobRequest {
   repo?: string;
   recipe?: string;
   inputs?: Record<string, unknown>;
+  config?: Record<string, unknown>;
   job_id?: string;
 }
 
@@ -265,6 +266,12 @@ export interface TaskMetricChannel {
   diagnostic?: string;
   phases?: Record<string, string>;
   report?: {version: number; mutations: TaskMetric[] | null};
+}
+
+export interface RecordedConfiguration {
+  revision: string;
+  values: Record<string, unknown>;
+  missing?: string[];
 }
 
 export interface RecordedTaskMetrics {

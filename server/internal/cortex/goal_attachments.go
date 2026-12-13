@@ -1,6 +1,8 @@
 package cortex
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
@@ -11,6 +13,19 @@ import (
 
 	"github.com/colony-2/jobdb/pkg/jobdb"
 )
+
+type submitConfigDraft map[string]json.RawMessage
+
+func (draft *submitConfigDraft) UnmarshalJSON(raw []byte) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return fmt.Errorf("config must be a JSON object")
+	}
+	if len(trimmed) > (jobdb.ConfigurationLimits{}).WithDefaults().MaxRequestBytes {
+		return fmt.Errorf("config is too large")
+	}
+	return json.Unmarshal(trimmed, (*map[string]json.RawMessage)(draft))
+}
 
 // Keep uploads on disk until the synchronous job submission finishes.
 type goalUploads struct{ dir string }

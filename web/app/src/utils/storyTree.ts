@@ -43,6 +43,7 @@ export interface InboxEntry {
 export interface RecordedInbox { status: string; reason?: string; entries: InboxEntry[] | null }
 
 export interface StoryNode {
+  configuration?: import('@colony2/shared').RecordedConfiguration;
   metrics?: import('@colony2/shared').RecordedTaskMetrics;
   inbox?: RecordedInbox;
 

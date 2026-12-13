@@ -1390,8 +1390,10 @@ test.describe('review/v2 continuous discussion',()=>{
     await page.getByLabel('Question or requested change (required)',{exact:true}).fill(exactQuestion);
     await expect(page.locator('.review-v2-response').getByText('Response style:',{exact:false})).toBeVisible();
     await page.evaluate(()=>window.scrollTo(0,0));
-    await capture('review-v2-desktop.png');
-    await page.getByRole('button',{name:'Pop out reply',exact:true}).click();
+    const popout=page.getByRole('button',{name:'Pop out reply',exact:true});
+    await expect(popout).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath('review-v2-desktop.png'),animations:'disabled'});
+    await popout.click();
     const dock=page.getByRole('region',{name:'Popped-out review reply'});
     await expect(dock.getByLabel('Question or requested change (required)',{exact:true})).toHaveValue(exactQuestion);
     await page.screenshot({path:testInfo.outputPath('review-v2-docked-desktop.png'),animations:'disabled'});

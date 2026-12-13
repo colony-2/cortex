@@ -44,9 +44,9 @@ for (const width of [390, 1440]) {
   await page.getByRole('button', { name: 'Use tenant default' }).click();
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page.getByText('Cell override', { exact: true })).not.toBeVisible();
-  await page.getByRole('tab', { name: 'Configs', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Manage configs in Admin' }).click();
+  await page.getByRole('tab', { name: 'Config', exact: true }).click();
+  await expect(page.getByText('configuration access forbidden', { exact: true })).toBeVisible();
+  await page.goto(`/project/${tenant}/admin?tab=git`);
   await page.getByRole('tab', { name: 'Git', exact: true }).click();
   await page.getByRole('button', { name: 'Add Git profile' }).click();
   await page.getByLabel('Name', { exact: true }).fill('read');

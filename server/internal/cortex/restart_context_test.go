@@ -93,7 +93,7 @@ type replayForwardService struct {
 
 func (s *replayForwardService) RestartRecipeJob(_ context.Context, req story.RestartRecipeJobRequest) (*story.RestartRecipeJobResponse, error) {
 	s.calls = append(s.calls, req)
-	return &story.RestartRecipeJobResponse{TenantID: req.ProjectID, JobID: "accepted-successor", GoalID: "returned-primary"}, s.err
+	return &story.RestartRecipeJobResponse{TenantID: req.ProjectID, JobID: "accepted-successor"}, s.err
 }
 
 func TestRestartRunningSourceServiceConflict(t *testing.T) {
@@ -142,7 +142,7 @@ func TestSavedReplayForwardingWithoutAdmissionPreflights(t *testing.T) {
 			}
 		}
 		first := service.calls[before]
-		if first.ProjectID != "tenant" || first.JobID != "source" || first.RequestID == "" || first.Goal.Mode != "" {
+		if first.ProjectID != "tenant" || first.JobID != "source" || first.RequestID == "" {
 			t.Fatalf("identity lost: %+v", first)
 		}
 		if before == 0 && (first.ScopeID != "retained-boundary" || first.RequestID != "saved" || first.Patch == nil || len(*first.Patch) != 1 || string((*first.Patch)[0].Value) != "9007199254740993") {

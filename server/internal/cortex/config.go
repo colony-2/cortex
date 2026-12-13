@@ -41,27 +41,31 @@ type crashConcernRuntime interface {
 }
 
 type Server struct {
-	threadCursors  threadCursorCache
-	crashConcern   crashConcernRuntime
-	timing         pendingTiming
-	cfg            Config
-	engine         jobworkflow.Engine
-	jobDeletion    jobdb.JobDeletionRuntime
-	jobLabels      jobdb.ConsumerRuntime
-	chapters       chapterReader
-	documentClient *http.Client
-	leaseEvents    jobdb.LeaseEventReader
-	workspaceDiff  func(string) (jobinspect.WorkspaceDiffAPI, error)
-	router         http.Handler
-	story          storyService
-	inputs         inputRuntime
-	history        input.HistoryService
-	cells          jobdb.CellRuntime
-	catalog        projectCatalog
-	configuration  jobdb.ConfigurationAdmin
-	secretAdmin    secretAdmin
-	logger         *slog.Logger
-	started        time.Time
+	threadCursors     threadCursorCache
+	crashConcern      crashConcernRuntime
+	timing            pendingTiming
+	cfg               Config
+	engine            jobworkflow.Engine
+	jobDeletion       jobdb.JobDeletionRuntime
+	jobLabels         jobdb.ConsumerRuntime
+	chapters          chapterReader
+	documentClient    *http.Client
+	leaseEvents       jobdb.LeaseEventReader
+	workspaceDiff     func(string) (jobinspect.WorkspaceDiffAPI, error)
+	router            http.Handler
+	story             storyService
+	inputs            inputRuntime
+	history           input.HistoryService
+	cells             jobdb.CellRuntime
+	catalog           projectCatalog
+	configuration     jobdb.ConfigurationAdmin
+	cellConfiguration jobdb.CellConfigurationAdmin
+	cellDefaults      jobdb.ConfigurationAdmin
+	callerCells       jobdb.CellRuntime
+	callerSubmission  jobworkflow.Engine
+	secretAdmin       secretAdmin
+	logger            *slog.Logger
+	started           time.Time
 }
 
 func normalizeConfig(cfg Config) Config {

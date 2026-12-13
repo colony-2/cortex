@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { clearCrashConcern, submitJob, getJob, listJobs, listCells, getCell, createCell } from './api';
+import { parseJobJSON } from './jobJSON';
 import { stringifyJobJSON } from './jobJSON';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -127,6 +128,24 @@ it.each(['cell_id', 'cell_name', 'repo'])('rejects missing %s instead of inventi
   await expect(listJobs('tenant')).rejects.toThrow(`required ${field}`);
   await expect(getJob('tenant', 'job')).rejects.toThrow(`required ${field}`);
 });
+
+ it('retains job config numbers, null, and the absence of overrides in both request encodings', async () => {
+  const fetch = vi.fn(async (_url: string, _options: RequestInit) => new Response(JSON.stringify({ tenant_id: 'tenant', job_id: 'job', cell_id: 'cell', cell_name: 'platform', repo: 'github.com/acme/platform' })));
+  vi.stubGlobal('fetch', fetch);
+  const config = parseJobJSON('{"unfamiliar":{"count":9007199254740993},"nullable":null,"enabled":false}') as Record<string, unknown>;
+  const expected = '{"cell":"platform","inputs":{"prompt":"hello"},"config":{"unfamiliar":{"count":9007199254740993},"nullable":null,"enabled":false}}';
+  const input = { cell: 'platform', inputs: { prompt: 'hello' } };
+  for (const files of [undefined, [new File(['notes'], 'notes.txt')]]) {
+    const body = () => {
+      const encoded = fetch.mock.lastCall![1].body;
+      return encoded instanceof FormData ? encoded.get('submission') : encoded;
+    };
+    await submitJob('tenant', { ...input, config }, files);
+    expect(body()).toBe(expected);
+    await submitJob('tenant', { ...input, config: {} }, files);
+    expect(body()).toBe(JSON.stringify(input));
+  }
+ });
 
  it('ATT-021 ATT-022 RET-009 sends ordered multipart files and retains JSON without files', async () => {
   const fetch = vi.fn(async () => new Response(JSON.stringify({ tenant_id: 'tenant', job_id: 'job', cell_id: 'cell', cell_name: 'platform', repo: 'github.com/acme/platform' })));

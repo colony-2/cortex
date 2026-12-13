@@ -12,7 +12,7 @@ import type {
 } from './types';
 
 import { API_BASE } from './apiBase';
-import { parseJobJSON } from './jobJSON';
+import { parseJobJSON, stringifyJobJSON } from './jobJSON';
 import { validateJobCell, validateCell } from './cellProtocol';
 
 export class APIError extends Error {
@@ -180,6 +180,7 @@ export async function getRecipeSource(projectId: string, jobId: string, signal: 
 type RecordedArtifactKey = { jobId: string; taskOrdinal: number; name: string; sizeBytes?: number };
 
 interface RecordedTask {
+  configuration?: import('./types').RecordedConfiguration;
   metrics?: import('./types').RecordedTaskMetrics;
   op_type?: string;
   path?: string[]; invoke_seq?: number; launch_id?: string;
@@ -254,10 +255,12 @@ export async function archiveJob(projectId: string, jobId: string, reason?: stri
 }
 
 export async function submitJob(projectId: string, input: SubmitRecipeJobRequest, files?: readonly File[]): Promise<SubmittedJob> {
-  let body: BodyInit = JSON.stringify(input);
+  const { config, ...remaining } = input;
+  const submission = stringifyJobJSON(config && Object.keys(config).length ? { ...remaining, config } : remaining)!;
+  let body: BodyInit = submission;
   if (files?.length) {
     const form = new FormData();
-    form.append('submission', JSON.stringify(input));
+    form.append('submission', submission);
     // MIME filename quoting is lossy in browsers; JSON preserves original names.
     form.append('filenames', JSON.stringify(files.map(file => file.name)));
     files.forEach((file, index) => form.append('files', file, String(index)));

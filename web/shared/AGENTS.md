@@ -14,7 +14,8 @@ and the removed UI packages. Keep API calls aligned with the Go Cortex server:
 - `/api/projects/:projectId/jobs`
 - `/api/projects/:projectId/jobs/:jobId`
 - `/api/projects/:projectId/user-inputs/...`
-- `/api/projects/:projectId/admin` and `/admin/:kind` (tenant settings and existing cell hook overrides)
+- `/api/projects/:projectId/admin` and `/admin/:kind` (tenant and cell settings;
+  use `cellId` and `panel=configs` or `panel=git` for layered reads)
 
 `projectId` values are immutable JobDB project IDs (retained as tenant keys for scoped resources).
 

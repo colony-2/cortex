@@ -38,13 +38,16 @@ it('distinguishes clearing a cell policy from restoring tenant inheritance', asy
  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
  await waitFor(() => expect(updateAdmin).toHaveBeenLastCalledWith('tenant', 'hooks', { name: '.c2/hooks/build.yaml', operation: 'remove', revision: 'rev1' }, 'cell-1'));
 });
-it('shows tenant settings read-only from a cell with a scoped admin link', async () => {
+it('shows tenant, override and effective values and removes with the local revision', async () => {
+ vi.mocked(getAdmin).mockResolvedValue({ ...snapshot, revision: 'local1', tenantRevision: 'tenant1', configs: [{ name: 'model', tenant: 'initial', local: null, value: null, source: 'cell' }] });
  render(<MemoryRouter><AdminPanel projectId="other tenant" cellId="cell-1" kind="configs" /></MemoryRouter>);
  await screen.findByText('model');
- expect(getAdmin).toHaveBeenCalledWith('other tenant', 'cell-1');
- expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
- expect(screen.queryByRole('button', { name: 'Add config' })).not.toBeInTheDocument();
- expect(screen.getByRole('link', { name: 'Manage configs in Admin' })).toHaveAttribute('href', '/project/other%20tenant/admin?tab=configs');
+ expect(getAdmin).toHaveBeenCalledWith('other tenant', 'cell-1', 'configs');
+ expect(screen.getByText('"initial"')).toBeVisible();
+ expect(screen.getAllByText('null')).toHaveLength(2);
+ fireEvent.click(screen.getByRole('button', { name: 'Use tenant default' }));
+ fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+ await waitFor(() => expect(updateAdmin).toHaveBeenCalledWith('other tenant', 'configs', { name: 'model', operation: 'remove', revision: 'local1' }, 'cell-1'));
 });
 it('never fetches existing secret values, masks replacements and discards failed drafts', async () => {
  vi.mocked(updateAdmin).mockRejectedValue(new Error('Secret update failed.'));
@@ -66,15 +69,15 @@ it('never fetches existing secret values, masks replacements and discards failed
  expect(screen.getByLabelText('New secret value')).toHaveValue('');
 });
 it('preserves an explicit null configuration and rejects accidental duplicate additions', async () => {
- vi.mocked(getAdmin).mockResolvedValue({ ...snapshot, configs: [{ name: 'git-profile-ro', value: null }] });
+ vi.mocked(getAdmin).mockResolvedValue({ ...snapshot, configs: [{ name: 'nullable', value: null }] });
  render(<MemoryRouter><AdminPanel projectId="tenant" kind="configs" /></MemoryRouter>);
  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
  expect(screen.getByLabelText('Value (JSON)')).toHaveValue('null');
  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
  fireEvent.click(screen.getByRole('button', { name: 'Add config' }));
- fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'git-profile-ro' } });
+ fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'nullable' } });
  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
- await screen.findByText('This name already exists. Use Edit to change it.');
+ await screen.findByText('This name already exists. Edit the existing setting instead.');
  expect(updateAdmin).not.toHaveBeenCalled();
 });
 it('edits hook grants through fields while preserving restrictions and source trust', async () => {

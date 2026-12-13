@@ -2,14 +2,61 @@ package cortex
 
 import (
 	"encoding/json"
-	"github.com/gorilla/mux"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/colony-2/c2j/pkg/story/live"
 	"github.com/colony-2/jobdb/pkg/jobdb"
+	"github.com/gorilla/mux"
+	"github.com/stretchr/testify/require"
 )
+
+func TestRecordedConfigurationFromSelectedAttempt(t *testing.T) {
+	const diagnostics = `{"revision":"base-a","values":{"feature.unfamiliar":{"n":9007199254740993},"nullable":null,"_c2j_hidden":"omit","git-profile-ro":"omit"},"missing":["cache.mode"]}`
+	activity := func(version, configuration string) *jobdb.ExecutionSnapshot {
+		return &jobdb.ExecutionSnapshot{Data: json.RawMessage(`{"v":` + version + `,"kind":"activity_output","payload":{"configuration":` + configuration + `}}`)}
+	}
+	engine := &inboxReadEngine{run: jobdb.GetJobRunResponse{Job: jobdb.JobRunSummary{JobType: "recipe"}, Execution: []jobdb.ExecutionHistoryEntry{
+		{Ordinal: 2, Record: jobdb.ExecutionRecord{Kind: "task", ID: "work"}},
+		{Ordinal: 2, Record: jobdb.ExecutionRecord{Kind: "attempt", ID: "work/attempt:1", Attempt: 1}},
+		{Ordinal: 2, Record: jobdb.ExecutionRecord{Kind: "result", ID: "work/attempt:1", ErrorKind: "AppError", Error: json.RawMessage(`{"message":"configuration type mismatch"}`), Output: activity("2", diagnostics)}},
+		{Ordinal: 2, Record: jobdb.ExecutionRecord{Kind: "attempt", ID: "work/attempt:2", Attempt: 2}},
+		{Ordinal: 2, Record: jobdb.ExecutionRecord{Kind: "result", ID: "work/attempt:2", Output: activity("2", `{"revision":"base-b","values":{"feature.unfamiliar":false}}`)}},
+		{Ordinal: 2, Record: jobdb.ExecutionRecord{Kind: "attempt", ID: "work/attempt:3", Attempt: 3}},
+		{Ordinal: 2, Record: jobdb.ExecutionRecord{Kind: "result", ID: "work/attempt:3", Output: activity("1", diagnostics)}},
+	}}}
+	server := &Server{engine: engine}
+	req := mux.SetURLVars(httptest.NewRequest("GET", "/", nil), map[string]string{"projectId": "tenant", "jobId": "job"})
+	res := httptest.NewRecorder()
+	server.handleRecordedTrace(res, req)
+	require.Equal(t, 200, res.Code, res.Body.String())
+	var trace struct{ Tasks []recordedTask }
+	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &trace))
+	require.Len(t, trace.Tasks, 3)
+	first, second := trace.Tasks[0], trace.Tasks[1]
+	require.Equal(t, "failed", first.Status)
+	require.NotNil(t, first.Configuration)
+	require.JSONEq(t, `{"feature.unfamiliar":{"n":9007199254740993},"nullable":null}`, string(mustMarshalConfiguration(t, first.Configuration.Values)))
+	require.Equal(t, []string{"cache.mode"}, first.Configuration.Missing)
+	require.NotNil(t, second.Configuration)
+	require.Equal(t, "base-b", second.Configuration.Revision)
+	require.Equal(t, `false`, string(second.Configuration.Values["feature.unfamiliar"]))
+	require.Empty(t, second.Configuration.Missing)
+	require.Nil(t, trace.Tasks[2].Configuration)
+	for _, invalid := range []string{`[]`, `null`, `{}`, `{"revision":"base","values":{}}`, `{"revision":"base","values":false}`} {
+		var row recordedTask
+		row.readOutput(activity("2", invalid).Data)
+		require.Nil(t, row.Configuration)
+	}
+}
+
+func mustMarshalConfiguration(t *testing.T, values map[string]json.RawMessage) []byte {
+	t.Helper()
+	raw, err := json.Marshal(values)
+	require.NoError(t, err)
+	return raw
+}
 
 func TestRecordedTraceCompactAttemptsAndBoundaries(t *testing.T) {
 	run := jobdb.GetJobRunResponse{Job: jobdb.JobRunSummary{JobType: "recipe"}}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/colony-2/c2j/pkg/cellref"
+	"github.com/colony-2/c2j/pkg/jobconfig"
 	"github.com/colony-2/c2j/pkg/jobref"
 	"github.com/colony-2/c2j/pkg/jobrestart"
 	"github.com/colony-2/c2j/pkg/recipejob"
@@ -69,6 +70,7 @@ type submitJobRequest struct {
 	Repo   string                 `json:"repo,omitempty"`
 	Recipe string                 `json:"recipe,omitempty"`
 	Inputs map[string]interface{} `json:"inputs,omitempty"`
+	Config submitConfigDraft      `json:"config,omitempty"`
 	JobID  string                 `json:"job_id,omitempty"`
 }
 
@@ -186,14 +188,37 @@ func (s *Server) handleSubmitJob(w http.ResponseWriter, r *http.Request) {
 		writeHTTPError(w, status, err)
 		return
 	}
+	ctx, registry, engine := r.Context(), s.cells, s.engine
+	config := jobconfig.Values(req.Config)
+	if len(config) > 0 {
+		if err := config.Validate(); err != nil {
+			writeHTTPError(w, http.StatusBadRequest, err)
+			return
+		}
+		for name := range config {
+			if gitDefaultSelector(name) {
+				writeHTTPError(w, http.StatusBadRequest, fmt.Errorf("job config key %q is reserved", name))
+				return
+			}
+		}
+		if s.callerCells != nil {
+			var ok bool
+			ctx, ok = callerContext(r)
+			if !ok || s.callerSubmission == nil {
+				writeError(w, jobdb.ErrCellForbidden)
+				return
+			}
+			registry, engine = s.callerCells, s.callerSubmission
+		}
+	}
 	tenantID := s.tenantID(r)
 	if err := jobdb.ValidateCellName(req.Cell); err != nil {
 		writeError(w, err)
 		return
 	}
-	target, err := recipejob.ResolveRegisteredTarget(r.Context(), recipejob.ResolvedTarget{
+	target, err := recipejob.ResolveRegisteredTarget(ctx, recipejob.ResolvedTarget{
 		CellName: req.Cell, CellRepo: req.Repo, TenantID: tenantID, DefaultRef: cellref.DefaultRef,
-	}, cellref.Registry(s.cells, tenantID))
+	}, cellref.Registry(registry, tenantID))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -203,6 +228,7 @@ func (s *Server) handleSubmitJob(w http.ResponseWriter, r *http.Request) {
 		JobID:     req.JobID,
 		Target:    target,
 		Recipe:    req.Recipe,
+		Config:    config,
 		Inputs:    req.Inputs,
 		Artifacts: artifacts,
 	})
@@ -211,12 +237,12 @@ func (s *Server) handleSubmitJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	start.Title = req.Title
-	key, err := starter.StartRecipeJob(r.Context(), start, nativeSubmitter{Engine: s.engine, reportedEmail: reportedJobActor(r)})
+	key, err := starter.StartRecipeJob(ctx, start, nativeSubmitter{Engine: engine, reportedEmail: reportedJobActor(r)})
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	if job, err := recipejob.GetRecipeJob(r.Context(), s.engine, recipejob.GetRecipeJobRequest{TenantID: tenantID, JobID: key.JobID}); err == nil {
+	if job, err := recipejob.GetRecipeJob(ctx, engine, recipejob.GetRecipeJobRequest{TenantID: tenantID, JobID: key.JobID}); err == nil {
 		job.GoalID, job.OtherGoalIDs = "", nil
 		writeJSON(w, http.StatusCreated, job)
 		return
@@ -360,7 +386,6 @@ func (s *Server) handleRestartJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	resp.GoalID = ""
 	writeJSON(w, http.StatusCreated, resp)
 }
 

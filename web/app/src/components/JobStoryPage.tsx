@@ -1,6 +1,7 @@
 import RecordedTaskRow, { ResourceWaitRow } from './RecordedTaskRow';
 import { ThreadJobLabels } from './JobLabels';
 import RecordedTaskMetrics from './RecordedTaskMetrics';
+import RecordedTaskConfiguration from './RecordedTaskConfiguration';
 import { compactDuration, recordedTimeline } from '../utils/recordedTaskTiming';
 import { useRecordedTasks } from '../hooks/useRecordedTasks';
 import { hasThreadInput, ThreadSnapshotContext, useThreadInput, type ThreadSnapshot } from '../hooks/useThreadInput';
@@ -1293,6 +1294,7 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
                       ]
                     : []),
                   ...(trace2 ? [{key: 'metrics', label: 'Metrics', children: <RecordedTaskMetrics reports={selectedNode.metrics} />} ] : []),
+                  ...(trace2 ? [{ key: 'configuration', label: 'Recorded configuration', children: <RecordedTaskConfiguration configuration={selectedNode.configuration} failed={selectedNode.status === 'failed'} /> }] : []),
                   ...(!trace2 || selectedNode.input !== undefined ? [{
                     key: 'input',
                     label: 'Input',

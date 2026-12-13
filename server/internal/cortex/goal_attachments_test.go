@@ -199,6 +199,49 @@ func TestGoalAttachmentPartialParseCleanup(t *testing.T) {
 	}
 }
 
+func TestGoalAttachmentJobConfigDraftEncodings(t *testing.T) {
+	for _, multipartRequest := range []bool{false, true} {
+		for _, test := range []struct {
+			config string
+			want   int
+		}{
+			{`null`, 400}, {`[]`, 400}, {`{"invalid":]}`, 400},
+			{`{"_c2j_hook_policy":{}}`, 400}, {`{"hook_policy.grants":[]}`, 400},
+			{`{"ordinary":{"$c2j_ref":{"kind":"config","name":"other"}}}`, 400},
+			{`{"git-profile-ro":"power"}`, 400}, {`{"git-profile-rw":null}`, 400},
+			{`{"large":"` + strings.Repeat("x", 1<<20) + `"}`, 400},
+		} {
+			body := `{"cell":"platform","inputs":{"prompt":"hello"},"config":` + test.config + `}`
+			var buffer bytes.Buffer
+			contentType := "application/json"
+			if multipartRequest {
+				writer := multipart.NewWriter(&buffer)
+				if err := writer.WriteField("submission", body); err != nil {
+					t.Fatal(err)
+				}
+				part, err := writer.CreateFormFile("files", "draft.txt")
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, _ = io.WriteString(part, "draft bytes")
+				if err := writer.Close(); err != nil {
+					t.Fatal(err)
+				}
+				contentType = writer.FormDataContentType()
+			} else {
+				buffer.WriteString(body)
+			}
+			request := httptest.NewRequest("POST", "/api/projects/tenant/jobs", bytes.NewReader(buffer.Bytes()))
+			request.Header.Set("Content-Type", contentType)
+			response := httptest.NewRecorder()
+			(&Server{}).handleSubmitJob(response, request)
+			if response.Code != test.want {
+				t.Fatalf("multipart %t: got %d, want %d: %s", multipartRequest, response.Code, test.want, response.Body)
+			}
+		}
+	}
+}
+
 func TestGoalAttachmentLegacyJSON(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string

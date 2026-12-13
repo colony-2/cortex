@@ -3,6 +3,7 @@ import { getUserEmail } from '@colony2/shared';
 
 export type MessageDraft = {
   recipient?: string;
+  settings?: ReadonlyMap<string, Record<string, unknown>>;
   subject: string;
   body: string;
   files: File[];

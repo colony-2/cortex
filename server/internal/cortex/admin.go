@@ -20,12 +20,16 @@ import (
 )
 
 type adminEntry struct {
-	Name   string `json:"name"`
-	Value  any    `json:"value,omitempty"`
-	Source string `json:"source,omitempty"`
+	Name     string          `json:"name"`
+	Value    any             `json:"value,omitempty"`
+	Source   string          `json:"source,omitempty"`
+	Tenant   json.RawMessage `json:"tenant,omitempty"`
+	Local    json.RawMessage `json:"local,omitempty"`
+	Selector bool            `json:"selector,omitempty"`
 }
 type adminSnapshot struct {
 	Revision         string       `json:"revision"`
+	TenantRevision   *string      `json:"tenantRevision,omitempty"`
 	Hooks            []adminEntry `json:"hooks"`
 	Configs          []adminEntry `json:"configs"`
 	Git              []adminEntry `json:"git"`
@@ -48,6 +52,11 @@ func (s *Server) adminScope(r *http.Request) (string, error) {
 }
 func (s *Server) handleAdminRead(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	panel := r.URL.Query().Get("panel")
+	if r.URL.Query().Get("cellId") != "" && (panel == "configs" || panel == "git") {
+		s.readCellSettings(w, r, panel)
+		return
+	}
 	repo, err := s.adminScope(r)
 	if err != nil {
 		writeError(w, err)
@@ -86,6 +95,9 @@ func (s *Server) handleAdminRead(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for name, raw := range snapshot.Values {
+		if r.URL.Query().Get("cellId") != "" {
+			break
+		}
 		switch {
 		case strings.HasPrefix(name, gitprofile.ProfilePrefix):
 			profile, err := gitprofile.Decode(raw, false)
@@ -99,7 +111,13 @@ func (s *Server) handleAdminRead(w http.ResponseWriter, r *http.Request) {
 					refs[entry.SecretRef] = true
 				}
 			}
-		case strings.HasPrefix(name, "_c2j_"):
+		case gitDefaultSelector(name):
+			if err := validateGitDefault(raw); err != nil {
+				writeHTTPError(w, 422, errors.New("stored Git profile default is invalid"))
+				return
+			}
+			out.Git = append(out.Git, adminEntry{Name: name, Value: raw, Source: "tenant", Selector: true})
+		case !ordinarySetting(name):
 			// Internal policy/profile documents have dedicated validated views. Never
 			// expose arbitrary reserved values through the general configuration editor.
 		default:
@@ -118,6 +136,7 @@ func (s *Server) handleAdminRead(w http.ResponseWriter, r *http.Request) {
 
 type adminMutation struct {
 	Name      string          `json:"name"`
+	Selector  bool            `json:"selector,omitempty"`
 	Operation string          `json:"operation"`
 	Value     json.RawMessage `json:"value,omitempty"`
 	Revision  *string         `json:"revision,omitempty"`
@@ -125,12 +144,16 @@ type adminMutation struct {
 
 func (s *Server) handleAdminWrite(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	kind := mux.Vars(r)["kind"]
+	if r.URL.Query().Get("cellId") != "" && (kind == "configs" || kind == "git") {
+		s.writeCellSettings(w, r, kind)
+		return
+	}
 	repo, err := s.adminScope(r)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	kind := mux.Vars(r)["kind"]
 	var req adminMutation
 	if err := decodeRequest(w, r, &req); err != nil {
 		writeHTTPError(w, 400, errors.New("invalid administration request"))
@@ -140,7 +163,7 @@ func (s *Server) handleAdminWrite(w http.ResponseWriter, r *http.Request) {
 		writeHTTPError(w, 400, errors.New("name is required"))
 		return
 	}
-	if repo != "" && kind != "hooks" {
+	if r.URL.Query().Get("cellId") != "" && kind != "hooks" {
 		writeHTTPError(w, 400, errors.New("this setting is tenant-wide; edit it in Admin"))
 		return
 	}
@@ -167,40 +190,8 @@ func (s *Server) handleAdminWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	key, value, remove := req.Name, req.Value, req.Operation == "remove"
 	switch kind {
-	case "configs":
-		if strings.HasPrefix(key, "_c2j_") {
-			writeHTTPError(w, 400, errors.New("reserved configuration names cannot be edited here"))
-			return
-		}
-		if req.Operation != "set" && !remove {
-			writeHTTPError(w, 400, errors.New("unsupported configuration operation"))
-			return
-		}
-		if !remove && (key == gitprofile.ReadOnlyKey || key == gitprofile.ReadWriteKey) {
-			var name *string
-			if json.Unmarshal(value, &name) != nil {
-				writeHTTPError(w, 400, errors.New("Git profile default must be a profile name or null"))
-				return
-			}
-			if name != nil {
-				if _, err := gitprofile.Key(*name); err != nil {
-					writeHTTPError(w, 400, err)
-					return
-				}
-			}
-		}
-	case "git":
-		key, err = gitprofile.Key(req.Name)
-		if err == nil && req.Operation != "set" && !remove {
-			err = errors.New("unsupported Git profile operation")
-		}
-		if err == nil && !remove {
-			var profile gitprofile.Profile
-			profile, err = gitprofile.Decode(value, false)
-			if err == nil {
-				value, err = json.Marshal(profile)
-			}
-		}
+	case "configs", "git":
+		key, value, err = settingMutation(kind, req)
 	case "hooks":
 		var policy hookpolicy.Snapshot
 		policy, err = hookpolicy.Capture(snapshot, repo)
@@ -272,6 +263,12 @@ func writeAdminError(w http.ResponseWriter, err error) {
 		writeHTTPError(w, 409, errors.New("settings changed; refresh and review before saving again"))
 	case errors.Is(err, jobdb.ErrInvalidConfigurationRequest), errors.Is(err, jobdb.ErrConfigurationTooLarge):
 		writeHTTPError(w, 400, errors.New("invalid configuration name, value, or size"))
+	case errors.Is(err, jobdb.ErrConfigurationForbidden):
+		writeHTTPError(w, 403, errors.New("configuration access forbidden"))
+	case errors.Is(err, jobdb.ErrCellNotFound):
+		writeHTTPError(w, 404, errors.New("cell not found"))
+	case errors.Is(err, jobdb.ErrScopedConfigurationUnsupported):
+		writeHTTPError(w, 501, errors.New("scoped configuration is unavailable"))
 	default:
 		writeHTTPError(w, 502, errors.New("configuration administration failed"))
 	}

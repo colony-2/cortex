@@ -1,14 +1,18 @@
 package cortex
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/colony-2/c2j/pkg/configuration"
 	"github.com/colony-2/c2j/pkg/jobrestart"
 	"github.com/colony-2/c2j/pkg/metrics"
+	"github.com/colony-2/c2j/pkg/objects"
+	"github.com/colony-2/c2j/pkg/secrets"
 	"github.com/colony-2/c2j/pkg/story/live"
 	"github.com/colony-2/c2j/pkg/task"
 	"github.com/colony-2/jobdb/pkg/jobdb"
@@ -16,27 +20,28 @@ import (
 )
 
 type recordedTask struct {
-	ID         string                    `json:"id"`
-	LaunchID   string                    `json:"launch_id,omitempty"`
-	Invocation string                    `json:"invocation_id,omitempty"`
-	Title      string                    `json:"title"`
-	OpType     string                    `json:"op_type,omitempty"`
-	Status     string                    `json:"status"`
-	Ordinal    int64                     `json:"task_ordinal"`
-	JobAttempt int                       `json:"job_attempt,omitempty"`
-	Attempt    int                       `json:"attempt"`
-	Started    *time.Time                `json:"started_at,omitempty"`
-	Finished   *time.Time                `json:"finished_at,omitempty"`
-	Path       []string                  `json:"path,omitempty"`
-	InvokeSeq  *int64                    `json:"invoke_seq,omitempty"`
-	Inbox      []jobdb.ExecutionArtifact `json:"input_artifacts,omitempty"`
-	Input      json.RawMessage           `json:"input,omitempty"`
-	Output     json.RawMessage           `json:"output,omitempty"`
-	Metrics    *metrics.Channels         `json:"metrics,omitempty"`
-	Artifacts  []jobdb.ArtifactKey       `json:"artifact_keys,omitempty"`
-	Error      *traceError               `json:"error,omitempty"`
-	Scope      string                    `json:"restart_scope_id,omitempty"`
-	Boundary   *int64                    `json:"restart_chapter_ordinal,omitempty"`
+	Configuration *configuration.Diagnostics `json:"configuration,omitempty"`
+	ID            string                     `json:"id"`
+	LaunchID      string                     `json:"launch_id,omitempty"`
+	Invocation    string                     `json:"invocation_id,omitempty"`
+	Title         string                     `json:"title"`
+	OpType        string                     `json:"op_type,omitempty"`
+	Status        string                     `json:"status"`
+	Ordinal       int64                      `json:"task_ordinal"`
+	JobAttempt    int                        `json:"job_attempt,omitempty"`
+	Attempt       int                        `json:"attempt"`
+	Started       *time.Time                 `json:"started_at,omitempty"`
+	Finished      *time.Time                 `json:"finished_at,omitempty"`
+	Path          []string                   `json:"path,omitempty"`
+	InvokeSeq     *int64                     `json:"invoke_seq,omitempty"`
+	Inbox         []jobdb.ExecutionArtifact  `json:"input_artifacts,omitempty"`
+	Input         json.RawMessage            `json:"input,omitempty"`
+	Output        json.RawMessage            `json:"output,omitempty"`
+	Metrics       *metrics.Channels          `json:"metrics,omitempty"`
+	Artifacts     []jobdb.ArtifactKey        `json:"artifact_keys,omitempty"`
+	Error         *traceError                `json:"error,omitempty"`
+	Scope         string                     `json:"restart_scope_id,omitempty"`
+	Boundary      *int64                     `json:"restart_chapter_ordinal,omitempty"`
 }
 type traceError struct {
 	Message string `json:"message"`
@@ -138,16 +143,21 @@ func (row *recordedTask) readInput(raw json.RawMessage) {
 func (row *recordedTask) readOutput(raw json.RawMessage) {
 	var envelope task.OutputEnvelope
 	row.Output = tracePayload(raw)
+	row.Configuration = nil
 	if json.Unmarshal(raw, &envelope) == nil && (envelope.Version == 1 || envelope.Version == task.OutputEnvelopeVersion) {
 		switch envelope.Kind {
 		case task.OutputKindInternalResult:
 			row.Output = envelope.Payload
 		case task.OutputKindActivityInvocationOutput:
 			var activity struct {
-				Output json.RawMessage `json:"output"`
+				Output        json.RawMessage `json:"output"`
+				Configuration json.RawMessage `json:"configuration"`
 			}
 			if json.Unmarshal(envelope.Payload, &activity) == nil {
 				row.Output = activity.Output
+				if envelope.Version == task.OutputEnvelopeVersion {
+					row.Configuration = retainedConfiguration(activity.Configuration)
+				}
 			}
 		default:
 			return
@@ -156,6 +166,38 @@ func (row *recordedTask) readOutput(raw json.RawMessage) {
 			row.Metrics = envelope.Metrics
 		}
 	}
+}
+
+func retainedConfiguration(raw json.RawMessage) *configuration.Diagnostics {
+	var recorded configuration.Diagnostics
+	if json.Unmarshal(raw, &recorded) != nil || recorded.Revision == "" || recorded.Values == nil {
+		return nil
+	}
+	for name, raw := range recorded.Values {
+		var value any
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber()
+		if !ordinarySetting(name) || decoder.Decode(&value) != nil || configuration.Contains(value) || secrets.Contains(value) {
+			delete(recorded.Values, name)
+			continue
+		}
+		if refs, err := objects.Collect(value); err != nil || len(refs) != 0 {
+			delete(recorded.Values, name)
+		}
+	}
+	missing := recorded.Missing[:0]
+	for _, name := range recorded.Missing {
+		if ordinarySetting(name) {
+			if _, present := recorded.Values[name]; !present {
+				missing = append(missing, name)
+			}
+		}
+	}
+	recorded.Missing = missing
+	if len(recorded.Values) == 0 && len(recorded.Missing) == 0 {
+		return nil
+	}
+	return &recorded
 }
 
 // A compact JobDB chapter can contain several logical events. Preserve their

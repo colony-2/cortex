@@ -28,8 +28,29 @@ func NewRemoteServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	origin, err := url.Parse(cfg.JobDBURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid JobDB origin for caller-scoped requests")
+	}
+	origin.User = nil
+	callerBase := http.DefaultTransport
+	if configured, ok := client.Transport.(*http.Transport); ok && configured != nil {
+		callerBase = configured
+	}
+	callerRuntime, err := remote.New(origin.String(), &http.Client{
+		Transport:     callerTransport{origin: origin, base: callerBase},
+		Timeout:       client.Timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	})
+	if err != nil {
+		return nil, err
+	}
 	runtime := artifactNameRuntime{clientRuntime}
 	engine, err := jobworkflow.NewEngineBuilder().WithRuntime(runtime).WithWorkerTenantId(cfg.DefaultTenantID).BuildEngine()
+	if err != nil {
+		return nil, err
+	}
+	callerEngine, err := jobworkflow.NewEngineBuilder().WithRuntime(callerRuntime).WithWorkerTenantId(cfg.DefaultTenantID).BuildEngine()
 	if err != nil {
 		return nil, err
 	}
@@ -44,6 +65,10 @@ func NewRemoteServer(cfg Config) (*Server, error) {
 		server.crashConcern = runtime
 		server.configureChanges(runtime)
 		server.configuration = runtime
+		server.callerCells = callerRuntime
+		server.callerSubmission = jobdbschema.WorkflowEngine{Engine: callerEngine, Registry: callerRuntime}
+		server.cellConfiguration = callerRuntime
+		server.cellDefaults = callerRuntime
 		server.secretAdmin = &remoteSecretAdmin{base: strings.TrimRight(cfg.JobDBURL, "/"), client: client}
 	}
 	return server, err
@@ -99,6 +124,8 @@ func NewUITestServerWithRuntime(cfg Config, runtime *toy.Runtime) (*Server, erro
 		server.crashConcern = runtime
 		server.configureChanges(runtime)
 		server.configuration = runtime
+		server.cellConfiguration = runtime
+		server.cellDefaults = runtime
 	}
 	return server, err
 }

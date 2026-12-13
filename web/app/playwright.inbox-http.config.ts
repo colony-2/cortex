@@ -10,7 +10,7 @@ export default defineConfig({
   outputDir: '/tmp/cortex-inbox-http-results',
   projects: [...(base.projects?.filter(project => ['production', 'goals-runtime'].includes(project.name!)).map(project => project.name === 'production' ? {
     ...project,
-    testMatch: ['api-integration.spec.ts', 'admin.spec.ts', 'account-menu.spec.ts', 'new-goal-attachments.spec.ts'],
+    testMatch: ['api-integration.spec.ts', 'admin.spec.ts', 'scoped-settings.spec.ts', 'account-menu.spec.ts', 'new-goal-attachments.spec.ts'],
   } : project) ?? []), {
     name: 'inbox-input-runtime',
     testMatch: 'recipe-input.spec.ts',

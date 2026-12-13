@@ -317,6 +317,27 @@ supported, but the historical Cortex default `1` is not supported by the
 pinned catalog. Stop the rollout if an ID cannot be preserved. Cortex does not
 install the catalog, seed projects, or remap IDs.
 
+### Cell configuration
+
+The cell's **Config** and **Git profiles** tabs show the tenant default, the
+cell override, and the effective value. An override replaces the entire value,
+even when it is `null`. **Use tenant default** removes the override, not the
+tenant setting. Git profile references can name credentials; these views do
+not retrieve credential values. Disabling a Git default also disables its
+conventional `read` or `write` fallback.
+
+Remote cell configuration requires a caller `Authorization` credential
+accepted by JobDB. The JobDB host must bind the verified caller's configuration
+actions to the project ID. Cortex forwards the credential to the configured
+JobDB origin without following redirects or retrying with service credentials.
+
+Use **Job settings** in New Message to override ordinary JSON configuration for
+one job. Workers resolve the job value before the owning cell and then the
+tenant. Explicit `null` overrides an inherited value. Hook grants, Git default
+selectors, and reserved control keys or references are not accepted here.
+Remote sends with overrides use the caller's JobDB credential for cell lookup
+and submission. Sends without overrides use the existing submission path.
+
 ### Job labels
 
 Threads and Reviews show labels beside the job status, using the existing JobDB

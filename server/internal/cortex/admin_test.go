@@ -60,7 +60,7 @@ func TestAdminConfigurationAndCellPolicies(t *testing.T) {
 	if len(cs.Hooks) != 1 || cs.Hooks[0].Source != "tenant" || len(cs.SecretReferences) != 1 {
 		t.Fatalf("inherited hooks = %#v", cs)
 	}
-	adminRequest(t, ts, base+"/configs?cellId="+cell.ID, map[string]any{"name": "answer", "operation": "set", "value": 3, "revision": cs.Revision}, 400)
+	adminRequest(t, ts, base+"/configs?cellId="+cell.ID, map[string]any{"name": "answer", "operation": "set", "value": 3, "revision": cs.Revision}, 403)
 	adminRequest(t, ts, base+"/hooks?cellId="+cell.ID, map[string]any{"name": ".c2/hooks/build.yaml", "operation": "clear", "revision": cs.Revision}, 200)
 	cs = getJSON[adminSnapshot](t, ts.URL+scoped)
 	if cs.Hooks[0].Source != "cell" || len(cs.SecretReferences) != 0 {
