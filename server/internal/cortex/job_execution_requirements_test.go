@@ -112,7 +112,6 @@ func TestJobExecutionEndpoints(t *testing.T) {
 		t.Run(endpoint, func(t *testing.T) {
 			jobs := compactJobs(1)
 			jobs[0].Status = jobdb.JobStatusActive
-			jobs[0].GoalID = "goal"
 			jobs[0].Metadata, jobs[0].ClientPayload = json.RawMessage(submissionRequirements), json.RawMessage(publishedRequirements)
 			engine := &requirementsDetailEngine{compactListEngine: &compactListEngine{pages: map[string]jobdb.ListJobsResponse{"": {Jobs: jobs, NextPageToken: "next+/="}}}, info: jobdb.JobInfo{Status: jobdb.JobStatusActive, ClientPayload: jobs[0].ClientPayload, ClientPayloadRevision: 19}}
 			if endpoint == "denied" {

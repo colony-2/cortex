@@ -74,6 +74,7 @@ export interface JobLabel {
 }
 
 export interface RecipeJob {
+  restart_source?: { tenantId: string; jobId: string };
   labels?: JobLabel[];
   labels_projection?: 'projected' | 'unknown';
   can_edit_labels?: boolean;
@@ -151,7 +152,7 @@ export interface DependencyWait {
 }
 
 // Stored fields are available in lists; memberships and wait explanations need inspection.
-export type RecipeJobSummary = Omit<RecipeJob, 'other_goal_ids' | 'blocking_wait' | 'can_edit_labels'>;
+export type RecipeJobSummary = Omit<RecipeJob, 'other_goal_ids' | 'blocking_wait' | 'can_edit_labels' | 'restart_source'>;
 
 export interface ListRecipeJobsResponse {
   jobs: RecipeJobSummary[];

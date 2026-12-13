@@ -5,10 +5,10 @@ import (
 	"errors"
 	"flag"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -25,6 +25,9 @@ func main() {
 	var cors string
 	var jobdbOnly bool
 	var sqlite bool
+	var restartSource bool
+	retainedFixture := flag.String("retained-fixture-dir", "", "open the stopped previous-worker database in a disposable fixture directory")
+	flag.BoolVar(&restartSource, "restart-source", false, "seed restart-source scenarios in the disposable SQLite runtime")
 	flag.BoolVar(&jobdbOnly, "jobdb-only", false, "serve a test JobDB HTTP API for production integration tests")
 	flag.BoolVar(&sqlite, "sqlite", false, "use a temporary SQLite JobDB with --jobdb-only for worker integration tests")
 	flag.StringVar(&cfg.Addr, "addr", cortexEnv("CORTEX_ADDR", ":8081"), "listen address")
@@ -32,6 +35,12 @@ func main() {
 	flag.StringVar(&cfg.DefaultTenantID, "tenant-id", cortexEnv("CORTEX_TENANT_ID", "1"), "default JobDB tenant ID")
 	flag.StringVar(&cors, "cors-origins", cortexEnv("CORTEX_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"), "comma-separated CORS origins")
 	flag.Parse()
+	if restartSource && !sqlite {
+		log.Fatal("--restart-source requires --jobdb-only --sqlite")
+	}
+	if *retainedFixture != "" && (!jobdbOnly || sqlite) {
+		log.Fatal("--retained-fixture-dir requires --jobdb-only without --sqlite")
+	}
 	if sqlite && !jobdbOnly {
 		log.Fatal("--sqlite requires --jobdb-only")
 	}
@@ -50,9 +59,21 @@ func main() {
 		defer embedded.Shutdown()
 		runtime = embedded.Runtime
 	}
+	if *retainedFixture != "" {
+		retained, err := testjobdb.OpenRetainedSQLiteFixture(ctx, filepath.Join(*retainedFixture, "previous.db"), cfg.DefaultTenantID, "c2")
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer retained.Close(context.Background())
+		runtime = retained
+	}
 	var jobdbHTTP http.Handler = remote.NewServer(runtime)
-	if sqlite {
-		jobdbHTTP = sqliteFixtureHandler(jobdbHTTP)
+	if restartSource {
+		fixture, err := testjobdb.RestartSourceFixture(ctx, runtime)
+		if err != nil {
+			log.Fatal(err)
+		}
+		jobdbHTTP = fixture
 	}
 	var srv http.Handler = testjobdb.Handler(jobdbHTTP)
 	if !jobdbOnly {
@@ -62,7 +83,9 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	srv = browserFixtureHandler(jobdbHTTP, srv)
+	if !restartSource {
+		srv = browserFixtureHandler(jobdbHTTP, srv)
+	}
 	log.Printf("cortex test server listening on %s (jobdb-only=%t)", cfg.Addr, jobdbOnly)
 	server := &http.Server{Addr: cfg.Addr, Handler: srv}
 	go func() {
@@ -74,26 +97,6 @@ func main() {
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
-}
-
-func sqliteFixtureHandler(next http.Handler) http.Handler {
-	mux := http.NewServeMux()
-	mux.Handle("/", next)
-	mux.HandleFunc("PUT /v1/tenants/{tenant}/jobs/{job}/primary-goal", func(w http.ResponseWriter, r *http.Request) {
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil || !net.ParseIP(host).IsLoopback() {
-			http.Error(w, "fixture requests must be local", http.StatusForbidden)
-			return
-		}
-		ctx := jobdb.WithPrimaryGoalSelectionAuthorizer(r.Context(), func(_ context.Context, goal jobdb.GoalKey, _ jobdb.ResolvedCell) error {
-			if goal.TenantId != r.PathValue("tenant") {
-				return jobdb.ErrPrimaryGoalSelectionForbidden
-			}
-			return nil
-		})
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-	return mux
 }
 
 func browserFixtureHandler(jobdbHTTP, app http.Handler) http.Handler {

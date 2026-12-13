@@ -29,6 +29,7 @@ import (
 )
 
 func TestRetiredGoalMutationRequests(t *testing.T) {
+	const historicalGoal = "old-bookmark"
 	for _, mode := range []string{"sqlite", "sqlite-remote"} {
 		for _, spa := range []bool{false, true} {
 			t.Run(mode+map[bool]string{false: "/api-only", true: "/spa"}[spa], func(t *testing.T) {
@@ -53,12 +54,12 @@ func TestRetiredGoalMutationRequests(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				a := submitPrimaryFixture(t, s, "tenant", "A", "platform", "", nil)
-				b := submitPrimaryFixture(t, s, "tenant", "B", "platform", "", nil)
+				submitExactFixture(t, s, "tenant", "A", "platform", nil)
+				submitExactFixture(t, s, "tenant", "B", "platform", nil)
 				api := httptest.NewServer(testjobdb.Handler(s))
 				defer api.Close()
 				if spa {
-					response, err := http.Get(api.URL + "/project/tenant/goals/" + a.GoalID)
+					response, err := http.Get(api.URL + "/project/tenant/goals/" + historicalGoal)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -79,7 +80,7 @@ func TestRetiredGoalMutationRequests(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						out[row.JobKey.JobId] = []any{info.GoalID, info.OtherGoalIDs}
+						out[row.JobKey.JobId] = info
 					}
 					data, _ := json.Marshal(out)
 					return string(data)
@@ -87,11 +88,11 @@ func TestRetiredGoalMutationRequests(t *testing.T) {
 				// The published retired URL plus common former forwarding shapes. These
 				// requests never invoke the native attachment API, even in fixture setup.
 				for _, request := range []struct{ method, path string }{
-					{"POST", "/goals/" + a.GoalID + "/candidates"}, {"DELETE", "/goals/" + a.GoalID + "/candidates/B"},
-					{"PUT", "/jobs/B/goals/" + a.GoalID}, {"POST", "/jobs/B/goals"}, {"PATCH", "/jobs/B/goals"},
+					{"POST", "/goals/" + historicalGoal + "/candidates"}, {"DELETE", "/goals/" + historicalGoal + "/candidates/B"},
+					{"PUT", "/jobs/B/goals/" + historicalGoal}, {"POST", "/jobs/B/goals"}, {"PATCH", "/jobs/B/goals"},
 				} {
 					before := snapshot()
-					req, _ := http.NewRequest(request.method, api.URL+"/api/projects/tenant"+request.path, strings.NewReader(`{"job_id":"B","goal_id":"`+a.GoalID+`"}`))
+					req, _ := http.NewRequest(request.method, api.URL+"/api/projects/tenant"+request.path, strings.NewReader(`{"job_id":"B","goal_id":"`+historicalGoal+`"}`))
 					req.Header.Set("Content-Type", "application/json")
 					response, err := http.DefaultClient.Do(req)
 					if err != nil {
@@ -103,18 +104,15 @@ func TestRetiredGoalMutationRequests(t *testing.T) {
 						t.Fatalf("retired %s %s: %d %s", request.method, request.path, response.StatusCode, data)
 					}
 					if after := snapshot(); after != before {
-						t.Fatalf("membership changed: %s => %s", before, after)
+						t.Fatalf("jobs changed: %s => %s", before, after)
 					}
-				}
-				if a.GoalID == b.GoalID {
-					t.Fatal("independent goals collapsed")
 				}
 			})
 		}
 	}
 }
 
-func TestGoalReadsWaitsAndFailureSurviveRetirement(t *testing.T) {
+func TestExactWaitFailureSurvivesGoalRetirement(t *testing.T) {
 	for _, mode := range []string{"sqlite", "sqlite-remote"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := testjobdb.Context(context.Background())
@@ -124,44 +122,31 @@ func TestGoalReadsWaitsAndFailureSurviveRetirement(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			target := submitPrimaryFixture(t, s, "tenant", "target", "platform", "", nil)
-			consumer := submitPrimaryFixture(t, s, "tenant", "consumer", "platform", "", nil)
+			target := submitExactFixture(t, s, "tenant", "target", "platform", nil)
+			consumer := submitExactFixture(t, s, "tenant", "consumer", "platform", nil)
 			lease, err := runtime.GetJobLease(ctx, jobdb.GetJobLeaseRequest{JobKey: jobdb.JobKey{TenantId: "tenant", JobId: consumer.JobID}, WorkerID: "wait", Routes: []jobdb.Route{{JobType: "recipe"}}, LeaseDuration: time.Minute})
 			if err != nil || lease == nil {
 				t.Fatalf("%v %v", lease, err)
 			}
 			defer lease.StopKeepAlive()
-			if err := lease.Reschedule(ctx, jobdb.RescheduleExecutionRequest{NextRoute: jobdb.Route{JobType: "recipe"}, DependencyWait: &jobdb.DependencyWait{WaitID: "goal-wait", Dependencies: []jobdb.Dependency{{Target: jobdb.DependencyTarget{GoalID: target.GoalID}, Condition: jobdb.JobPrereqSuccess}}}}); err != nil {
+			if err := lease.Reschedule(ctx, jobdb.RescheduleExecutionRequest{NextRoute: jobdb.Route{JobType: "recipe"}, DependencyWait: &jobdb.DependencyWait{WaitID: "exact-wait", Dependencies: []jobdb.Dependency{{Target: jobdb.DependencyTarget{JobID: target.JobID}, Condition: jobdb.JobPrereqSuccess}}}}); err != nil {
 				t.Fatal(err)
 			}
+			completeExactFixture(t, runtime, "tenant", target.JobID, "failed_app")
 			ctl := runtime.(interface {
-				GetGoal(context.Context, jobdb.GoalKey) (jobdb.GoalInfo, error)
-				FailGoal(context.Context, jobdb.FailGoalRequest) (jobdb.GoalInfo, error)
 				GetDependencyWait(context.Context, jobdb.DependencyWaitKey) (jobdb.DependencyWaitInfo, error)
 			})
-			key := jobdb.GoalKey{TenantId: "tenant", GoalID: target.GoalID}
-			goal, err := ctl.GetGoal(ctx, key)
-			if err != nil || goal.State != jobdb.GoalOpen {
-				t.Fatalf("%+v %v", goal, err)
-			}
-			failed, err := ctl.FailGoal(ctx, jobdb.FailGoalRequest{GoalKey: key, Message: "No further attempts are planned"})
-			if err != nil || failed.Failure == nil || failed.Failure.Message != "No further attempts are planned" {
-				t.Fatalf("%+v %v", failed, err)
-			}
-			wait, err := ctl.GetDependencyWait(ctx, jobdb.DependencyWaitKey{JobKey: jobdb.JobKey{TenantId: "tenant", JobId: consumer.JobID}, WaitID: "goal-wait"})
-			if err != nil || wait.State != jobdb.DependencyFailed || wait.Err() == nil {
-				t.Fatalf("%+v %v", wait, err)
-			}
-			info, err := runtime.GetJob(ctx, jobdb.JobKey{TenantId: "tenant", JobId: target.JobID})
-			if err != nil || info.Status != jobdb.JobStatusReady {
-				t.Fatalf("failure canceled candidate: %+v %v", info, err)
-			}
+			wait, err := ctl.GetDependencyWait(ctx, jobdb.DependencyWaitKey{JobKey: jobdb.JobKey{TenantId: "tenant", JobId: consumer.JobID}, WaitID: "exact-wait"})
+			require.NoError(t, err)
+			require.Equal(t, jobdb.DependencyFailed, wait.State)
+			require.Error(t, wait.Err())
+			require.NotNil(t, wait.Failure)
+			require.Equal(t, target.JobID, wait.Failure.JobID)
 		})
 	}
 }
 
-// A read-only retained-history translation supplies a settled witness whose
-// producer has another primary. Native artifact storage/transport stay real.
+// Project the native settled wait in detail, which only reports blocking waits.
 type retainedWaitEngine struct {
 	jobworkflow.Engine
 	wait *jobdb.DependencyWaitInfo
@@ -182,8 +167,19 @@ func TestRetainedWaitKeepsExactProducer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	producer := submitPrimaryFixture(t, s, "tenant", "B", "platform", "", nil)
-	submitPrimaryFixture(t, s, "tenant", "consumer", "platform", "", map[string]any{"documents": map[string]any{"result.md": artifacts.NewStoredRef(jobdb.ArtifactKey{JobId: "B", TaskOrdinal: 1, Name: "original.md"})}})
+	submitExactFixture(t, s, "tenant", "B", "platform", nil)
+	submitExactFixture(t, s, "tenant", "consumer", "platform", map[string]any{"documents": map[string]any{"result.md": artifacts.NewStoredRef(jobdb.ArtifactKey{JobId: "B", TaskOrdinal: 1, Name: "original.md"})}})
+	consumerKey := jobdb.JobKey{TenantId: "tenant", JobId: "consumer"}
+	consumerLease, err := runtime.GetJobLease(ctx, jobdb.GetJobLeaseRequest{JobKey: consumerKey, WorkerID: "consumer", Routes: []jobdb.Route{{JobType: "recipe"}}, LeaseDuration: time.Minute})
+	require.NoError(t, err)
+	require.NotNil(t, consumerLease)
+	defer consumerLease.StopKeepAlive()
+	require.NoError(t, consumerLease.Reschedule(ctx, jobdb.RescheduleExecutionRequest{
+		NextRoute: jobdb.Route{JobType: "recipe"},
+		DependencyWait: &jobdb.DependencyWait{WaitID: "producer-wait", Dependencies: []jobdb.Dependency{{
+			Target: jobdb.DependencyTarget{JobID: "B"}, Condition: jobdb.JobPrereqSuccess,
+		}}},
+	}))
 	lease, err := runtime.GetJobLease(ctx, jobdb.GetJobLeaseRequest{JobKey: jobdb.JobKey{TenantId: "tenant", JobId: "B"}, WorkerID: "producer", Routes: []jobdb.Route{{JobType: "recipe"}}, LeaseDuration: time.Minute})
 	if err != nil || lease == nil {
 		t.Fatalf("%v %v", lease, err)
@@ -192,12 +188,20 @@ func TestRetainedWaitKeepsExactProducer(t *testing.T) {
 	if err := lease.Complete(ctx, jobdb.CompleteExecutionRequest{Status: "success", Chapter: &jobdb.Chapter{Ordinal: 1, TaskType: "recipe", CreatedAt: time.Now(), Body: jobdb.JobAttemptOutcomeChapter{Outcome: jobdb.ApplicationOutputOutcome{Output: jobdb.ApplicationOutputBytes{Data: []byte(`{"result":"B"}`)}}}}, ArtifactUploads: []jobdb.ArtifactUpload{{Name: "original.md", Size: 16, Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("original B bytes")), nil }}}}); err != nil {
 		t.Fatal(err)
 	}
-	wait := retirementWait()
-	s.engine = retainedWaitEngine{Engine: s.engine, wait: wait}
+	waitReader := runtime.(interface {
+		GetDependencyWait(context.Context, jobdb.DependencyWaitKey) (jobdb.DependencyWaitInfo, error)
+	})
+	wait, err := waitReader.GetDependencyWait(ctx, jobdb.DependencyWaitKey{JobKey: consumerKey, WaitID: "producer-wait"})
+	require.NoError(t, err)
+	require.Equal(t, jobdb.DependencySatisfied, wait.State)
+	require.Len(t, wait.Dependencies, 1)
+	require.Equal(t, "B", wait.Dependencies[0].Target.JobID)
+	require.Equal(t, "B", wait.Dependencies[0].SatisfiedByJobID)
+	s.engine = retainedWaitEngine{Engine: s.engine, wait: &wait}
 	api := httptest.NewServer(testjobdb.Handler(s))
 	defer api.Close()
 	detail := getJSON[recipejob.RecipeJob](t, api.URL+"/api/projects/tenant/jobs/consumer")
-	if !reflect.DeepEqual(detail.BlockingWait, wait) || detail.GoalID != "" || producer.GoalID == "G" {
+	if !reflect.DeepEqual(detail.BlockingWait, &wait) || detail.GoalID != "" {
 		t.Fatalf("wrong retained identity: %+v", detail)
 	}
 	docs := getJSON[struct {
@@ -243,7 +247,7 @@ func TestIndependentRestartLostResponseSQLiteHTTP(t *testing.T) {
 	const project = "/api/projects/" + projectID
 	postJSON[jobdb.Cell](t, api.URL+project+"/cells", map[string]string{"name": "platform", "repo": "github.com/acme/platform"})
 	postJSON[recipejob.RecipeJob](t, api.URL+project+"/jobs", map[string]any{"job_id": "exact-source", "cell": "platform", "inputs": map[string]any{"prompt": "Retain the original inputs"}})
-	completePrimaryFixture(t, runtime, projectID, "exact-source", "failed_app")
+	completeExactFixture(t, runtime, projectID, "exact-source", "failed_app")
 	source := jobdb.JobKey{TenantId: projectID, JobId: "exact-source"}
 	sourceState := func() string {
 		t.Helper()

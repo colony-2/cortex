@@ -60,13 +60,13 @@ func TestTreeSQLiteHTTPIntegration(t *testing.T) {
 			}
 			_ = submit("a", "same")
 			_ = submit("b", "same")
-			unrelated := submit("a", "unrelated-same-goal")
+			unrelated := submit("a", "unrelated-root")
 			_ = submit("a", "dependency-only")
 			parentA := leaseFor(jobdb.JobKey{TenantId: "a", JobId: "same"})
 			defer parentA.StopKeepAlive()
 			parentB := leaseFor(jobdb.JobKey{TenantId: "b", JobId: "same"})
 			defer parentB.StopKeepAlive()
-			completePrimaryFixture(t, runtime, "a", unrelated.JobKey.JobId, "failed_app")
+			completeExactFixture(t, runtime, "a", unrelated.JobKey.JobId, "failed_app")
 			child := func(parent jobdb.ExecutionLease, id, cell string) jobdb.JobHandle {
 				t.Helper()
 				h, err := parent.SubmitJob(ctx, jobdb.SubmitJobRequest{Job: jobdb.SubmitJob{TenantId: "b", JobID: id, Cell: cell, CellRepo: "github.com/acme/" + cell, JobType: "generic", Metadata: json.RawMessage(`{"parent_job_id":"copied-attribution","parent_tenant_id":"a"}`), Data: jobdb.NewTaskDataOrPanic(1)}})
@@ -80,7 +80,6 @@ func TestTreeSQLiteHTTPIntegration(t *testing.T) {
 			if active.JobKey.TenantId != "a" {
 				t.Fatalf("tenant escape: %+v", active)
 			}
-			assertHistoricalSameGoalPeer(t, ctx, runtime, active, unrelated)
 
 			hidden := child(parentA, "hidden", "platform")
 			completed := child(parentA, "completed", "platform")
@@ -105,11 +104,11 @@ func TestTreeSQLiteHTTPIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			deadline := time.Now().Add(time.Hour)
-			if err := parentA.Reschedule(ctx, jobdb.RescheduleExecutionRequest{NextRoute: jobdb.Route{JobType: "recipe"}, DependencyWait: &jobdb.DependencyWait{WaitID: "dependencies-only", Deadline: &deadline, Dependencies: []jobdb.Dependency{{Target: jobdb.DependencyTarget{JobID: "dependency-only"}, Condition: jobdb.JobPrereqComplete}, {Target: jobdb.DependencyTarget{GoalID: active.GoalID}, Condition: jobdb.JobPrereqSuccess}}}}); err != nil {
+			if err := parentA.Reschedule(ctx, jobdb.RescheduleExecutionRequest{NextRoute: jobdb.Route{JobType: "recipe"}, DependencyWait: &jobdb.DependencyWait{WaitID: "dependencies-only", Deadline: &deadline, Dependencies: []jobdb.Dependency{{Target: jobdb.DependencyTarget{JobID: "dependency-only"}, Condition: jobdb.JobPrereqComplete}, {Target: jobdb.DependencyTarget{JobID: active.JobKey.JobId}, Condition: jobdb.JobPrereqSuccess}}}}); err != nil {
 				t.Fatal(err)
 			}
 
-			app := &Server{engine: treeIntegrationEngine{childrenRuntimeEngine: childrenRuntimeEngine{runtime: runtime, translatedGoal: active.GoalID}, source: runtime}}
+			app := &Server{engine: treeIntegrationEngine{childrenRuntimeEngine: childrenRuntimeEngine{runtime: runtime}, source: runtime}}
 			router := mux.NewRouter()
 			router.HandleFunc("/projects/{projectId}/jobs/{jobId}/tree-waits", app.handleTreeWaits)
 			router.HandleFunc("/projects/{projectId}/jobs/{jobId}/tree-node", app.handleTreeNode)
@@ -144,7 +143,7 @@ func TestTreeSQLiteHTTPIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			response.Body.Close()
-			if response.StatusCode != 200 || len(waits.Waits) != 1 || len(waits.Waits[0].Dependencies) != 2 || waits.Waits[0].Dependencies[0].Target.JobID != "dependency-only" || waits.Waits[0].Dependencies[1].Target.GoalID != active.GoalID || waits.Snapshot.State != "available" || lookup("dependency-only").ParentJobID != "" {
+			if response.StatusCode != 200 || len(waits.Waits) != 1 || len(waits.Waits[0].Dependencies) != 2 || waits.Waits[0].Dependencies[0].Target.JobID != "dependency-only" || waits.Waits[0].Dependencies[1].Target.JobID != active.JobKey.JobId || waits.Snapshot.State != "available" || lookup("dependency-only").ParentJobID != "" {
 				t.Fatalf("wait projection: %+v", waits)
 			}
 			entry := lookup("grandchild")
@@ -203,7 +202,7 @@ func TestTreeSQLiteHTTPIntegration(t *testing.T) {
 			for {
 				w := httptest.NewRecorder()
 				request := mux.SetURLVars(httptest.NewRequest("GET", fmt.Sprintf("/children?pageSize=2&pageToken=%s", url.QueryEscape(token)), nil).WithContext(ctx), map[string]string{"projectId": "a", "jobId": "same"})
-				(&Server{engine: childrenRuntimeEngine{runtime: runtime, translatedGoal: active.GoalID}}).handleTreeChildren(w, request)
+				(&Server{engine: childrenRuntimeEngine{runtime: runtime}}).handleTreeChildren(w, request)
 				if w.Code != 200 {
 					t.Fatalf("%d %s", w.Code, w.Body)
 				}
@@ -229,7 +228,7 @@ func TestTreeSQLiteHTTPIntegration(t *testing.T) {
 				}
 			}
 
-			completePrimaryFixture(t, runtime, "a", "dependency-only", "success")
+			completeExactFixture(t, runtime, "a", "dependency-only", "success")
 			response, err = http.Get(httpServer.URL + "/projects/a/jobs/same/tree-waits")
 			if err != nil {
 				t.Fatal(err)

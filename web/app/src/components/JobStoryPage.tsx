@@ -448,6 +448,10 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
     job: threadActivity?.value, observedJob: threadActivity?.value, error: threadMetadataError,
   } : separateMetadata;
   const job = metadata?.job;
+  const restartSource = job?.restart_source;
+  const restartSourcePath = restartSource?.tenantId?.trim() && restartSource.jobId?.trim()
+    ? `/project/${encodeURIComponent(restartSource.tenantId)}/jobs/${encodeURIComponent(restartSource.jobId)}/story`
+    : undefined;
   useInboxReadReceipt(projectId, metadata?.status === 'loaded' ? job : undefined);
   const activityJob = job ?? metadata?.observedJob;
   const activityStatus = activityJob ? jobStatusValue(activityJob) : undefined;
@@ -853,9 +857,10 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
                 {job && <span className="inbox-story-cell" aria-label="Job cell" title={cellLabel(job.cell_name)}>{cellLabel(job.cell_name)}</span>}
                 <Title level={3} className={prompt && !job?.title?.trim() ? 'inbox-prompt-title' : undefined} title={job && threadTitle(job)} style={{ margin: 0 }}>{job ? threadTitle(job) : 'Thread'}</Title>
               </div>
-              {(displayStatus || hasDraft) && <div className="inbox-story-meta">
+              {(displayStatus || hasDraft || restartSourcePath) && <div className="inbox-story-meta">
                 {displayStatus && <Tag color={displayStatus.color} aria-label="Job status">{displayStatus.label}</Tag>}
                 {hasDraft && <Tag color="magenta">Draft</Tag>}
+                {restartSourcePath && <Link className="compact-touch-link" to={restartSourcePath}>Restart source</Link>}
               </div>}
             </div>
           </div>

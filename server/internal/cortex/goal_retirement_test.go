@@ -68,7 +68,7 @@ func (e *retirementResponseEngine) SubmitJob(ctx context.Context, job jobdb.Subm
 func retirementWait() *jobdb.DependencyWaitInfo {
 	deadline := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	return &jobdb.DependencyWaitInfo{JobKey: jobdb.JobKey{TenantId: "tenant", JobId: "selected"}, WaitID: "retained-wait", State: jobdb.DependencySatisfied, Deadline: &deadline,
-		Dependencies: []jobdb.DependencyResolution{{Target: jobdb.DependencyTarget{GoalID: "G"}, Condition: jobdb.JobPrereqSuccess, State: jobdb.DependencySatisfied, SatisfiedByJobID: "B", BlockedReason: "retained reason"}}}
+		Dependencies: []jobdb.DependencyResolution{{Target: jobdb.ExactDependencyTarget{JobID: "B"}, Condition: jobdb.JobPrereqSuccess, State: jobdb.DependencySatisfied, SatisfiedByJobID: "B", BlockedReason: "retained reason"}}}
 }
 func TestGoalRetirementResponseBoundaries(t *testing.T) {
 	for _, mode := range []string{"detail", "submission", "unavailable inspection"} {
@@ -82,10 +82,10 @@ func TestGoalRetirementResponseBoundaries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			e := &retirementResponseEngine{Engine: s.engine, source: jobdb.JobInfo{GoalID: "primary", OtherGoalIDs: []string{"obsolete"}, BlockingWait: retirementWait()}}
+			e := &retirementResponseEngine{Engine: s.engine, source: jobdb.JobInfo{BlockingWait: retirementWait()}}
 			s.engine = e
 			if mode == "detail" {
-				submitPrimaryFixture(t, &Server{engine: e.Engine, cells: s.cells}, "tenant", "selected", "platform", "", nil)
+				submitExactFixture(t, &Server{engine: e.Engine, cells: s.cells}, "tenant", "selected", "platform", nil)
 			}
 			if mode == "unavailable inspection" {
 				e.inspectionError = errors.New("inspection offline")
@@ -134,8 +134,8 @@ func TestGoalRetirementConcurrentDetailProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	submitPrimaryFixture(t, s, "tenant", "selected", "platform", "", nil)
-	source := jobdb.JobInfo{GoalID: "primary", OtherGoalIDs: []string{"obsolete"}, BlockingWait: retirementWait()}
+	submitExactFixture(t, s, "tenant", "selected", "platform", nil)
+	source := jobdb.JobInfo{BlockingWait: retirementWait()}
 	s.engine = &retirementResponseEngine{Engine: s.engine, source: source}
 	before, _ := json.Marshal(source)
 	var group sync.WaitGroup

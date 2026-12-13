@@ -96,7 +96,7 @@ func (s *Server) handleTreeWaits(w http.ResponseWriter, r *http.Request) {
 		projected := jobdb.DependencyWaitInfo{JobKey: key, WaitID: wait.WaitID, State: wait.State, Deadline: wait.Deadline, Dependencies: []jobdb.DependencyResolution{}}
 		for _, d := range wait.Dependencies {
 			projected.Dependencies = append(projected.Dependencies, jobdb.DependencyResolution{Target: d.Target, Condition: d.Condition, State: d.State, BlockedReason: d.BlockedReason})
-			if (strings.TrimSpace(d.Target.JobID) == "") == (strings.TrimSpace(d.Target.GoalID) == "") || strings.TrimSpace(string(d.Condition)) == "" {
+			if strings.TrimSpace(d.Target.JobID) == "" || strings.TrimSpace(string(d.Condition)) == "" {
 				issue("invalid_dependency")
 			}
 			switch d.State {

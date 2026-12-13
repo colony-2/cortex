@@ -1,6 +1,7 @@
 import { parseJobJSON, stringifyJobJSON } from '../../shared/src/jobJSON';
 import { createFixtureProject, fixtureProjectTest, registerCell } from './helpers/cells';
 import { fixtureGitTransport } from './helpers/gitTransport';
+import { retainedProcess } from './helpers/retainedProcess';
 import { originalRequest, storyAction } from './helpers/inbox';
 import { abbreviatePrompt } from '../src/utils/goalPresentation';
 import { expect, mergeTests, type Page } from '@playwright/test';
@@ -47,19 +48,20 @@ const test = mergeTests(base, fixtureProjectTest).extend<{
   };
 }>({
   recipeFixture: ['browser-input', { option: true }],
-  recipeRun: async ({ page, context, request, fixtureProjectApiURL, recipeFixture }, use, testInfo) => {
+  recipeRun: async ({ page, context, request, baseURL, fixtureProjectApiURL, recipeFixture }, use, testInfo) => {
     const review = recipeFixture.startsWith('browser-review');
     if (review) {
       // Match browsers serving Cortex over HTTP outside localhost.
       await context.addInitScript(() => Object.defineProperty(globalThis.crypto, 'randomUUID', { value: undefined }));
     }
-    const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'input');
-    await registerCell(request, tenant);
+    const retained = testInfo.project.name === 'previous-worker';
+    const tenant = retained ? '1' : await createFixtureProject(request, fixtureProjectApiURL, 'input');
+    if (!retained) await registerCell(request, tenant);
     const jobID = `recipe-${randomUUID()}`;
     const repo = mkdtempSync(join(tmpdir(), 'cortex-input-'));
     const workerPath = resolve('../../build/c2j-test-worker');
-    const initialWorkerPath = testInfo.project.name === 'previous-worker'
-      ? resolve('../../build/c2j-previous-worker') : workerPath;
+    const fixtureProcesses: ReturnType<typeof retainedProcess>[] = [];
+    let workerOrigin = fixtureProjectApiURL;
     let worker: ChildProcess | undefined;
     let workerTimer: ReturnType<typeof setTimeout> | undefined;
     let workerStopped = true;
@@ -76,7 +78,7 @@ const test = mergeTests(base, fixtureProjectTest).extend<{
         worker = spawn(executable, [
           'run', 'one', '--job-id', targetJobID, '--input-mode', 'ops',
           ...(executable === workerPath ? ['--health-port', '0'] : []),
-          '--poll-interval', '100ms', '--jobdb', `http://127.0.0.1:18082/${tenant}`,
+          '--poll-interval', '100ms', '--jobdb', `${workerOrigin}/${tenant}`,
         ], {
           cwd: repo,
           // Runtime subprocess cleanup must not signal the Playwright runner's group.
@@ -116,6 +118,31 @@ const test = mergeTests(base, fixtureProjectTest).extend<{
       git('-c', 'user.name=Cortex Browser Test', '-c', 'user.email=browser@example.com', '-c', 'commit.gpgsign=false', 'commit', '-m', 'Input recipe fixture');
       const recipe = `git+${pathToFileURL(repo).href}//.c2/recipes/browser-input.yaml@main`;
 
+      if (retained) {
+        const legacy = retainedProcess('cortex-previous-jobdb', ['--db', join(repo, 'previous.db'), '--tenant', tenant]);
+        fixtureProcesses.push(legacy);
+        workerOrigin = await legacy.origin();
+        const seeded = await request.post(`${workerOrigin}/fixture/jobs`, {
+          data: { job_id: jobID, recipe, cell: 'platform', cell_repo: 'github.com/cortex-test/platform', ...(review ? { inputs: { prompt: reviewGoalPrompt } } : {}) },
+        });
+        expect(seeded.status(), await seeded.text()).toBe(201);
+        startWorker(jobID, resolve('../../build/c2j-previous-worker'));
+        await expect.poll(async () => {
+          const reply = await request.get(`${workerOrigin}/v1/tenants/${tenant}/jobs/${jobID}`);
+          return reply.ok() && (await reply.json()).nextRoute?.taskType;
+        }, { timeout: 30_000, message: 'Previous worker must record a durable input wait' }).toBe('input:collect_user_input');
+        await stopWorker();
+        await legacy.stop();
+
+        workerOrigin = fixtureProjectApiURL;
+        const current = retainedProcess('cortex-ui-test-server', ['--jobdb-only', '--retained-fixture-dir', repo, '--tenant-id', tenant, '--addr', new URL(workerOrigin).host]);
+        fixtureProcesses.push(current);
+        await current.ready(`${workerOrigin}/v1/projects`);
+        const cortex = retainedProcess('cortex', ['serve', '--addr', new URL(baseURL!).host, '--jobdb', workerOrigin, '--working-dir', 'web/app/tests/fixtures/cell']);
+        fixtureProcesses.push(cortex);
+        await cortex.ready(`${baseURL}/api/health`);
+      }
+
       await page.goto(`/project/${encodeURIComponent(tenant)}/jobs?inbox=reviews`);
       await page.getByPlaceholder('Email address').fill('browser@example.com');
       await page.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -126,10 +153,12 @@ const test = mergeTests(base, fixtureProjectTest).extend<{
       await observer.goto(`/project/${tenant}/reviews`);
       await expect(observer).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
       await expect(observer.getByRole('heading', { name: 'Reviews', exact: true })).toBeVisible();
-      await expect(observer.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
-      const beforeWorker = await request.get(`/api/projects/${tenant}/user-inputs/pending`);
-      expect(beforeWorker.status(), await beforeWorker.text()).toBe(200);
-      expect(await beforeWorker.json()).toEqual([]);
+      if (!retained) {
+        await expect(observer.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
+        const beforeWorker = await request.get(`/api/projects/${tenant}/user-inputs/pending`);
+        expect(beforeWorker.status(), await beforeWorker.text()).toBe(200);
+        expect(await beforeWorker.json()).toEqual([]);
+      }
 
       let externalDocument: unknown;
       if (recipeFixture === 'browser-review-formats') {
@@ -148,11 +177,13 @@ const test = mergeTests(base, fixtureProjectTest).extend<{
         git('add', '.c2');
         git('-c', 'user.name=Cortex Browser Test', '-c', 'user.email=browser@example.com', '-c', 'commit.gpgsign=false', 'commit', '-m', 'Bind stored cross-job review fixture');
       }
-      const submitted = await request.post(`/api/projects/${tenant}/jobs`, {
-        data: { job_id: jobID, recipe, cell: 'platform', repo: 'github.com/cortex-test/platform', ...(review ? { inputs: { prompt: reviewGoalPrompt } } : {}) },
-      });
-      expect(submitted.status(), await submitted.text()).toBe(201);
-      startWorker(jobID, initialWorkerPath);
+      if (!retained) {
+        const submitted = await request.post(`/api/projects/${tenant}/jobs`, {
+          data: { job_id: jobID, recipe, cell: 'platform', repo: 'github.com/cortex-test/platform', ...(review ? { inputs: { prompt: reviewGoalPrompt } } : {}) },
+        });
+        expect(submitted.status(), await submitted.text()).toBe(201);
+        startWorker(jobID);
+      }
 
       // Check the backend separately so a broken persisted form reports its
       // HTTP error instead of looking like a browser/SSE visibility timeout.
@@ -211,6 +242,10 @@ const test = mergeTests(base, fixtureProjectTest).extend<{
           }
         }
       } finally {
+        for (const [index, fixture] of fixtureProcesses.entries()) {
+          if (fixtureFailed) await testInfo.attach(`retained-process-${index}.log`, { body: fixture.log(), contentType: 'text/plain' });
+        }
+        await Promise.allSettled(fixtureProcesses.map(fixture => fixture.stop()));
         rmSync(repo, { recursive: true, force: true });
       }
     }

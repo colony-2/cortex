@@ -23,7 +23,7 @@ func TestJobsListIgnoresGoalAndPaginatesStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Shutdown()
-	backend := httptest.NewServer(primaryFixtureHandler(remote.NewServer(runtime.Runtime)))
+	backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(runtime.Runtime)))
 	defer backend.Close()
 	srv, err := NewRemoteServer(Config{WorkingDir: writeC2JConfig(t), JobDBURL: backend.URL})
 	if err != nil {
@@ -40,7 +40,7 @@ func TestJobsListIgnoresGoalAndPaginatesStatus(t *testing.T) {
 			job = postJSON[recipejob.RecipeJob](t, base+"/jobs", map[string]any{"job_id": fmt.Sprintf("attempt-%02d", i), "cell": "alpha", "repo": "github.com/acme/boo-alpha", "inputs": map[string]any{"prompt": "Build a useful tool", "type": "build"}})
 			goal = "old-bookmark"
 		} else {
-			job = submitPrimaryFixture(t, srv, "goals-test", fmt.Sprintf("attempt-%02d", i), "alpha", "", map[string]interface{}{"prompt": "Build a useful tool", "type": "build"})
+			job = submitExactFixture(t, srv, "goals-test", fmt.Sprintf("attempt-%02d", i), "alpha", map[string]interface{}{"prompt": "Build a useful tool", "type": "build"})
 		}
 		if job.Prompt != "Build a useful tool" {
 			t.Fatalf("submission metadata: %#v", job)
@@ -49,7 +49,7 @@ func TestJobsListIgnoresGoalAndPaginatesStatus(t *testing.T) {
 		if i < 2 {
 			outcome = "cancelled"
 		}
-		completePrimaryFixture(t, srv.engine, "goals-test", job.JobID, outcome)
+		completeExactFixture(t, srv.engine, "goals-test", job.JobID, outcome)
 	}
 	type page struct {
 		Jobs []recipejob.RecipeJob `json:"jobs"`
@@ -98,20 +98,14 @@ func TestJobsListIgnoresGoalAndPaginatesStatus(t *testing.T) {
 }
 
 func TestJobsListMultipleCellsBeforePagination(t *testing.T) {
-	// Stored translated history can contain multi-cell attempts that current
-	// primary-goal admission rejects. Keep real runtime setup in the preceding test.
 	jobs := compactJobs(5)
 	for i, entry := range []struct{ id, cell string }{{"alpha-one", "alpha"}, {"beta-one", "beta"}, {"alpha-two", "alpha"}, {"self", "self"}, {"other-goal", "beta"}} {
 		jobs[i].JobKey.JobId = entry.id
 		jobs[i].Cell = entry.cell
-		jobs[i].GoalID = "goal"
 		jobs[i].Status = jobdb.JobStatusCompleted
 		jobs[i].CompletionStatus = "failed_app"
 		if i < 2 {
 			jobs[i].CompletionStatus = "cancelled"
-		}
-		if i == 4 {
-			jobs[i].GoalID = "elsewhere"
 		}
 	}
 	engine := &historicalSummaryEngine{rows: jobs}

@@ -723,6 +723,7 @@ sequence:
         timeout 15m node scripts/verify-command.mjs bash scripts/prepare-browser-tests.sh
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm test:e2e --project=production --grep 'announces each prompt in the same job' --workers=1 --global-timeout=180000 --retries=0
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm test:e2e --project=production --project=previous-worker --project=goals-runtime --global-timeout=1500000 --retries=0
+        bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.restart-source.config.ts --retries=0
   - id: artifact-browser-tests
     op: command_execution
     const: true

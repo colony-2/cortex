@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/colony-2/c2j/pkg/recipejob"
-	"github.com/colony-2/c2j/pkg/workflowctl"
 	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/remote"
@@ -102,7 +101,7 @@ func TestDisplayStatusPaginationAcrossEmptyPages(t *testing.T) {
 		t.Run(fmt.Sprint(rootOnly), func(t *testing.T) {
 			jobs := compactJobs(3)
 			for i := range jobs {
-				jobs[i].Status, jobs[i].CompletionStatus, jobs[i].GoalID = jobdb.JobStatusCompleted, "failed_app", "goal"
+				jobs[i].Status, jobs[i].CompletionStatus = jobdb.JobStatusCompleted, "failed_app"
 			}
 			engine := &compactListEngine{pages: map[string]jobdb.ListJobsResponse{
 				"":          {Jobs: compactJobs(2), NextPageToken: "empty"},
@@ -186,7 +185,7 @@ func TestDisplayStatusFilteringWithRemoteSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Shutdown()
-	backend := httptest.NewServer(primaryFixtureHandler(remote.NewServer(runtime.Runtime)))
+	backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(runtime.Runtime)))
 	defer backend.Close()
 	server, err := NewRemoteServer(Config{WorkingDir: writeC2JConfig(t), JobDBURL: backend.URL})
 	if err != nil {
@@ -196,25 +195,14 @@ func TestDisplayStatusFilteringWithRemoteSQLite(t *testing.T) {
 	defer api.Close()
 	base := api.URL + "/api/projects/tenant/jobs"
 	postJSON[jobdb.Cell](t, api.URL+"/api/projects/tenant/cells", map[string]string{"name": "alpha", "repo": "github.com/acme/boo-alpha"})
-	var goal string
 	outcomes := []string{"failed_app", "failed_system", "failed_app", "success"}
 	for i := range outcomes {
 		id := fmt.Sprintf("job-%d", i)
-		if i == 0 {
-			goal = submitPrimaryFixture(t, server, "tenant", id, "alpha", "", nil).GoalID
-		} else {
-			_, err := runtime.Runtime.SubmitJob(primaryFixtureContext(ctx), jobdb.SubmitJobRequest{Job: jobdb.SubmitJob{
-				TenantId: "tenant", JobID: id, Cell: "alpha", JobType: "recipe", GoalID: goal,
-				Data: jobdb.NewTaskDataOrPanic(workflowctl.StartJob{TenantId: "tenant", Cell: "alpha", RecipeName: "smoke"}),
-			}})
-			if err != nil {
-				t.Fatalf("seed historical job %s: %v", id, err)
-			}
-		}
-		completePrimaryFixture(t, server.engine, "tenant", id, outcomes[i])
+		submitExactFixture(t, server, "tenant", id, "alpha", nil)
+		completeExactFixture(t, server.engine, "tenant", id, outcomes[i])
 	}
 	for _, statuses := range [][]string{{"failed_app"}, {"READY", "failed_app"}, {"success"}} {
-		query := url.Values{"displayStatus": statuses, "pageSize": {"1"}, "cellNames": {"alpha"}, "goal": {goal}}
+		query := url.Values{"displayStatus": statuses, "pageSize": {"1"}, "cellNames": {"alpha"}, "goal": {"retired-bookmark"}}
 		seen := make(map[string]bool)
 		for pages := 0; ; pages++ {
 			if pages > 6 {
@@ -266,7 +254,7 @@ func TestDisplayStatusFilteringWithRemoteSQLite(t *testing.T) {
 	}
 	for _, includeHidden := range []string{"false", "true"} {
 		for _, statusFilter := range []url.Values{{"status": {"all"}}, {"displayStatus": {"failed_app"}}} {
-			query := url.Values{"includeHidden": {includeHidden}, "pageSize": {"1"}, "cellNames": {"alpha"}, "goal": {goal}}
+			query := url.Values{"includeHidden": {includeHidden}, "pageSize": {"1"}, "cellNames": {"alpha"}, "goal": {"retired-bookmark"}}
 			for key, values := range statusFilter {
 				query[key] = values
 			}

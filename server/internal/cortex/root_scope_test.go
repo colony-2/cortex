@@ -73,7 +73,7 @@ func TestRootScopeSQLiteHTTP(t *testing.T) {
 	complete(childLease, "failed_app")
 	restart := func(id string, leased bool) {
 		t.Helper()
-		req := jobdb.SubmitRestartJobRequest{Job: jobdb.SubmitRestartJob{Cell: "alpha", JobID: id, PriorJobKey: child.JobKey, ShareGoal: !leased}}
+		req := jobdb.SubmitRestartJobRequest{Job: jobdb.SubmitRestartJob{Cell: "alpha", JobID: id, PriorJobKey: child.JobKey}}
 		var err error
 		if leased {
 			_, err = lease.SubmitRestartJob(ctx, req)
@@ -173,7 +173,7 @@ func TestRootScopeSQLiteHTTP(t *testing.T) {
 		{"rootOnly=true&status=all&includeHidden=true&cellNames=alpha", []string{"archived", "direct", "explicit-empty", "hidden", "legacy-root", "parent", "root"}},
 		{"rootOnly=true&displayStatus=success", []string{"archived"}},
 		{"rootOnly=true&status=READY&cellNames=beta", []string{"beta"}},
-		{"rootOnly=true&status=READY&goal=" + child.GoalID, []string{"beta", "direct", "explicit-empty", "legacy-root", "root"}},
+		{"rootOnly=true&status=READY&goal=" + "retired-bookmark", []string{"beta", "direct", "explicit-empty", "legacy-root", "root"}},
 	} {
 		if got := ids(list(tc.query)); !reflect.DeepEqual(got, tc.want) {
 			t.Fatalf("%s: %v want %v", tc.query, got, tc.want)

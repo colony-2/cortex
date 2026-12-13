@@ -72,7 +72,7 @@ export default defineConfig<FixtureProjectOptions>({
   projects: [
     {
       name: 'chromium',
-      testIgnore: ['job-id-copy.spec.ts', 'job-conversation-runtime.spec.ts', 'recipe-input.spec.ts', 'artifact-viewer.spec.ts', 'markup-preview.spec.ts', 'html-preview-security.spec.ts', 'markup-retained.spec.ts', 'review-changes.spec.ts', 'projects-embedded.spec.ts'],
+      testIgnore: ['job-id-copy.spec.ts', 'job-conversation-runtime.spec.ts', 'recipe-input.spec.ts', 'artifact-viewer.spec.ts', 'markup-preview.spec.ts', 'html-preview-security.spec.ts', 'markup-retained.spec.ts', 'review-changes.spec.ts', 'projects-embedded.spec.ts', 'restart-source.spec.ts'],
       use: { ...devices['Desktop Chrome'] },
     },
     {
@@ -90,9 +90,10 @@ export default defineConfig<FixtureProjectOptions>({
       // Produce pending history with the previous pin, answer through Cortex,
       // then continue/restart with the new worker from the current module graph.
       name: 'previous-worker',
+      workers: 1,
       testMatch: 'recipe-input.spec.ts',
       grep: /answers recipe input and resumes|preserves feedback and attachment|rejects late answers/,
-      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:18083', fixtureProjectApiURL },
+      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:18089', fixtureProjectApiURL: 'http://127.0.0.1:18088' },
     },
     {
       name: 'goals-runtime',
@@ -109,7 +110,7 @@ export default defineConfig<FixtureProjectOptions>({
       cwd: '../..',
     },
     {
-      command: 'make build test-worker previous-worker && exec ./build/cortex serve --addr 127.0.0.1:18083 --working-dir web/app/tests/fixtures/cell',
+      command: 'make build test-worker previous-worker previous-jobdb && bash scripts/go.sh build -o build/cortex-ui-test-server ./server/cmd/uitestserver && exec ./build/cortex serve --addr 127.0.0.1:18083 --working-dir web/app/tests/fixtures/cell',
       url: 'http://127.0.0.1:18083/api/health',
       env: { ...accountUIBuildEnvironment, C2J_JOBDB: '', JOBDB_URL: '', CORTEX_TENANT_ID: '' },
       reuseExistingServer: false,

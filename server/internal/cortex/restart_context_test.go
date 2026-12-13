@@ -117,7 +117,6 @@ func TestRestartRunningSourceServiceConflict(t *testing.T) {
 func TestSavedReplayForwardingWithoutAdmissionPreflights(t *testing.T) {
 	source := compactJobs(1)
 	source[0].JobKey.JobId = "source"
-	source[0].GoalID = "returned-primary"
 	// A source may still look active after a saved request was accepted. Cortex
 	// cannot determine closure from this read; the owning service reconciles it.
 	source[0].Status = jobdb.JobStatusActive

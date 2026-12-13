@@ -43,6 +43,7 @@ type jobListResponse struct {
 func withListExecutionRequirements(page recipejob.ListRecipeJobsResponse) jobListResponse {
 	jobs := make([]jobListItem, len(page.Jobs))
 	for i, job := range page.Jobs {
+		job.RestartSource = nil
 		jobs[i].jobWithExecutionRequirements = withExecutionRequirements(job)
 	}
 	return jobListResponse{Jobs: jobs, NextPageToken: page.NextPageToken}

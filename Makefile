@@ -1,4 +1,4 @@
-.PHONY: build test test-e2e test-worker previous-worker typecheck fmt server-build web-build web-embed cortex clean
+.PHONY: build test test-e2e test-worker previous-worker previous-jobdb typecheck fmt server-build web-build web-embed cortex clean
 
 GO := bash scripts/go.sh
 
@@ -40,6 +40,9 @@ test-worker:
 
 previous-worker:
 	bash scripts/build-previous-worker.sh
+
+previous-jobdb:
+	bash scripts/build-previous-worker.sh --jobdb-server
 
 clean:
 	rm -rf build

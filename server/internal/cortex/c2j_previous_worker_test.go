@@ -1,6 +1,8 @@
 package cortex
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"debug/buildinfo"
 	"encoding/json"
@@ -22,7 +24,6 @@ import (
 	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/remote"
-	"github.com/colony-2/jobdb/pkg/jobdb/runtime/sqlite"
 	"github.com/stretchr/testify/require"
 )
 
@@ -54,21 +55,29 @@ func TestC2JUpgradePreviousWorkerHistory(t *testing.T) {
 	info, err = buildinfo.ReadFile(newWorker)
 	require.NoError(t, err)
 	versions = workerModuleVersions(info)
-	require.Equal(t, "v0.0.129-0.20261201202237-5bda757c90a7", versions["github.com/colony-2/c2j"])
-	require.Equal(t, "v0.0.99-0.20261129203413-96420cb21738", versions["github.com/colony-2/jobdb"])
+	require.Equal(t, "v0.0.129-0.20261213105016-abefd77da972", versions["github.com/colony-2/c2j"])
+	require.Equal(t, "v0.0.99-0.20261202035718-c3d4816850a0", versions["github.com/colony-2/jobdb"])
 
 	ctx := testjobdb.Context(context.Background())
-	rt, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "previous.db"), Projects: testjobdb.Projects("previous")})
+	database := filepath.Join(t.TempDir(), "previous.db")
+	oldJobDB := filepath.Join(t.TempDir(), "jobdb-previous")
+	build = exec.Command("bash", filepath.Join(root, "scripts/build-previous-worker.sh"), "--jobdb-server", oldJobDB)
+	output, err = build.CombinedOutput()
+	require.NoError(t, err, "%s", output)
+	producer := exec.Command(oldJobDB, "--db", database)
+	stdout, err := producer.StdoutPipe()
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, rt.Close(ctx)) })
-	backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(rt)))
-	t.Cleanup(backend.Close)
-	s, err := NewRemoteServer(Config{WorkingDir: writeC2JConfig(t), JobDBURL: backend.URL})
+	producer.Stderr = os.Stderr
+	require.NoError(t, producer.Start())
+	defer func() {
+		if producer.ProcessState == nil {
+			_ = producer.Process.Kill()
+			_ = producer.Wait()
+		}
+	}()
+	line, err := bufio.NewReader(stdout).ReadString('\n')
 	require.NoError(t, err)
-	api := httptest.NewServer(s)
-	t.Cleanup(api.Close)
-	base := api.URL + "/api/projects/previous/jobs/"
-	postJSON[jobdb.Cell](t, api.URL+"/api/projects/previous/cells", map[string]string{"name": "test", "repo": "github.com/cortex-test/platform"})
+	oldURL := strings.TrimSpace(line)
 
 	repo := t.TempDir()
 	git, err := exec.LookPath("git")
@@ -135,11 +144,11 @@ outputs:
 		}
 	}
 	env = append(env, "PATH="+os.Getenv("PATH"), "GIT_TERMINAL_PROMPT=0")
-	run := func(executable, id string, success bool) {
+	run := func(executable, id, jobDBURL string, success bool) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		command := exec.CommandContext(ctx, executable, "run", "one", "--job-id", id, "--jobdb", backend.URL+"/previous", "--input-mode", "fail")
+		command := exec.CommandContext(ctx, executable, "run", "one", "--job-id", id, "--jobdb", jobDBURL+"/previous", "--input-mode", "fail")
 		if executable == newWorker {
 			command.Args = append(command.Args, "--health-port", "0")
 		}
@@ -152,8 +161,30 @@ outputs:
 			require.Contains(t, string(output), "unexpected")
 		}
 	}
-	job := postJSON[recipejob.RecipeJob](t, strings.TrimSuffix(base, "/"), map[string]any{"job_id": "old-history", "cell": "test", "recipe": "git+" + (&url.URL{Scheme: "file", Path: repo}).String() + "//.c2/recipes/previous.yaml@main"})
-	run(oldWorker, job.JobID, true)
+	const retainedID = "old-history"
+	previousRecipe := "git+" + (&url.URL{Scheme: "file", Path: repo}).String() + "//.c2/recipes/previous.yaml@main"
+	data, err := json.Marshal(map[string]any{"job_id": retainedID, "cell": "test", "cell_repo": "github.com/cortex-test/platform", "recipe": previousRecipe})
+	require.NoError(t, err)
+	response, err := http.Post(oldURL+"/fixture/jobs", "application/json", bytes.NewReader(data))
+	require.NoError(t, err)
+	body, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, response.StatusCode, "%s", body)
+	run(oldWorker, retainedID, oldURL, true)
+	require.NoError(t, producer.Process.Signal(os.Interrupt))
+	require.NoError(t, producer.Wait())
+
+	rt, err := testjobdb.OpenRetainedSQLiteFixture(ctx, database, "previous")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, rt.Close(ctx)) })
+	backend := httptest.NewServer(testjobdb.Handler(remote.NewServer(rt)))
+	t.Cleanup(backend.Close)
+	s, err := NewRemoteServer(Config{WorkingDir: writeC2JConfig(t), JobDBURL: backend.URL})
+	require.NoError(t, err)
+	api := httptest.NewServer(s)
+	t.Cleanup(api.Close)
+	base := api.URL + "/api/projects/previous/jobs/"
 
 	inspect := func(id string) story.JobRunStory {
 		t.Helper()
@@ -215,7 +246,7 @@ outputs:
 		require.Equal(t, fetchesBefore, fetches.Load(), "inspection retrieved an external artifact")
 		return first
 	}
-	st := inspect(job.JobID)
+	st := inspect(retainedID)
 	executed, err := os.ReadFile(executionLog)
 	require.NoError(t, err)
 	require.Equal(t, "execution\nexecution\n", string(executed), "fixture must actually retry")
@@ -227,12 +258,12 @@ outputs:
 		}
 	}
 	require.NotEmpty(t, scope)
-	restarted := postJSON[recipejob.RecipeJob](t, base+job.JobID+"/restart", map[string]any{"scope_id": scope, "request_id": "previous-worker-restart", "intent": "independent"})
-	run(oldWorker, restarted.JobID, true)
+	restarted := postJSON[recipejob.RecipeJob](t, base+retainedID+"/restart", map[string]any{"scope_id": scope, "request_id": "previous-worker-restart", "intent": "independent"})
+	run(newWorker, restarted.JobID, backend.URL, true)
 	inspect(restarted.JobID)
 	for _, invalid := range []bool{false, true} {
 		job := postJSON[recipejob.RecipeJob](t, strings.TrimSuffix(base, "/"), map[string]any{"job_id": fmt.Sprintf("strict-%t", invalid), "cell": "test", "recipe": "git+" + (&url.URL{Scheme: "file", Path: repo}).String() + fmt.Sprintf("//.c2/recipes/strict-%t.yaml@main", invalid)})
-		run(newWorker, job.JobID, !invalid)
+		run(newWorker, job.JobID, backend.URL, !invalid)
 		detail := getJSON[recipejob.RecipeJob](t, base+job.JobID)
 		if invalid {
 			require.NotEqual(t, "success", detail.CompletionStatus)

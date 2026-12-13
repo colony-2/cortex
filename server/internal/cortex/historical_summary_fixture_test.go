@@ -37,9 +37,6 @@ func (e *historicalSummaryEngine) ListJobs(_ context.Context, req jobdb.ListJobs
 		if len(req.Stores) > 0 && !slices.Contains(req.Stores, store) {
 			continue
 		}
-		if len(req.GoalIDs) > 0 && !slices.Contains(req.GoalIDs, j.GoalID) {
-			continue
-		}
 		rows = append(rows, j)
 	}
 	offset := 0

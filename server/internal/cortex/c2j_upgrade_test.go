@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	"github.com/colony-2/c2j/pkg/artifacts"
-	"github.com/colony-2/c2j/pkg/cellref"
 	"github.com/colony-2/c2j/pkg/grouping"
 	"github.com/colony-2/c2j/pkg/jobdbschema"
 	coreops "github.com/colony-2/c2j/pkg/ops"
@@ -241,46 +239,4 @@ func TestC2JUpgradeSchemaDenial(t *testing.T) {
 	jobs, err := rt.ListJobs(testjobdb.Context(context.Background()), jobdb.ListJobsRequest{TenantIds: []string{"denied"}})
 	require.NoError(t, err)
 	require.Empty(t, jobs.Jobs)
-}
-
-func TestC2JUpgradeSelectedGoalDenial(t *testing.T) {
-	for _, mode := range []string{"denied", "unsupported"} {
-		t.Run(mode, func(t *testing.T) {
-			ctx := testjobdb.Context(context.Background())
-			rt := toy.New(toy.WithProjects(testjobdb.Projects("selection")))
-			_, err := rt.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: "selection", Name: "test", Repo: "example.test/test"})
-			require.NoError(t, err)
-			seed, err := rt.SubmitJob(ctx, jobdb.SubmitJobRequest{Job: jobdb.SubmitJob{TenantId: "selection", JobID: "seed", Cell: "test", JobType: "recipe", Data: jobdb.NewTaskDataOrPanic(workflowctl.StartJob{TenantId: "selection", Cell: "test", RecipeName: "smoke"})}})
-			require.NoError(t, err)
-			var engine wf.Engine
-			if mode == "unsupported" {
-				handler := primaryFixtureHandler(remote.NewServer(rt))
-				backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					if r.URL.Path == "/v1/capabilities/primary-goal-selection" {
-						writeJSON(w, 200, map[string]bool{"supported": false})
-						return
-					}
-					handler.ServeHTTP(w, r)
-				}))
-				t.Cleanup(backend.Close)
-				s, err := NewRemoteServer(Config{WorkingDir: writeC2JConfig(t), JobDBURL: backend.URL})
-				require.NoError(t, err)
-				engine = s.engine
-			} else {
-				raw, err := wf.NewEngineBuilder().WithRuntime(rt).BuildEngine()
-				require.NoError(t, err)
-				engine = jobdbschema.WorkflowEngine{Engine: raw, Registry: rt}
-				ctx = jobdb.WithPrimaryGoalSelectionAuthorizer(ctx, func(context.Context, jobdb.GoalKey, jobdb.ResolvedCell) error {
-					return errors.New("fixture selection denied")
-				})
-			}
-			target := recipejob.ResolvedTarget{CellName: "test", CellRepo: "example.test/test", RepositorySource: "https://example.test/test", TenantID: "selection", DefaultRef: cellref.DefaultRef}
-			_, err = recipejob.SubmitRecipeJob(ctx, recipejob.BuildStartJobRequest{TenantID: "selection", JobID: "denied", Target: target, Recipe: "smoke"}, historicalGoalSubmitter{nativeSubmitter{Engine: engine}, seed.GoalID})
-			require.Error(t, err)
-			jobs, err := rt.ListJobs(ctx, jobdb.ListJobsRequest{TenantIds: []string{"selection"}})
-			require.NoError(t, err)
-			require.Len(t, jobs.Jobs, 1, "selection failure created replacement work")
-			require.Equal(t, "seed", jobs.Jobs[0].JobKey.JobId)
-		})
-	}
 }

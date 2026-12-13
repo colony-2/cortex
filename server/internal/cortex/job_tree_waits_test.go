@@ -38,9 +38,9 @@ func (e *treeWaitEngine) GetJob(ctx context.Context, key jobdb.JobKey) (jobdb.Jo
 func waitFixture() jobdb.DependencyWaitInfo {
 	return jobdb.DependencyWaitInfo{JobKey: jobdb.JobKey{TenantId: "tenant", JobId: "0"}, WaitID: "wait", State: jobdb.DependencyPending,
 		Dependencies: []jobdb.DependencyResolution{
-			{Target: jobdb.DependencyTarget{JobID: "independent"}, Condition: jobdb.JobPrereqComplete, State: jobdb.DependencyPending},
-			{Target: jobdb.DependencyTarget{GoalID: "literal-goal"}, Condition: jobdb.JobPrereqSuccess, State: jobdb.DependencyPending, BlockedReason: "No successful attempt"},
-			{Target: jobdb.DependencyTarget{JobID: "done"}, Condition: jobdb.JobPrereqSuccess, State: jobdb.DependencySatisfied},
+			{Target: jobdb.ExactDependencyTarget{JobID: "independent"}, Condition: jobdb.JobPrereqComplete, State: jobdb.DependencyPending},
+			{Target: jobdb.ExactDependencyTarget{JobID: "expected-producer"}, Condition: jobdb.JobPrereqSuccess, State: jobdb.DependencyPending, BlockedReason: "No successful attempt"},
+			{Target: jobdb.ExactDependencyTarget{JobID: "done"}, Condition: jobdb.JobPrereqSuccess, State: jobdb.DependencySatisfied},
 		}}
 }
 func waitEngine() *treeWaitEngine {
@@ -62,9 +62,10 @@ func readWait(t *testing.T, e *treeWaitEngine, query string) (int, treeWaitsResp
 func TestTreeWaitsScopeProjectionAndPaging(t *testing.T) {
 	for _, token := range []string{"", "?pageToken=a%2B%2F%3D"} {
 		e := waitEngine()
-		e.page.Waits[0].Failure = &jobdb.GoalFailure{Code: "private"}
+		e.page.Waits[0].Failure = &jobdb.DependencyFailure{Code: "private wait failure"}
+		e.page.Waits[0].Dependencies[0].Failure = &jobdb.DependencyFailure{Code: "private dependency failure"}
 		code, body, raw := readWait(t, e, token)
-		if code != 200 || len(body.Waits) != 1 || body.Consumer.JobID != "0" || body.Waits[0].Dependencies[1].Target.GoalID != "literal-goal" || body.Waits[0].Dependencies[0].Condition != jobdb.JobPrereqComplete || strings.Contains(raw, "private") {
+		if code != 200 || len(body.Waits) != 1 || body.Consumer.JobID != "0" || body.Waits[0].Dependencies[1].Target.JobID != "expected-producer" || body.Waits[0].Dependencies[0].Condition != jobdb.JobPrereqComplete || strings.Contains(raw, "private") {
 			t.Fatal(code, raw)
 		}
 		q := e.requests[0]
@@ -100,7 +101,7 @@ func TestTreeWaitsUnavailableAndPartial(t *testing.T) {
 			case "foreign":
 				e.page.Waits[0].JobKey.TenantId = "secret-foreign-tenant"
 			case "malformed":
-				e.page.Waits[0].Dependencies[0].Target.GoalID = "ambiguous"
+				e.page.Waits[0].Dependencies[0].Target.JobID = " "
 			case "unknown":
 				e.page.Waits[0].Dependencies[0].State = "FUTURE"
 			case "nil":
