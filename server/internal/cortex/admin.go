@@ -38,18 +38,6 @@ type adminSnapshot struct {
 	Repository       string       `json:"repository,omitempty"`
 }
 
-// Scope comes exclusively from the URL tenant and registry cell ID, never a
-// caller-supplied repository or internal configuration key.
-func (s *Server) adminScope(r *http.Request) (string, error) {
-	if id := r.URL.Query().Get("cellId"); id != "" {
-		cell, err := s.cells.GetCell(r.Context(), jobdb.CellKey{TenantID: s.tenantID(r), CellID: id})
-		if err != nil {
-			return "", err
-		}
-		return cell.Repo, nil
-	}
-	return "", nil
-}
 func (s *Server) handleAdminRead(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	panel := r.URL.Query().Get("panel")
@@ -57,9 +45,8 @@ func (s *Server) handleAdminRead(w http.ResponseWriter, r *http.Request) {
 		s.readCellSettings(w, r, panel)
 		return
 	}
-	repo, err := s.adminScope(r)
-	if err != nil {
-		writeError(w, err)
+	if panel == "hooks" || r.URL.Query().Get("cellId") != "" {
+		s.readHooks(w, r)
 		return
 	}
 	if s.configuration == nil {
@@ -71,33 +58,16 @@ func (s *Server) handleAdminRead(w http.ResponseWriter, r *http.Request) {
 		writeAdminError(w, err)
 		return
 	}
-	policy, err := hookpolicy.Capture(snapshot, repo)
-	if err != nil {
-		writeHTTPError(w, 422, errors.New("stored hook policy is invalid"))
-		return
-	}
-	out := adminSnapshot{Revision: snapshot.Revision, Hooks: []adminEntry{}, Configs: []adminEntry{}, Git: []adminEntry{}, SecretReferences: []string{}, SecretWrites: s.secretAdmin != nil, Repository: repo}
-	paths, refs := map[string]bool{}, map[string]bool{}
-	for _, doc := range []*hookpolicy.Document{policy.Tenant, policy.Cell} {
-		if doc != nil {
-			for name := range doc.Hooks {
-				paths[name] = true
-			}
-		}
-	}
-	for name := range paths {
-		entry, source := policy.Select(name)
-		out.Hooks = append(out.Hooks, adminEntry{Name: name, Value: entry, Source: source})
-		if entry.Perms.JobDB != nil {
-			for _, name := range entry.Perms.JobDB.Secrets.Resolve {
-				refs[name] = true
-			}
+	out := adminSnapshot{Revision: snapshot.Revision, Hooks: []adminEntry{}, Configs: []adminEntry{}, Git: []adminEntry{}, SecretReferences: []string{}, SecretWrites: s.secretAdmin != nil}
+	refs := map[string]bool{}
+	view := hookpolicy.PolicyView{Tenant: hookpolicy.PolicySnapshot{TenantID: s.tenantID(r), Revision: snapshot.Revision, Value: snapshot.Values[hookpolicy.TenantKey]}}
+	if entries, err := hookEntries(view); err == nil {
+		out.Hooks = entries
+		for _, row := range entries {
+			addHookSecretReferences(refs, row.Value.(hookpolicy.Entry))
 		}
 	}
 	for name, raw := range snapshot.Values {
-		if r.URL.Query().Get("cellId") != "" {
-			break
-		}
 		switch {
 		case strings.HasPrefix(name, gitprofile.ProfilePrefix):
 			profile, err := gitprofile.Decode(raw, false)
@@ -124,14 +94,28 @@ func (s *Server) handleAdminRead(w http.ResponseWriter, r *http.Request) {
 			out.Configs = append(out.Configs, adminEntry{Name: name, Value: raw, Source: "tenant"})
 		}
 	}
-	for name := range refs {
-		out.SecretReferences = append(out.SecretReferences, name)
-	}
-	sort.Strings(out.SecretReferences)
+	out.SecretReferences = sortedHookSecretReferences(refs)
 	for _, entries := range [][]adminEntry{out.Hooks, out.Configs, out.Git} {
 		sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	}
 	writeJSON(w, 200, out)
+}
+
+func addHookSecretReferences(refs map[string]bool, entry hookpolicy.Entry) {
+	if entry.Perms.JobDB != nil {
+		for _, name := range entry.Perms.JobDB.Secrets.Resolve {
+			refs[name] = true
+		}
+	}
+}
+
+func sortedHookSecretReferences(refs map[string]bool) []string {
+	names := make([]string, 0, len(refs))
+	for name := range refs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 type adminMutation struct {
@@ -149,11 +133,6 @@ func (s *Server) handleAdminWrite(w http.ResponseWriter, r *http.Request) {
 		s.writeCellSettings(w, r, kind)
 		return
 	}
-	repo, err := s.adminScope(r)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
 	var req adminMutation
 	if err := decodeRequest(w, r, &req); err != nil {
 		writeHTTPError(w, 400, errors.New("invalid administration request"))
@@ -163,7 +142,11 @@ func (s *Server) handleAdminWrite(w http.ResponseWriter, r *http.Request) {
 		writeHTTPError(w, 400, errors.New("name is required"))
 		return
 	}
-	if r.URL.Query().Get("cellId") != "" && kind != "hooks" {
+	if kind == "hooks" {
+		s.writeHook(w, r, req)
+		return
+	}
+	if r.URL.Query().Get("cellId") != "" {
 		writeHTTPError(w, 400, errors.New("this setting is tenant-wide; edit it in Admin"))
 		return
 	}
@@ -192,52 +175,6 @@ func (s *Server) handleAdminWrite(w http.ResponseWriter, r *http.Request) {
 	switch kind {
 	case "configs", "git":
 		key, value, err = settingMutation(kind, req)
-	case "hooks":
-		var policy hookpolicy.Snapshot
-		policy, err = hookpolicy.Capture(snapshot, repo)
-		if err != nil {
-			writeHTTPError(w, 422, errors.New("stored hook policy is invalid"))
-			return
-		}
-		key = hookpolicy.TenantKey
-		if repo != "" {
-			key = hookpolicy.CellKey(repo)
-		}
-		if remove {
-			// Removing a cell override restores inheritance. Clearing is a separate,
-			// explicit deny-all override; these must never be conflated.
-			if repo != "" {
-				req.Operation = "inherit"
-			} else {
-				doc := hookpolicy.Document{Version: 1, Hooks: map[string]hookpolicy.Entry{}}
-				if policy.Tenant != nil {
-					doc = *policy.Tenant
-				}
-				delete(doc.Hooks, req.Name)
-				value, err = json.Marshal(doc)
-				remove = len(doc.Hooks) == 0
-				break
-			}
-		}
-		if req.Operation != "set" && req.Operation != "clear" && req.Operation != "inherit" {
-			err = errors.New("unsupported hook operation")
-			break
-		}
-		var entry hookpolicy.Entry
-		if req.Operation == "set" {
-			err = hookpolicy.Decode(value, &entry)
-			if err == nil {
-				err = entry.Validate()
-			}
-		}
-		if err == nil {
-			var doc hookpolicy.Document
-			doc, err = hookpolicy.Edit(policy, repo != "", req.Name, req.Operation, nil, false, hookpolicy.Trust{}, false, &entry)
-			if err == nil {
-				value, err = json.Marshal(doc)
-				remove = req.Operation == "inherit" && len(doc.Hooks) == 0
-			}
-		}
 	default:
 		err = errors.New("unknown administration category")
 	}

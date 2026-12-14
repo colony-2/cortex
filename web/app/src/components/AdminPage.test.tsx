@@ -1,12 +1,15 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { getAdmin, updateAdmin } from '@colony2/shared';
+import { AdminRequestError, getAdmin, updateAdmin } from '@colony2/shared';
 import type { AdminSnapshot } from '@colony2/shared';
 import AdminPage, { AdminPanel } from './AdminPage';
 
 vi.mock('@colony2/shared', async original => ({ ...await original<object>(), getAdmin: vi.fn(), updateAdmin: vi.fn() }));
-const snapshot: AdminSnapshot = { revision: 'rev1', configs: [{ name: 'model', value: 'initial', source: 'tenant' }], hooks: [{ name: '.c2/hooks/build.yaml', source: 'tenant', value: { perms: { jobdb: {} } } }], git: [], secretReferences: ['token'], secretWrites: true };
+const emptyHook = { perms: { jobdb: {} } };
+const snapshot: AdminSnapshot = { revision: 'rev1', configs: [{ name: 'model', value: 'initial', source: 'tenant' }], hooks: [{ name: '.c2/hooks/build.yaml', source: 'tenant', tenant: emptyHook, value: emptyHook }], git: [], secretReferences: ['token'], secretWrites: true };
+const tenantNotice = /can affect live grants for a valid hook when a worker later reads the updated policy and no applicable legacy repository override supplies the entry/;
+const cellNotice = /does not change live worker grants while the worker switch is deferred/;
 beforeEach(() => { vi.mocked(getAdmin).mockReset().mockResolvedValue(snapshot); vi.mocked(updateAdmin).mockReset().mockResolvedValue(); });
 it('opens a deep-linked tab and sends a revision with configuration edits', async () => {
  render(<MemoryRouter initialEntries={['/admin?tab=configs']}><AdminPage projectId="tenant" /></MemoryRouter>);
@@ -28,15 +31,58 @@ it('preserves JSON edits after a conflict and never silently overwrites', async 
  expect(updateAdmin).toHaveBeenCalledTimes(1);
 });
 it('distinguishes clearing a cell policy from restoring tenant inheritance', async () => {
- vi.mocked(getAdmin).mockResolvedValue({ ...snapshot, hooks: [{ ...snapshot.hooks[0], source: 'cell' }] });
+ vi.mocked(getAdmin).mockResolvedValue({ ...snapshot, tenantRevision: 'tenant1', hooks: [{ ...snapshot.hooks[0], source: 'cell', local: emptyHook }] });
  render(<MemoryRouter><AdminPanel projectId="tenant" cellId="cell-1" kind="hooks" /></MemoryRouter>);
  fireEvent.click(await screen.findByRole('button', { name: 'Clear permissions' }));
+ expect(screen.getByText(cellNotice)).toBeVisible();
+ expect(updateAdmin).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
  await waitFor(() => expect(updateAdmin).toHaveBeenCalledWith('tenant', 'hooks', { name: '.c2/hooks/build.yaml', operation: 'clear', revision: 'rev1' }, 'cell-1'));
  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
- fireEvent.click(await screen.findByRole('button', { name: 'Use tenant default' }));
+ fireEvent.click(await screen.findByRole('button', { name: 'Inherit', exact: true }));
+ expect(screen.getByText(cellNotice)).toBeVisible();
+ expect(updateAdmin).toHaveBeenCalledTimes(1);
  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
- await waitFor(() => expect(updateAdmin).toHaveBeenLastCalledWith('tenant', 'hooks', { name: '.c2/hooks/build.yaml', operation: 'remove', revision: 'rev1' }, 'cell-1'));
+ await waitFor(() => expect(updateAdmin).toHaveBeenLastCalledWith('tenant', 'hooks', { name: '.c2/hooks/build.yaml', operation: 'inherit', revision: 'rev1' }, 'cell-1'));
+});
+
+it('reviews tenant Set, Clear and whole-entry Remove before any write', async () => {
+ render(<MemoryRouter><AdminPanel projectId="tenant" kind="hooks" /></MemoryRouter>);
+ for (const action of ['Edit', 'Clear permissions', 'Remove']) {
+  fireEvent.click(await screen.findByRole('button', { name: action, exact: true }));
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByText(tenantNotice)).toBeVisible();
+  expect(within(dialog).queryByText(cellNotice)).not.toBeInTheDocument();
+  if (action === 'Remove') {
+   expect(within(dialog).getByText(/Delete the entire tenant entry/)).toBeVisible();
+   expect(within(dialog).getByRole('button', { name: 'Remove setting' })).toBeEnabled();
+  }
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+ }
+ expect(updateAdmin).not.toHaveBeenCalled();
+});
+
+it('sends whole-entry Remove with the reviewed tenant revision after confirmation', async () => {
+ render(<MemoryRouter><AdminPanel projectId="tenant" kind="hooks" /></MemoryRouter>);
+ fireEvent.click(await screen.findByRole('button', { name: 'Remove', exact: true }));
+ expect(updateAdmin).not.toHaveBeenCalled();
+ fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove setting' }));
+ await waitFor(() => expect(updateAdmin).toHaveBeenCalledExactlyOnceWith('tenant', 'hooks', { name: snapshot.hooks[0].name, operation: 'remove', revision: 'rev1' }, undefined));
+});
+
+it('discards a conflicting hook draft, does not retry and hides a failed refreshed view', async () => {
+ vi.mocked(getAdmin).mockResolvedValueOnce(snapshot).mockRejectedValueOnce(new AdminRequestError('stored hook policy is invalid', 422));
+ vi.mocked(updateAdmin).mockRejectedValueOnce(new AdminRequestError('revision mismatch', 409));
+ render(<MemoryRouter><AdminPanel projectId="tenant" kind="hooks" /></MemoryRouter>);
+ fireEvent.click(await screen.findByRole('button', { name: 'Clear permissions' }));
+ fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+ await screen.findByText('Nothing was saved. Reload and review the current policy.');
+ expect(updateAdmin).toHaveBeenCalledExactlyOnceWith('tenant', 'hooks', { name: snapshot.hooks[0].name, operation: 'clear', revision: 'rev1' }, undefined);
+ expect(getAdmin).toHaveBeenCalledTimes(1);
+ expect(screen.queryByText(snapshot.hooks[0].name)).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+ await screen.findByText('stored hook policy is invalid');
+ expect(screen.queryByRole('button', { name: 'Add hook policy' })).not.toBeInTheDocument();
 });
 it('shows tenant, override and effective values and removes with the local revision', async () => {
  vi.mocked(getAdmin).mockResolvedValue({ ...snapshot, revision: 'local1', tenantRevision: 'tenant1', configs: [{ name: 'model', tenant: 'initial', local: null, value: null, source: 'cell' }] });
@@ -85,12 +131,15 @@ it('edits hook grants through fields while preserving restrictions and source tr
   perms: { jobdb: { secrets: { resolve: ['token'] }, jobs: { submit: true, cellNames: ['app'] }, cells: { create: true, cellNames: ['new-app'] } }, limit: { jobdb: { secrets: { resolve: ['token', 'extra'] }, jobs: { submit: true }, cells: { create: true } } } },
   source_trust: { 'jobdb.secrets.resolve': { token: { mode: 'commit', commit: 'a'.repeat(40) } }, 'jobdb.jobs.submit': { mode: 'candidate' }, 'jobdb.cells.create': { mode: 'commit', commit: 'b'.repeat(40) } },
  };
- vi.mocked(getAdmin).mockResolvedValue({ ...snapshot, hooks: [{ name: 'hooks/build.yaml', value: policy, source: 'cell' }] });
+ vi.mocked(getAdmin).mockResolvedValue({ ...snapshot, hooks: [{ name: 'hooks/build.yaml', local: policy, value: policy, source: 'cell' }] });
  render(<MemoryRouter><AdminPanel projectId="tenant" cellId="cell-1" kind="hooks" /></MemoryRouter>);
- expect(await screen.findByText(/Only commit aaaaa/)).toBeVisible();
+ const preview = await screen.findByRole('region', { name: 'Editor preview — not live worker authority' });
+ expect(within(preview).getByText(/Only commit aaaaa/)).toBeVisible();
  expect(document.querySelector('pre')).toBeNull();
  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
  const dialog = screen.getByRole('dialog');
+ expect(within(dialog).getByText(cellNotice)).toBeVisible();
+ expect(updateAdmin).not.toHaveBeenCalled();
  expect(within(dialog).queryByLabelText('Value (JSON)')).not.toBeInTheDocument();
  expect(within(dialog).getByLabelText('Submit jobs — cell names')).toHaveValue('app');
  expect(within(dialog).getByLabelText('Create cells — commit SHA')).toHaveValue('b'.repeat(40));

@@ -48,14 +48,14 @@ func TestC2JUpgradePreviousWorkerHistory(t *testing.T) {
 	require.Equal(t, "v0.0.129-0.20261118001543-b9d8dae96cb3", versions["github.com/colony-2/c2j"])
 	require.Equal(t, "v0.0.89-0.20261117003434-d58b8d5c4e3b", versions["github.com/colony-2/jobdb"])
 	newWorker := filepath.Join(t.TempDir(), "c2j-current")
-	build = exec.Command("bash", filepath.Join(root, "scripts/go.sh"), "build", "-o", newWorker, "github.com/colony-2/c2j/cmd/c2j")
-	build.Dir = root
+	build = exec.Command("bash", filepath.Join(root, "scripts/go.sh"), "build", "-mod=readonly", "-o", newWorker, "github.com/colony-2/c2j/cmd/c2j")
+	build.Dir = filepath.Join(root, "server")
 	output, err = build.CombinedOutput()
 	require.NoError(t, err, "%s", output)
 	info, err = buildinfo.ReadFile(newWorker)
 	require.NoError(t, err)
 	versions = workerModuleVersions(info)
-	require.Equal(t, "v0.0.129-0.20261213105016-abefd77da972", versions["github.com/colony-2/c2j"])
+	require.Equal(t, "v0.0.129-0.20261213214655-bb1ec71023e7", versions["github.com/colony-2/c2j"])
 	require.Equal(t, "v0.0.99-0.20261202035718-c3d4816850a0", versions["github.com/colony-2/jobdb"])
 
 	ctx := testjobdb.Context(context.Background())

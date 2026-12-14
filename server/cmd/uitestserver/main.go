@@ -5,10 +5,12 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -112,7 +114,16 @@ func browserFixtureHandler(jobdbHTTP, app http.Handler) http.Handler {
 	router.Handle("GET /v1/projects/{id}", withCatalogAccess(jobdbHTTP))
 	router.Handle("GET /api/projects", withCatalogAccess(app))
 	router.Handle("GET /api/projects/{id}", withCatalogAccess(app))
-	router.Handle("/", app)
+	router.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		parts := strings.Split(r.URL.Path, "/")
+		if err == nil && net.ParseIP(host).IsLoopback() && r.Header.Get("Authorization") == "Bearer cortex-hook-fixture" && len(parts) >= 5 {
+			if (parts[1] == "v1" && parts[2] == "tenants") || (parts[1] == "api" && parts[2] == "projects" && parts[4] == "admin") {
+				r = r.WithContext(testjobdb.HookAdminContext(r.Context(), parts[3]))
+			}
+		}
+		app.ServeHTTP(w, r)
+	}))
 	return router
 }
 

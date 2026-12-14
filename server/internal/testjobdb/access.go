@@ -18,3 +18,7 @@ func Context(ctx context.Context) context.Context {
 func Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { next.ServeHTTP(w, r.WithContext(Context(r.Context()))) })
 }
+
+func HookAdminContext(ctx context.Context, tenantID string) context.Context {
+	return jobdb.WithTenantConfigurationPolicy(ctx, func(id string, _ jobdb.TenantConfigurationAction) bool { return id == tenantID })
+}

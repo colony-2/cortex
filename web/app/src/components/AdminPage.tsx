@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Alert, Button, Checkbox, Empty, Form, Input, Modal, Space, Spin, Tabs, Tag, Typography } from 'antd';
-import { getAdmin, parseJobJSON, stringifyJobJSON, updateAdmin } from '@colony2/shared';
+import { AdminRequestError, getAdmin, parseJobJSON, stringifyJobJSON, updateAdmin } from '@colony2/shared';
 import type { AdminEntry, AdminKind, AdminMutation, AdminSnapshot } from '@colony2/shared';
 
 import { GitFields, GitSummary, HookFields, HookSummary } from './admin/StructuredSettings';
@@ -30,23 +30,38 @@ export function AdminTabs({ projectId, cellId }: { projectId: string; cellId?: s
 }
 
 export function AdminPanel({ projectId, cellId, kind }: { projectId: string; cellId?: string; kind: AdminKind }) {
+  return <ScopedAdminPanel key={JSON.stringify([projectId, cellId, kind])} projectId={projectId} cellId={cellId} kind={kind} />;
+}
+
+function ScopedAdminPanel({ projectId, cellId, kind }: { projectId: string; cellId?: string; kind: AdminKind }) {
   const [data, setData] = useState<AdminSnapshot>();
   const [error, setError] = useState<string>();
   const [reload, setReload] = useState(0);
-  const [editor, setEditor] = useState<{ entry?: AdminEntry }>();
+  const [editor, setEditor] = useState<{ entry?: AdminEntry; revision?: string }>();
   const [pending, setPending] = useState<AdminMutation>();
   const [busy, setBusy] = useState(false);
   const [success, setSuccess] = useState<string>();
+  const hooks = kind === 'hooks';
   const layered = !!cellId && (kind === 'configs' || kind === 'git');
   useEffect(() => {
     let current = true;
     setError(undefined); setData(undefined);
-    getAdmin(projectId, cellId, layered ? kind : undefined).then(value => { if (current) setData(value); }).catch(reason => { if (current) setError(reason.message); });
+    getAdmin(projectId, cellId, hooks || layered ? kind : undefined).then(value => { if (current) setData(value); }).catch(reason => { if (current) setError(reason.message); });
     return () => { current = false; };
-  }, [projectId, cellId, kind, layered, reload]);
-  const refresh = () => { setSuccess(undefined); setReload(value => value + 1); };
+  }, [projectId, cellId, kind, hooks, layered, reload]);
+  const refresh = () => { setEditor(undefined); setPending(undefined); setData(undefined); setError(undefined); setSuccess(undefined); setReload(value => value + 1); };
   const change = async (input: AdminMutation) => {
-    await updateAdmin(projectId, kind, { ...input, ...(kind !== 'secrets' ? { revision: data!.revision } : {}) }, cellId);
+    try {
+      await updateAdmin(projectId, kind, { ...input, ...(!hooks && kind !== 'secrets' ? { revision: data!.revision } : {}) }, cellId);
+    } catch (reason) {
+      if (hooks && reason instanceof AdminRequestError && [403, 409, 422, 502].includes(reason.status)) {
+        setEditor(undefined); setPending(undefined); setData(undefined); setSuccess(undefined);
+        setError(reason.status === 409 ? 'Nothing was saved. Reload and review the current policy.' : reason.message);
+        return;
+      }
+      throw reason;
+    }
+    if (hooks) setData(undefined);
     setSuccess(kind === 'secrets' ? 'Secret update accepted. Stored values are never displayed.' : 'Settings saved.');
     setReload(value => value + 1);
   };
@@ -59,10 +74,18 @@ export function AdminPanel({ projectId, cellId, kind }: { projectId: string; cel
   const profiles = data?.git.filter(entry => !entry.selector) ?? [];
   const defaults = ['git-profile-ro', 'git-profile-rw'].map(name => data?.git.find(entry => entry.selector && entry.name === name) ?? { name, selector: true });
   const entries: AdminEntry[] = data ? kind === 'secrets' ? data.secretReferences.map(name => ({ name })) : kind === 'git' ? [...defaults, ...profiles] : data[kind] : [];
+  const openEditor = (entry?: AdminEntry) => setEditor({
+    entry: hooks && cellId && entry ? { ...entry, value: entry.local } : entry,
+    revision: data?.revision,
+  });
+  const confirm = (entry: AdminEntry, operation: AdminMutation['operation']) => setPending({
+    name: entry.name, operation, ...(hooks ? { revision: data?.revision } : { selector: entry.selector }),
+  });
+  const deleteTenantEntry = hooks && pending?.operation === 'remove';
   return <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-    {kind === 'hooks' && <Typography.Paragraph type="secondary">{cellId
-      ? 'Cell overrides replace tenant defaults for each hook. Clear permissions denies all grants; use tenant default removes the override. Policies follow the cell’s repository.'
-      : 'Tenant defaults apply to hooks unless a cell supplies an override. Open a cell to manage its overrides.'}</Typography.Paragraph>}
+    {hooks && <Typography.Paragraph type="secondary">{cellId
+      ? 'Overrides belong to this cell ID, even if its repository changes. Clear saves an empty override; Inherit removes it so the editor shows the tenant default.'
+      : 'Manage saved tenant defaults. Open a cell to edit its separate cell-ID overrides.'}</Typography.Paragraph>}
     {kind === 'configs' && <Typography.Paragraph type="secondary">Named JSON values available to recipes. Keep credentials in Secrets.{layered ? ' Cell overrides replace the entire tenant value.' : ''}</Typography.Paragraph>}
     {kind === 'git' && <Typography.Paragraph type="secondary">Git profiles route repository URLs and reference secrets by name. With no selection, profiles named read and write are used if present. Disabling the default also disables that fallback.</Typography.Paragraph>}
     {kind === 'secrets' && <Alert type="info" showIcon message="Secret values are never displayed" description="JobDB cannot list stored secrets yet. The names below are references from hook permissions and Git profiles, not an inventory or proof that a secret exists. Add or replace a value by name in JobDB’s writable secret store; external providers are managed separately." />}
@@ -72,15 +95,15 @@ export function AdminPanel({ projectId, cellId, kind }: { projectId: string; cel
     {data && <>
       <Space wrap>
         <Button onClick={refresh}>Refresh</Button>
-        <Button type="primary" disabled={kind === 'secrets' && !data.secretWrites} onClick={() => setEditor({})}>{kind === 'secrets' ? 'Add or replace secret' : `Add ${kind === 'hooks' ? 'hook policy' : kind === 'git' ? 'Git profile' : 'config'}`}</Button>
+        <Button type="primary" disabled={kind === 'secrets' && !data.secretWrites} onClick={() => openEditor()}>{kind === 'secrets' ? 'Add or replace secret' : `Add ${hooks ? 'hook policy' : kind === 'git' ? 'Git profile' : 'config'}`}</Button>
         {kind === 'secrets' && <Button disabled={!data.secretWrites} onClick={() => setPending({ name: '', operation: 'remove' })}>Remove secret by name</Button>}
       </Space>
       {kind === 'secrets' && !data.secretWrites && <Alert type="info" message="Secret writes are unavailable on this connection." />}
-      {entries.length === 0 ? <Empty description={kind === 'secrets' ? 'No referenced secret names' : 'No settings configured'} /> : entries.map(entry => <div key={`${entry.selector ? 'default' : 'entry'}:${entry.name}`} style={{ border: '1px solid #d9d9d9', borderRadius: 8, padding: 16, minWidth: 0 }}>
+      {entries.length === 0 ? <Empty description={kind === 'secrets' ? 'No referenced secret names' : 'No settings configured'} /> : entries.map(entry => <div key={`${entry.selector ? 'default' : 'entry'}:${entry.name}`} role={hooks ? 'region' : undefined} aria-label={hooks ? entry.name : undefined} style={{ border: '1px solid #d9d9d9', borderRadius: 8, padding: 16, minWidth: 0 }}>
         <Space wrap><Typography.Text strong style={{ overflowWrap: 'anywhere' }}>{entry.selector ? (entry.name === 'git-profile-ro' ? 'Read-only default' : 'Read-write default') : entry.name}</Typography.Text>
-          {entry.source && <Tag>{entry.source === 'cell' ? 'Cell override' : cellId ? 'Inherited' : 'Tenant'}</Tag>}
+          {!hooks && entry.source && <Tag>{entry.source === 'cell' ? 'Cell override' : cellId ? 'Inherited' : 'Tenant'}</Tag>}
         </Space>
-        {kind === 'hooks' && <HookSummary value={entry.value as HookPolicy} />}
+        {hooks && <HookLayers entry={entry} cell={!!cellId} />}
         {layered && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12, marginTop: 8 }}>
           {([['Tenant default', entry.tenant], ['Cell override', entry.local], ['Effective', entry.value]] as const).map(([label, value]) =>
             <div key={label} style={{ minWidth: 0 }}><Typography.Text type="secondary">{label}</Typography.Text>
@@ -89,21 +112,43 @@ export function AdminPanel({ projectId, cellId, kind }: { projectId: string; cel
         </div>}
         {!layered && (kind === 'git' || kind === 'configs') && <SettingValue kind={kind} selector={entry.selector} value={entry.value} fallback={defaultFallback(entry, profiles)} />}
         <Space wrap style={{ marginTop: 8 }}>
-          <Button disabled={kind === 'secrets' && !data.secretWrites} onClick={() => setEditor({ entry })}>{entry.selector ? 'Change default' : kind === 'secrets' ? 'Replace value' : layered && entry.source !== 'cell' ? 'Set override' : 'Edit'}</Button>
-          {kind === 'hooks' && <Button onClick={() => setPending({ name: entry.name, operation: 'clear' })}>Clear permissions</Button>}
-          {(!cellId || entry.source === 'cell') && (!entry.selector || entry.source) && <Button danger disabled={kind === 'secrets' && !data.secretWrites} onClick={() => setPending({ name: entry.name, operation: 'remove', selector: entry.selector })}>{cellId ? 'Use tenant default' : 'Remove'}</Button>}
+          <Button disabled={kind === 'secrets' && !data.secretWrites} onClick={() => openEditor(entry)}>{entry.selector ? 'Change default' : kind === 'secrets' ? 'Replace value' : (layered || hooks && cellId) && entry.source !== 'cell' ? 'Set override' : 'Edit'}</Button>
+          {hooks && <Button onClick={() => confirm(entry, 'clear')}>Clear permissions</Button>}
+          {(!cellId || entry.source === 'cell') && (!entry.selector || entry.source) && <Button danger disabled={kind === 'secrets' && !data.secretWrites} onClick={() => confirm(entry, hooks && cellId ? 'inherit' : 'remove')}>{cellId ? hooks ? 'Inherit' : 'Use tenant default' : 'Remove'}</Button>}
         </Space>
       </div>)}
     </>}
-    {editor && <AdminEditor kind={kind} entry={editor.entry} onClose={() => setEditor(undefined)} onSave={async input => {
+    {editor && <AdminEditor kind={kind} entry={editor.entry} cell={!!cellId} onClose={() => setEditor(undefined)} onSave={async input => {
       if (!editor.entry && kind !== 'secrets' && entries.some(entry => !entry.selector && entry.name === input.name)) throw new Error('This name already exists. Edit the existing setting instead.');
-      await change(input);
+      await change(hooks ? { ...input, revision: editor.revision } : input);
     }} />}
-    {pending && <Modal open title={pending.operation === 'clear' ? 'Clear hook permissions' : cellId ? 'Use tenant default' : 'Remove setting'} okText="Confirm" okButtonProps={{ danger: true, disabled: !pending.name.trim() }} confirmLoading={busy} onOk={remove} onCancel={() => { if (!busy) setPending(undefined); }} closable={!busy} maskClosable={!busy}>
-      <Typography.Paragraph>{pending.operation === 'clear' ? 'This sets an explicit empty policy. The hook will receive no grants from this policy.' : cellId ? 'Remove the cell override so this setting inherits the current tenant default.' : 'Remove this setting? Jobs that depend on it may be affected.'}</Typography.Paragraph>
+    {pending && <Modal open title={pending.operation === 'clear' ? 'Clear hook permissions' : pending.operation === 'inherit' ? 'Inherit tenant default' : cellId ? 'Use tenant default' : 'Remove setting'} okText={deleteTenantEntry ? 'Remove setting' : 'Confirm'} okButtonProps={{ danger: true, disabled: !pending.name.trim() }} confirmLoading={busy} onOk={remove} onCancel={() => { if (!busy) setPending(undefined); }} closable={!busy} maskClosable={!busy}>
+      <Typography.Paragraph>{pending.operation === 'clear'
+        ? `Save an explicit empty ${cellId ? 'cell override' : 'tenant entry'}. This does not delete the setting.`
+        : deleteTenantEntry ? 'Delete the entire tenant entry, rather than leaving an empty entry as Clear does.'
+        : cellId ? 'Remove the cell override so this setting inherits the current tenant default.' : 'Remove this setting? Jobs that depend on it may be affected.'}</Typography.Paragraph>
+      {hooks && <HookSaveNotice cell={!!cellId} />}
       {kind === 'secrets' ? <Input aria-label="Secret name to remove" value={pending.name} onChange={event => setPending({ ...pending, name: event.target.value })} /> : <Typography.Text code>{pending.name}</Typography.Text>}
     </Modal>}
   </Space>;
+}
+
+function HookLayers({ entry, cell }: { entry: AdminEntry; cell: boolean }) {
+  const layers: [string, unknown][] = [['Tenant default', entry.tenant]];
+  if (cell) layers.push(['Cell override', entry.local], ['Editor preview — not live worker authority', entry.value]);
+  return <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12, marginTop: 8 }}>
+    {layers.map(([label, value]) => <section key={label} aria-label={label} style={{ minWidth: 0 }}>
+      <Typography.Text strong>{label}</Typography.Text>
+      {label.startsWith('Editor preview') && <div>{entry.source === 'cell' ? 'From cell override' : 'From tenant default'}</div>}
+      {value === undefined ? <div>Not set</div> : <HookSummary value={value as HookPolicy} />}
+    </section>)}
+  </div>;
+}
+
+function HookSaveNotice({ cell }: { cell: boolean }) {
+  return <Alert type={cell ? 'info' : 'warning'} showIcon style={{ marginBlock: 12 }} message={cell
+    ? 'This cell edit does not change live worker grants while the worker switch is deferred.'
+    : 'This tenant edit can affect live grants for a valid hook when a worker later reads the updated policy and no applicable legacy repository override supplies the entry.'} />;
 }
 
 function defaultFallback(entry: AdminEntry, profiles: AdminEntry[]) {
@@ -119,7 +164,7 @@ function SettingValue({ kind, value, selector, fallback }: { kind: AdminKind; va
   return <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 240, overflow: 'auto' }}>{stringifyJobJSON(value, 2)}</pre>;
 }
 
-function AdminEditor({ kind, entry, onClose, onSave }: { kind: AdminKind; entry?: AdminEntry; onClose: () => void; onSave: (input: AdminMutation) => Promise<void> }) {
+function AdminEditor({ kind, entry, cell, onClose, onSave }: { kind: AdminKind; entry?: AdminEntry; cell: boolean; onClose: () => void; onSave: (input: AdminMutation) => Promise<void> }) {
   const [name, setName] = useState(entry?.name || '');
   const [value, setValue] = useState(kind === 'configs' ? stringifyJobJSON(entry ? entry.value : 'value', 2) ?? '' : entry?.selector && typeof entry.value === 'string' ? entry.value : '');
   const [disabledDefault, setDisabledDefault] = useState(entry?.selector && entry.value === null);
@@ -141,6 +186,7 @@ function AdminEditor({ kind, entry, onClose, onSave }: { kind: AdminKind; entry?
   };
   return <Modal open title={entry?.selector ? 'Edit Git default' : secret ? 'Add or replace secret' : `${entry ? 'Edit' : 'Add'} ${labels[kind].toLowerCase()}`} width={720} okText="Save" onOk={save} confirmLoading={busy} okButtonProps={{ disabled: !name.trim() || (secret && !value) || (!!entry?.selector && !disabledDefault && !value.trim()) }} onCancel={() => { if (!busy) onClose(); }} closable={!busy} maskClosable={!busy}>
     {error && <Alert type="error" showIcon message={error} />}
+    {kind === 'hooks' && <HookSaveNotice cell={cell} />}
     <Form layout="vertical" disabled={busy}>
       {!entry?.selector && <Form.Item label={kind === 'hooks' ? 'Hook path' : 'Name'}><Input aria-label={kind === 'hooks' ? 'Hook path' : 'Name'} value={name} disabled={!!entry || busy} onChange={event => setName(event.target.value)} placeholder={kind === 'hooks' ? '.c2/hooks/build.yaml' : undefined} /></Form.Item>}
       {entry?.selector ? <>

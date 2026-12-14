@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb"
 )
 
@@ -35,7 +36,12 @@ func TestAdminConfigurationAndCellPolicies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(srv)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("cellId") != "" && !strings.Contains(r.URL.Path, "/configs") {
+			r = r.WithContext(testjobdb.HookAdminContext(r.Context(), "tenant"))
+		}
+		srv.ServeHTTP(w, r)
+	}))
 	defer ts.Close()
 	base := "/api/projects/tenant/admin"
 	get := func() adminSnapshot { return getJSON[adminSnapshot](t, ts.URL+base) }
@@ -66,7 +72,7 @@ func TestAdminConfigurationAndCellPolicies(t *testing.T) {
 	if cs.Hooks[0].Source != "cell" || len(cs.SecretReferences) != 0 {
 		t.Fatalf("clear did not deny inherited grants: %#v", cs)
 	}
-	adminRequest(t, ts, base+"/hooks?cellId="+cell.ID, map[string]any{"name": ".c2/hooks/build.yaml", "operation": "remove", "revision": cs.Revision}, 200)
+	adminRequest(t, ts, base+"/hooks?cellId="+cell.ID, map[string]any{"name": ".c2/hooks/build.yaml", "operation": "inherit", "revision": cs.Revision}, 200)
 	cs = getJSON[adminSnapshot](t, ts.URL+scoped)
 	if cs.Hooks[0].Source != "tenant" || len(cs.SecretReferences) != 1 {
 		t.Fatal("inheritance not restored")
@@ -79,7 +85,7 @@ func TestAdminConfigurationAndCellPolicies(t *testing.T) {
 	// must remain complete grants, separate from cell-to-tenant inheritance.
 	adminRequest(t, ts, base+"/hooks", map[string]any{"name": ".c2/hooks/inherit.yaml", "operation": "set", "value": map[string]any{"perms": map[string]any{"inherit": true}}, "revision": cs.Revision}, 400)
 	profile := map[string]any{"version": 1, "entries": []any{map[string]string{"url": "https://github.com/acme/", "username": "git", "secret_ref": "git_token"}}}
-	adminRequest(t, ts, base+"/git", map[string]any{"name": "read", "operation": "set", "value": profile, "revision": cs.Revision}, 200)
+	adminRequest(t, ts, base+"/git", map[string]any{"name": "read", "operation": "set", "value": profile, "revision": *cs.TenantRevision}, 200)
 	snap = get()
 	if len(snap.Git) != 1 || len(snap.SecretReferences) != 2 || len(snap.Configs) != 1 {
 		t.Fatalf("profile categorization = %#v", snap)
