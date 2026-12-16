@@ -82,7 +82,7 @@ export function recordedTimeline(nodes: StoryNode[], showShort: boolean): Timeli
     const gap = gaps.get(task);
     if (gap) rows.push(gap);
     const short = task.duration >= 0 && task.duration < shortTaskMs;
-    if (showShort || !short) rows.push(task);
+    if (showShort || !short || task.node.checkpoint_status?.changed) rows.push(task);
   }
   return rows;
 }

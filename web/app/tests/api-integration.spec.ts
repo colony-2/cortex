@@ -2,7 +2,7 @@ import { storyAction, originalRequest, inboxFolder, openCompose } from './helper
 import { expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -301,6 +301,152 @@ test('opens the fixed default project without a URL override', async ({ page, co
   await expect(page.getByRole('heading', { name: 'All', exact: true })).toBeVisible();
   await page.goto(`/project/${tenant}/reviews`);
   await expect(page.getByText('No jobs in this inbox')).toBeVisible();
+});
+
+test('Trace2 projects native recipe status from recorded history', async ({ page, request, context, baseURL, fixtureProjectApiURL }, testInfo) => {
+  test.skip(testInfo.project.name !== 'production', 'Requires the production SQLite JobDB fixture');
+  const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'native-status');
+  await registerCell(request, tenant);
+  const jobId = 'chapter-10-status';
+  const jobAPI = `/api/projects/${tenant}/jobs/${jobId}`;
+  const submitted = await request.post(`/api/projects/${tenant}/jobs`, {
+    data: { cell: 'platform', repo: 'github.com/cortex-test/platform', job_id: jobId, recipe: 'smoke' },
+  });
+  expect(submitted.status(), await submitted.text()).toBe(201);
+
+  const { native_record: checkpoint, chapter_ordinal: chapter10 } = JSON.parse(
+    readFileSync(new URL('./fixtures/trace2-status-projection.json', import.meta.url), 'utf8'),
+  );
+  const firstText = checkpoint.output.data.status;
+  const changedText = 'verifying candidate';
+  const checkpointOp = 'c2j-recipe-status';
+  const backend = `${fixtureProjectApiURL}/v1/tenants/${tenant}/jobs/${jobId}`;
+  let leasePath: string;
+  let headers: Record<string, string>;
+  let ordinal = 1;
+  let seconds = 0;
+  const time = () => new Date(Date.UTC(2026, 11, 16, 6, 0, seconds)).toISOString();
+  async function claim() {
+    const response = await request.post(`${backend}/lease`, {
+      data: { workerId: 'native-status-browser-test', routes: [{ jobType: 'recipe' }], leaseDuration: '2m' },
+    });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    const { lease } = await response.json();
+    expect(lease).toBeTruthy();
+    leasePath = `${backend}/leases/${lease.leaseId}`;
+    headers = { 'X-JobDB-Lease-Token': lease.leaseToken };
+  }
+  async function putExecution(record: object) {
+    const response = await request.post(`${leasePath}/add_chapter`, {
+      headers, data: { chapter: {
+        ordinal: ordinal++, taskType: '__execution__', createdAt: time(), artifacts: [],
+        body: { kind: 'execution', record: { version: 4, at: time(), ...record } },
+      } },
+    });
+    expect(response.status(), await response.text()).toBe(204);
+  }
+  async function putTask(id: string, op: string, output: object, duration = 1) {
+    await putExecution({ id: id.slice(0, id.lastIndexOf('/attempt:')), kind: 'task', descriptor: { call: { task_type: op } } });
+    await putExecution({ id, kind: 'attempt', attempt: 1 });
+    seconds += duration;
+    const resultOrdinal = ordinal;
+    await putExecution({ id, kind: 'result', output });
+    return resultOrdinal;
+  }
+  const nativeId = (name: string) => `/task:"status:${name}"#1/attempt:1`;
+  const putCheckpoint = (name: string, status: string | null) => putTask(nativeId(name), checkpointOp, { data: { ...checkpoint.output.data, status } });
+
+  await claim();
+  await putExecution({ kind: 'header', versions: { execution_pattern_version: 4, jobdb_version: 'test' } });
+  let scopeId = '';
+  const scopes = checkpoint.id.match(/\/scope:[^/]+\/attempt:1/g) ?? [];
+  for (const scope of scopes.slice(0, -1)) {
+    await putExecution({ kind: 'scope', id: scopeId + scope.slice(0, -'/attempt:1'.length), descriptor: {} });
+    scopeId += scope;
+  }
+  expect(await putTask(checkpoint.id, checkpointOp, checkpoint.output)).toBe(chapter10);
+  await putCheckpoint('repeat', ` ${firstText} `);
+  await putTask('/task:review/attempt:1', 'review:codex', { data: { status: 'ready' } }, 12);
+  await putTask('/task:short/attempt:1', 'short-payload-op', { data: { status: 'still inspectable' } });
+  await putCheckpoint('repeat-after-payload', firstText);
+  await putCheckpoint('change', changedText);
+  await putCheckpoint('return', firstText);
+  await putCheckpoint('clear', null);
+  await putCheckpoint('return-after-clear', firstText);
+  const failed = await request.post(`${leasePath!}/add_chapter`, {
+    headers: headers!, data: { chapter: { ordinal: ordinal++, taskType: 'recipe', createdAt: time(), artifacts: [],
+      body: { kind: 'jobAttemptOutcome', outcome: { kind: 'appError', error: { message: 'Retry the fixture' } } },
+    } },
+  });
+  expect(failed.status(), await failed.text()).toBe(204);
+  const rescheduled = await request.post(`${leasePath!}/reschedule`, { headers: headers!, data: { nextRoute: { jobType: 'recipe' } } });
+  expect(rescheduled.status(), await rescheduled.text()).toBe(204);
+  await claim();
+  await putCheckpoint('new-attempt', firstText);
+  const complete = await request.post(`${leasePath!}/complete`, {
+    headers: headers!, data: { status: 'success', chapter: { ordinal, attempt: 2, taskType: 'recipe', createdAt: time(), artifacts: [],
+      body: { kind: 'jobAttemptOutcome', outcome: { kind: 'success', output: {} } },
+    } },
+  });
+  expect(complete.status(), await complete.text()).toBe(204);
+
+  await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
+  const traceResponse = page.waitForResponse(response => new URL(response.url()).pathname === `${jobAPI}/recorded-trace`);
+  await page.goto(`/project/${tenant}/jobs/${jobId}/story?tab=trace2`);
+  const response = await traceResponse;
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const { tasks } = await response.json();
+  const chapter10Row = tasks.find((row: { id: string }) => row.id === checkpoint.id);
+  expect(chapter10Row).toMatchObject({ task_ordinal: chapter10, status: 'succeeded' });
+  expect(chapter10Row.output).toEqual({});
+  expect(tasks.find((row: { id: string }) => row.id === nativeId('new-attempt'))).toMatchObject({ job_attempt: 2 });
+
+  const filter = page.getByRole('switch');
+  const table = page.getByRole('table', { name: 'Recorded tasks' });
+  const buttons = table.getByRole('button');
+  const spans = (index: number) => buttons.nth(index).locator(':scope > span');
+  const assertSelected = async (index: number, jobAttempt: number, id: string) => {
+    await buttons.nth(index).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get('recordedTask')).toBe(
+      JSON.stringify([jobAttempt, id.slice(0, id.lastIndexOf('/attempt:')), 1]),
+    );
+  };
+  async function expectDefault() {
+    await expect(filter).not.toBeChecked();
+    await expect(spans(0)).toHaveText([firstText, checkpointOp]);
+    await expect(spans(0).first()).toHaveClass('recorded-task-output-status');
+    await expect(buttons.first().locator('xpath=ancestor::tr').getByRole('cell').last()).toHaveText('1s');
+    await expect(buttons).toHaveCount(6);
+    await expect(spans(1)).toHaveText(['ready', 'review:codex']);
+    await expect(spans(2)).toHaveText([changedText, checkpointOp]);
+    for (const index of [3, 4, 5]) await expect(spans(index)).toHaveText([firstText, checkpointOp]);
+  }
+  await expectDefault();
+  await assertSelected(0, 1, checkpoint.id);
+  await assertSelected(2, 1, nativeId('change'));
+  await assertSelected(3, 1, nativeId('return'));
+  await assertSelected(4, 1, nativeId('return-after-clear'));
+  await assertSelected(5, 2, nativeId('new-attempt'));
+  await assertSelected(0, 1, checkpoint.id);
+  const card = page.locator('.story-tree-panel').filter({ has: table });
+  await card.screenshot({ path: testInfo.outputPath('trace2-checkpoint-status-desktop.png'), animations: 'disabled' });
+
+  await filter.click();
+  await expect(filter).toBeChecked();
+  await expect(buttons).toHaveCount(10);
+  await expect(spans(1)).toHaveText([firstText, checkpointOp]);
+  await assertSelected(1, 1, nativeId('repeat'));
+  await expect(spans(3)).toHaveText(['still inspectable', 'short-payload-op']);
+  await expect(spans(4)).toHaveText([firstText, checkpointOp]);
+  await assertSelected(4, 1, nativeId('repeat-after-payload'));
+  await expect(spans(7)).toHaveText([checkpointOp]);
+  await assertSelected(7, 1, nativeId('clear'));
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await filter.click();
+  await expectDefault();
+  await assertSelected(0, 1, checkpoint.id);
+  await page.screenshot({ path: testInfo.outputPath('trace2-checkpoint-status-mobile.png'), animations: 'disabled' });
 });
 
 // The export API remains available after removal of its Story page action.

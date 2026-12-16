@@ -269,6 +269,11 @@ export interface TaskMetricChannel {
   report?: {version: number; mutations: TaskMetric[] | null};
 }
 
+export interface RecordedCheckpointStatus {
+  value: string | null;
+  changed?: boolean;
+}
+
 export interface RecordedConfiguration {
   revision: string;
   values: Record<string, unknown>;

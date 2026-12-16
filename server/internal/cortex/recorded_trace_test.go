@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/colony-2/c2j/pkg/story/live"
+	"github.com/colony-2/c2j/pkg/task"
 	"github.com/colony-2/jobdb/pkg/jobdb"
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/require"
@@ -101,6 +102,87 @@ func TestRecordedTraceCompactAttemptsAndBoundaries(t *testing.T) {
 	}
 	if c.JobAttempt != 2 || c.Status != "pending" || c.Scope != scope || *c.Boundary != 9 {
 		t.Fatalf("repeated visit: %+v", c)
+	}
+}
+
+func TestRecordedCheckpointStatus(t *testing.T) {
+	const checkpointType = `{"call":{"task_type":"` + task.RecipeStatusTaskType + `"}}`
+	const internalV2 = `{"v":2,"kind":"internal_result","payload":{}`
+	const firstText = `scoping baseline repair`
+	const firstResult = internalV2 + `,"status":"` + firstText + `"}`
+	const changed = `{"value":"` + firstText + `","changed":true}`
+	const repeat = `{"value":"` + firstText + `"}`
+	const payload = `{"status":"ready","n":9007199254740993}`
+	const ordinaryResult = `{"v":2,"kind":"internal_result","payload":` + payload + `,"status":null}`
+	run := jobdb.GetJobRunResponse{
+		Job:      jobdb.JobRunSummary{JobType: "recipe"},
+		Attempts: []jobdb.JobAttempt{{Ordinal: 11, Attempt: 1, Outcome: jobdb.TaskOutcome{Status: "FAILED"}}},
+	}
+	appendRecord := func(ordinal int64, record jobdb.ExecutionRecord) {
+		run.Execution = append(run.Execution, jobdb.ExecutionHistoryEntry{Ordinal: ordinal, Record: record})
+	}
+	addAttempt := func(ordinal int64, id, descriptor string, attempt int, result string) string {
+		if attempt == 1 {
+			appendRecord(ordinal, jobdb.ExecutionRecord{Kind: "task", ID: id, Descriptor: json.RawMessage(descriptor)})
+			id += "/attempt:1"
+		} else {
+			id += "/attempt:2"
+		}
+		appendRecord(ordinal, jobdb.ExecutionRecord{Kind: "attempt", ID: id, Attempt: attempt})
+		appendRecord(ordinal, jobdb.ExecutionRecord{Kind: "result", ID: id, Output: &jobdb.ExecutionSnapshot{Data: json.RawMessage(result)}})
+		return id
+	}
+	type expectedRow struct {
+		id, checkpoint, output string
+		jobAttempt             int
+	}
+	var want []expectedRow
+	add := func(name, descriptor, result, checkpoint, output string) {
+		id := addAttempt(10, name, descriptor, 1, result)
+		want = append(want, expectedRow{id, checkpoint, output, 1})
+	}
+	add("first", checkpointType, firstResult, changed, `{}`)
+	add("ordinary", `{"call":{"task_type":"review"}}`, ordinaryResult, "", payload)
+	add("same-label", `{"call":{"site":"c2j-recipe-status"}}`, ordinaryResult, "", payload)
+	add("missing", checkpointType, internalV2+`}`, "", `{}`)
+	add("blank", checkpointType, internalV2+`,"status":" \t "}`, "", `{}`)
+	add("number", checkpointType, internalV2+`,"status":3}`, "", `{}`)
+	add("structured", checkpointType, internalV2+`,"status":{"value":null}}`, "", `{}`)
+	add("older", checkpointType, `{"v":1,"kind":"internal_result","payload":{},"status":null}`, "", `{}`)
+	add("other-kind", checkpointType, `{"v":2,"kind":"activity_output","payload":{"output":{}},"status":null}`, "", `{}`)
+	add("repeat", checkpointType, internalV2+`,"status":"  `+firstText+`\t"}`, repeat, `{}`)
+	retry := addAttempt(10, "repeat", checkpointType, 2, firstResult)
+	want = append(want, expectedRow{retry, repeat, `{}`, 1})
+	add("change", checkpointType, internalV2+`,"status":"verifying candidate"}`, `{"value":"verifying candidate","changed":true}`, `{}`)
+	add("return", checkpointType, firstResult, changed, `{}`)
+	add("clear", checkpointType, internalV2+`,"status":null}`, `{"value":null}`, `{}`)
+	add("return-after-clear", checkpointType, firstResult, changed, `{}`)
+	nextAttempt := addAttempt(12, "first", checkpointType, 1, firstResult)
+	want = append(want, expectedRow{nextAttempt, changed, `{}`, 2})
+
+	server := &Server{engine: &inboxReadEngine{run: run}}
+	request := mux.SetURLVars(httptest.NewRequest("GET", "/", nil), map[string]string{"projectId": "tenant", "jobId": "job"})
+	response := httptest.NewRecorder()
+	server.handleRecordedTrace(response, request)
+	require.Equal(t, 200, response.Code, response.Body.String())
+	var trace struct {
+		Tasks []struct {
+			ID               string
+			Status           string
+			JobAttempt       int             `json:"job_attempt"`
+			CheckpointStatus json.RawMessage `json:"checkpoint_status"`
+			Output           json.RawMessage
+		}
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &trace))
+	require.Len(t, trace.Tasks, len(want))
+	for index, expected := range want {
+		row := trace.Tasks[index]
+		require.Equal(t, expected.id, row.ID)
+		require.Equal(t, expected.jobAttempt, row.JobAttempt, row.ID)
+		require.Equal(t, "succeeded", row.Status, row.ID)
+		require.Equal(t, expected.output, string(row.Output), row.ID)
+		require.Equal(t, expected.checkpoint, string(row.CheckpointStatus), row.ID)
 	}
 }
 

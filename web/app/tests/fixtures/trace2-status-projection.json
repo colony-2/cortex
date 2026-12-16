@@ -1,0 +1,15 @@
+{
+  "chapter_ordinal": 10,
+  "native_record": {
+    "id": "/scope:\"$job\"#1/attempt:1/scope:\"sequence:build\"#1/attempt:1/scope:\"sequence:workflow\"#1/attempt:1/scope:\"state_machine:adaptive3\"#1/attempt:1/scope:\"state:work\"#1/attempt:1/scope:\"sequence:work\"#1/attempt:1/scope:\"state_machine:adaptive3-loop\"#1/attempt:1/task:\"status:state:delegate\"#1/attempt:1",
+    "kind": "result",
+    "output": {
+      "data": {
+        "v": 2,
+        "kind": "internal_result",
+        "payload": {},
+        "status": "scoping baseline repair"
+      }
+    }
+  }
+}

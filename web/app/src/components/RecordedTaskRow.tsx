@@ -51,11 +51,11 @@ export default function RecordedTaskRow({task, showDate, selected, onSelect}: {t
   const {node, start, estimated, duration} = task;
   const userWait = waitsForUser(node);
   const label = userWait ? 'wait for user' : taskLabel(node);
-  const outputStatus = chapterOutputStatus(node.output);
+  const badgeStatus = node.checkpoint_status?.value ?? chapterOutputStatus(node.output);
   return <tr className={selected ? 'selected' : undefined} onClick={onSelect}>
     <td><TraceTime start={start} showDate={showDate} timestamp={estimated ? undefined : node.started_at} estimated={estimated} /></td>
     <td><button type="button" className={userWait ? 'recorded-task-user-wait' : undefined} aria-pressed={selected}>
-      {outputStatus && <span className="recorded-task-output-status">{outputStatus}</span>}
+      {badgeStatus && <span className="recorded-task-output-status">{badgeStatus}</span>}
       <span>{label}{(node.attempt ?? 1) > 1 && ` (${node.attempt})`}</span>
       {node.status === 'failed' && <FrownOutlined aria-label="Failed" className="recorded-task-failed" />}
       {node.status === 'running' && <LoadingOutlined aria-label="Running" spin className="recorded-task-running" />}

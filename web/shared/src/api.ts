@@ -182,6 +182,7 @@ type RecordedArtifactKey = { jobId: string; taskOrdinal: number; name: string; s
 interface RecordedTask {
   configuration?: import('./types').RecordedConfiguration;
   metrics?: import('./types').RecordedTaskMetrics;
+  checkpoint_status?: import('./types').RecordedCheckpointStatus;
   op_type?: string;
   path?: string[]; invoke_seq?: number; launch_id?: string;
   input_artifacts?: {key?: RecordedArtifactKey; name: string}[];

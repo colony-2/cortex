@@ -42,6 +42,13 @@ type recordedTask struct {
 	Error         *traceError                `json:"error,omitempty"`
 	Scope         string                     `json:"restart_scope_id,omitempty"`
 	Boundary      *int64                     `json:"restart_chapter_ordinal,omitempty"`
+
+	CheckpointStatus *checkpointStatus `json:"checkpoint_status,omitempty"`
+	nativeCheckpoint bool
+}
+type checkpointStatus struct {
+	Value   *string `json:"value"`
+	Changed bool    `json:"changed,omitempty"`
 }
 type traceError struct {
 	Message string `json:"message"`
@@ -140,7 +147,7 @@ func (row *recordedTask) readInput(raw json.RawMessage) {
 	}
 }
 
-func (row *recordedTask) readOutput(raw json.RawMessage) {
+func (row *recordedTask) readOutput(raw json.RawMessage) json.RawMessage {
 	var envelope task.OutputEnvelope
 	row.Output = tracePayload(raw)
 	row.Configuration = nil
@@ -160,12 +167,34 @@ func (row *recordedTask) readOutput(raw json.RawMessage) {
 				}
 			}
 		default:
-			return
+			return nil
 		}
 		if envelope.Version == task.OutputEnvelopeVersion {
 			row.Metrics = envelope.Metrics
+			if envelope.Kind == task.OutputKindInternalResult {
+				return envelope.Status
+			}
 		}
 	}
+	return nil
+}
+
+func projectCheckpointStatus(raw json.RawMessage, previous *string) *checkpointStatus {
+	if bytes.Equal(raw, []byte("null")) {
+		*previous = ""
+		return &checkpointStatus{}
+	}
+	var value string
+	if json.Unmarshal(raw, &value) != nil {
+		return nil
+	}
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	status := &checkpointStatus{Value: &value, Changed: value != *previous}
+	*previous = value
+	return status
 }
 
 func retainedConfiguration(raw json.RawMessage) *configuration.Diagnostics {
@@ -215,6 +244,7 @@ func recordedTasks(run jobdb.GetJobRunResponse, points []jobrestart.RestartScope
 	seenScopes := map[string]jobrestart.RestartScope{}
 	tasks := map[string]*recordedTask{}
 	attempts := map[string]*recordedTask{}
+	var previousCheckpointStatus string
 	jobAttempt := 1
 	var completed []jobdb.JobAttempt
 	for _, a := range run.Attempts {
@@ -231,6 +261,7 @@ func recordedTasks(run jobdb.GetJobRunResponse, points []jobrestart.RestartScope
 			clear(seenScopes)
 			clear(tasks)
 			clear(attempts)
+			previousCheckpointStatus = ""
 		}
 		switch r.Kind {
 		case "scope":
@@ -256,6 +287,7 @@ func recordedTasks(run jobdb.GetJobRunResponse, points []jobrestart.RestartScope
 				title = r.ID
 			}
 			row := &recordedTask{ID: r.ID, Invocation: r.ID, Title: title, Ordinal: event.Ordinal, JobAttempt: jobAttempt, Attempt: 1, Status: "pending"}
+			row.nativeCheckpoint = descriptor.Call.Type == task.RecipeStatusTaskType
 			var command struct {
 				Node   string `json:"node"`
 				Op     string `json:"op"`
@@ -299,6 +331,7 @@ func recordedTasks(run jobdb.GetJobRunResponse, points []jobrestart.RestartScope
 			row := parent
 			if r.Attempt > 1 {
 				row = &recordedTask{Invocation: parent.Invocation, Title: parent.Title, OpType: parent.OpType, Path: parent.Path, Scope: parent.Scope, Boundary: parent.Boundary, JobAttempt: jobAttempt}
+				row.nativeCheckpoint = parent.nativeCheckpoint
 				rows = append(rows, row)
 			}
 			row.ID = r.ID
@@ -335,7 +368,10 @@ func recordedTasks(run jobdb.GetJobRunResponse, points []jobrestart.RestartScope
 				row.Error = &detail
 			}
 			if r.Output != nil {
-				row.readOutput(r.Output.Data)
+				status := row.readOutput(r.Output.Data)
+				if row.nativeCheckpoint {
+					row.CheckpointStatus = projectCheckpointStatus(status, &previousCheckpointStatus)
+				}
 				for _, art := range r.Output.Artifacts {
 					if art.Key != nil {
 						row.Artifacts = append(row.Artifacts, *art.Key)

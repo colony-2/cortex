@@ -45,6 +45,7 @@ export interface RecordedInbox { status: string; reason?: string; entries: Inbox
 export interface StoryNode {
   configuration?: import('@colony2/shared').RecordedConfiguration;
   metrics?: import('@colony2/shared').RecordedTaskMetrics;
+  checkpoint_status?: import('@colony2/shared').RecordedCheckpointStatus;
   inbox?: RecordedInbox;
 
   id?: string;
