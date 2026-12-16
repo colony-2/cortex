@@ -20,17 +20,18 @@ const defaultTenantID = "c2"
 const DefaultPulseURL = "http://localhost:8080"
 
 type Config struct {
-	Addr            string
-	JobDBURL        string
-	PulseURL        string
-	WorkingDir      string
-	DefaultTenantID string
-	CORSOrigins     []string
-	StaticFS        fs.FS
-	HTTPClient      *http.Client
-	Logger          *slog.Logger
-	// AuthorizeJobLabelEdit authenticates the request and authorizes this exact
-	// tenant and job. If unset, labels are read-only.
+	Addr              string
+	JobDBURL          string
+	PulseURL          string
+	WorkingDir        string
+	DefaultTenantID   string
+	CORSOrigins       []string
+	StaticFS          fs.FS
+	HTTPClient        *http.Client
+	Logger            *slog.Logger
+	ReadOnlyJobLabels bool
+	// AuthorizeJobLabelEdit optionally authorizes this request for the exact
+	// tenant and job. Without it, eligible visible jobs can be edited by any viewer.
 	AuthorizeJobLabelEdit func(*http.Request, jobdb.JobKey) bool
 	// Deprecated: retained for Go configuration compatibility; saved diff reads do not reconstruct Git history.
 	Changes jobinspect.ChangesConfig

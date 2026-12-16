@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -25,7 +26,11 @@ import (
 
 type labelFixtureMode string
 
-func labelHTTPFixture(t *testing.T) (*sqlite.Runtime, *Server, *atomic.Value, func() []string) {
+func labelFixtureAuthorizer(request *http.Request, key jobdb.JobKey) bool {
+	return request.Header.Get("Authorization") == "Bearer fixture-only" && key == (jobdb.JobKey{TenantId: "tenant", JobId: "allowed"})
+}
+
+func labelHTTPFixture(t *testing.T, authorize func(*http.Request, jobdb.JobKey) bool) (*sqlite.Runtime, *Server, *atomic.Value, func() []string) {
 	t.Helper()
 	ctx := testjobdb.Context(context.Background())
 	store, err := sqlite.NewFromConfig(ctx, sqlite.Config{Projects: celltest.UnrestrictedProjects{}, DBPath: filepath.Join(t.TempDir(), "jobdb.db")})
@@ -42,6 +47,9 @@ func labelHTTPFixture(t *testing.T) (*sqlite.Runtime, *Server, *atomic.Value, fu
 		lock.Unlock()
 		if request.Method == http.MethodPatch && strings.HasSuffix(request.URL.Path, "/extended-metadata") {
 			switch mode.Load().(labelFixtureMode) {
+			case "backend-denied":
+				response.WriteHeader(http.StatusForbidden)
+				return
 			case "unsupported":
 				response.WriteHeader(http.StatusNotImplemented)
 				return
@@ -72,9 +80,7 @@ func labelHTTPFixture(t *testing.T) (*sqlite.Runtime, *Server, *atomic.Value, fu
 		handler.ServeHTTP(response, request)
 	}))
 	t.Cleanup(backend.Close)
-	server, err := NewRemoteServer(Config{JobDBURL: backend.URL, DefaultTenantID: "tenant", AuthorizeJobLabelEdit: func(request *http.Request, key jobdb.JobKey) bool {
-		return request.Header.Get("Authorization") == "Bearer fixture-only" && key == (jobdb.JobKey{TenantId: "tenant", JobId: "allowed"})
-	}})
+	server, err := NewRemoteServer(Config{JobDBURL: backend.URL, DefaultTenantID: "tenant", AuthorizeJobLabelEdit: authorize})
 	require.NoError(t, err)
 	return store, server, mode, func() []string {
 		lock.Lock()
@@ -129,7 +135,7 @@ func labelFixtureRequest(server *Server, method, path, body string, authorized b
 }
 
 func TestJobLabelsOverSupportedHTTP(t *testing.T) {
-	store, server, mode, calls := labelHTTPFixture(t)
+	store, server, mode, calls := labelHTTPFixture(t, labelFixtureAuthorizer)
 	key := jobdb.JobKey{TenantId: "tenant", JobId: "allowed"}
 	other := jobdb.JobKey{TenantId: "other", JobId: "allowed"}
 	for _, target := range []jobdb.JobKey{key, other, {TenantId: "tenant", JobId: "denied"}} {
@@ -147,11 +153,12 @@ func TestJobLabelsOverSupportedHTTP(t *testing.T) {
 	request("POST", detail+"/labels", set, false, 403)
 	request("POST", "/api/projects/other/jobs/allowed/labels", set, true, 403)
 	request("POST", "/api/projects/tenant/jobs/denied/labels", set, true, 403)
-	authorizer := server.cfg.AuthorizeJobLabelEdit
-	server.cfg.AuthorizeJobLabelEdit = nil
+	server.cfg.ReadOnlyJobLabels = true
+	request("GET", detail+"/labels?key=team", "", true, 403)
 	request("POST", detail+"/labels", set, true, 403)
-	server.cfg.AuthorizeJobLabelEdit = authorizer
 	require.Empty(t, calls(), "authorization must run before JobDB calls")
+	require.NotContains(t, request("GET", detail, "", true, 200), "can_edit_labels")
+	server.cfg.ReadOnlyJobLabels = false
 	require.NotContains(t, request("GET", detail, "", false, 200), "can_edit_labels")
 	require.Contains(t, request("GET", detail, "", true, 200), `"can_edit_labels":true`)
 	mode.Store(labelFixtureMode("unverified"))
@@ -173,28 +180,98 @@ func TestJobLabelsOverSupportedHTTP(t *testing.T) {
 	require.JSONEq(t, `{"status":"tombstone","version":"2"}`, request("GET", detail+"/labels?key=team", "", true, 200))
 	mode.Store(labelFixtureMode("unsupported"))
 	recreate := strings.Replace(set, `"0"`, `"2"`, 1)
+	calls()
 	require.Contains(t, request("POST", detail+"/labels", recreate, true, 501), "job_label_unsupported")
+	require.Len(t, metadataEdits(calls()), 1, "unsupported runtime must not fall back")
+	mode.Store(labelFixtureMode("backend-denied"))
+	request("POST", detail+"/labels", recreate, true, 403)
+	require.Len(t, metadataEdits(calls()), 1, "backend denial must not fall back")
 	require.Contains(t, request("GET", detail, "", true, 200), `"labels":[]`)
 	mode.Store(labelFixtureMode("commit-without-receipt"))
 	calls()
 	require.Contains(t, request("POST", detail+"/labels", recreate, true, 502), "job_label_write_uncertain")
 	require.Contains(t, request("GET", detail, "", true, 200), `"version":"3"`)
-	var edits int
-	for _, call := range calls() {
-		if strings.HasPrefix(call, "PATCH ") {
-			edits++
-		}
-	}
-	require.Equal(t, 1, edits, "uncertainty must not retry the write")
+	require.Len(t, metadataEdits(calls()), 1, "uncertainty must not retry the write")
 	view, err := joblabel.ListJobLabels(testjobdb.Context(context.Background()), store, other)
 	require.NoError(t, err)
 	require.Empty(t, view.Labels, "denied cross-tenant edit must not persist")
 }
 
+func metadataEdits(calls []string) []string {
+	var edits []string
+	for _, call := range calls {
+		if strings.HasPrefix(call, "PATCH ") {
+			edits = append(edits, call)
+		}
+	}
+	return edits
+}
+
+func TestJobLabelsDefaultForUnsignedViewer(t *testing.T) {
+	store, server, _, calls := labelHTTPFixture(t, nil)
+	ctx := testjobdb.Context(context.Background())
+	key := jobdb.JobKey{TenantId: "tenant", JobId: "allowed"}
+	submitLabelFixtureJob(t, store, key, false)
+	const detail = "/api/projects/tenant/jobs/allowed"
+	const thread = detail + "/conversation?thread=true"
+	const set = `{"action":"set","key":"team","value":"Cortex","color":"blue","expected_version":"0"}`
+	const remove = `{"action":"remove","key":"team","expected_version":"1"}`
+	request := func(method, path, body string, code int) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, req)
+		require.Equal(t, code, response.Code, response.Body.String())
+		return response.Body.String()
+	}
+	require.Contains(t, request("GET", detail, "", 200), `"can_edit_labels":true`)
+	var initial struct {
+		ThreadCursor string `json:"thread_cursor"`
+	}
+	body := request("GET", thread, "", 200)
+	require.Contains(t, body, `"can_edit_labels":true`)
+	require.NoError(t, json.Unmarshal([]byte(body), &initial))
+	require.NotEmpty(t, initial.ThreadCursor)
+	poll := thread + "&since_snapshot=" + url.QueryEscape(initial.ThreadCursor)
+	request("GET", poll, "", 204)
+	server.cfg.ReadOnlyJobLabels = true
+	require.NotContains(t, request("GET", poll, "", 200), "can_edit_labels")
+	server.cfg.ReadOnlyJobLabels = false
+	require.JSONEq(t, `{"status":"absent","version":"0"}`, request("GET", detail+"/labels?key=team", "", 200))
+	request("POST", detail+"/labels", set, 200)
+	require.Contains(t, request("GET", thread, "", 200), `"value":"Cortex"`)
+	require.JSONEq(t, `{"status":"tombstone","version":"2"}`, request("POST", detail+"/labels", remove, 200))
+	require.JSONEq(t, `{"status":"tombstone","version":"2"}`, request("GET", detail+"/labels?key=team", "", 200))
+	lease, err := store.GetJobLease(ctx, jobdb.GetJobLeaseRequest{JobKey: key, WorkerID: "fixture-worker", Routes: []jobdb.Route{{JobType: "recipe"}}})
+	require.NoError(t, err)
+	require.NotNil(t, lease)
+	require.NoError(t, lease.Complete(ctx, jobdb.CompleteExecutionRequest{Status: "success", Chapter: &jobdb.Chapter{
+		Ordinal: 1, TaskType: "recipe", CreatedAt: time.Now().UTC(), Body: jobdb.JobAttemptOutcomeChapter{
+			Outcome: jobdb.ApplicationOutputOutcome{Output: jobdb.ApplicationOutputBytes{Data: []byte(`{}`)}},
+		},
+	}}))
+	archived := request("GET", detail, "", 200)
+	require.Contains(t, archived, `"store":"ARCHIVED"`)
+	require.Contains(t, archived, `"can_edit_labels":true`)
+	recreate := strings.Replace(set, `"0"`, `"2"`, 1)
+	request("POST", detail+"/labels", recreate, 200)
+	_, err = store.DeleteJobs(ctx, jobdb.DeleteJobsRequest{TenantID: key.TenantId, JobIDs: []string{key.JobId}})
+	require.NoError(t, err)
+	calls()
+	require.NotContains(t, request("GET", detail, "", 200), "can_edit_labels")
+	require.NotContains(t, request("GET", thread, "", 200), "can_edit_labels")
+	request("GET", detail+"/labels?key=team", "", 404)
+	request("POST", detail+"/labels", strings.Replace(remove, `"1"`, `"3"`, 1), 404)
+	request("POST", "/api/projects/other/jobs/allowed/labels", set, 404)
+	request("POST", "/api/projects/tenant/jobs/missing/labels", set, 404)
+	require.Empty(t, metadataEdits(calls()))
+}
+
 func TestJobLabelListHTTPCallCounts(t *testing.T) {
 	for _, count := range []int{1, 12} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
-			store, server, _, calls := labelHTTPFixture(t)
+			store, server, _, calls := labelHTTPFixture(t, nil)
 			ctx := testjobdb.Context(context.Background())
 			for index := range count {
 				key := jobdb.JobKey{TenantId: "tenant", JobId: fmt.Sprintf("job-%02d", index)}
@@ -270,7 +347,7 @@ func TestJobLabelRemovalPreservesWarmReviews(t *testing.T) {
 	const compact = "POST /v1/tenants/tenant/jobs/query"
 	for _, count := range []int{1, 12} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
-			store, server, _, calls := labelHTTPFixture(t)
+			store, server, _, calls := labelHTTPFixture(t, labelFixtureAuthorizer)
 			key := jobdb.JobKey{TenantId: "tenant", JobId: "allowed"}
 			submitLabelFixtureJob(t, store, key, true)
 			for index := 1; index < count; index++ {

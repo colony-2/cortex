@@ -68,12 +68,13 @@ type threadObservation struct {
 		recipejob.Lister
 		GetJob(context.Context, jobdb.JobKey) (jobdb.JobInfo, error)
 	}
-	prior    *threadCursor
-	key      jobdb.JobKey
-	summary  *jobdb.ListJobsResponse
-	info     *jobdb.JobInfo
-	job      recipejob.RecipeJob
-	activity [sha256.Size]byte
+	prior         *threadCursor
+	key           jobdb.JobKey
+	summary       *jobdb.ListJobsResponse
+	info          *jobdb.JobInfo
+	job           recipejob.RecipeJob
+	canEditLabels bool
+	activity      [sha256.Size]byte
 }
 
 func (t *threadObservation) ListJobs(ctx context.Context, req jobdb.ListJobsRequest) (jobdb.ListJobsResponse, error) {
@@ -121,7 +122,8 @@ func (s *Server) handleThreadConversation(w http.ResponseWriter, r *http.Request
 		return
 	}
 	t.job = job
-	activity, err := json.Marshal(withExecutionRequirements(job))
+	t.canEditLabels = job.TenantID == key.TenantId && job.JobID == key.JobId && s.labelEditAllowed(r, key)
+	activity, err := json.Marshal(jobActivity(job, t.canEditLabels))
 	if err != nil {
 		writeError(w, err)
 		return

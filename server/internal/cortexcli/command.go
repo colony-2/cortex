@@ -35,6 +35,7 @@ func newCommand(opts Options, run func(*cobra.Command, cortex.Config) error) *co
 	flags.StringVar(&cfg.PulseURL, "pulse-url", envOr("CORTEX_PULSE_URL", cortex.DefaultPulseURL), "Pulse controller base URL for runner diagnostics")
 	flags.StringVar(&cfg.Addr, "addr", envOr("CORTEX_ADDR", ":8080"), "Listen address")
 	flags.StringVar(&cfg.WorkingDir, "working-dir", envOr("CORTEX_WORKING_DIR", "."), "Directory for c2j config discovery")
+	flags.BoolVar(&cfg.ReadOnlyJobLabels, "read-only-job-labels", false, "Disable adding and removing job labels")
 	flags.StringVar(&cors, "cors-origins", envOr("CORTEX_CORS_ORIGINS", opts.DefaultCORS), "Comma-separated CORS origins")
 	flags.StringVar(&legacy, "jobdb-url", "", "Legacy JobDB server URL or URI")
 	flags.StringVar(&legacyTenant, "tenant-id", envOr("CORTEX_TENANT_ID", ""), "Ignored legacy tenant selector")

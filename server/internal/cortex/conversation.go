@@ -425,6 +425,12 @@ type conversationSection struct {
 	ObservedAt     time.Time `json:"observed_at"`
 }
 
+func jobActivity(job recipejob.RecipeJob, canEditLabels bool) jobWithExecutionRequirements {
+	result := withExecutionRequirements(withVerifiedLabelDisplay(job))
+	result.CanEditLabels = canEditLabels
+	return result
+}
+
 func (s *Server) conversationSections(r *http.Request, inventory *conversationInventory) (conversationSection, conversationSection) {
 	unavailable := conversationSection{Availability: "unavailable", Diagnostic: "Current observation unavailable", ObservedAt: time.Now().UTC()}
 	if s.engine == nil {
@@ -445,12 +451,13 @@ func (s *Server) conversationSections(r *http.Request, inventory *conversationIn
 	if err != nil {
 		return unavailable, unavailable
 	}
-	activityValue := func(job recipejob.RecipeJob) jobWithExecutionRequirements {
-		result := withExecutionRequirements(withVerifiedLabelDisplay(job))
-		result.CanEditLabels = s.canEditJobLabels(r, key)
-		return result
+	canEditLabels := false
+	if inventory.thread != nil {
+		canEditLabels = inventory.thread.canEditLabels
+	} else if before.TenantID == key.TenantId && before.JobID == key.JobId {
+		canEditLabels = s.labelEditAllowed(r, key)
 	}
-	activity := conversationSection{Availability: "available", Value: activityValue(before), ObservedAt: time.Now().UTC()}
+	activity := conversationSection{Availability: "available", Value: jobActivity(before, canEditLabels), ObservedAt: time.Now().UTC()}
 	if before.Status != jobdb.JobStatusCompleted && before.Store != jobdb.JobStoreArchived {
 		return activity, conversationSection{Availability: "available", Value: map[string]string{"job_id": key.JobId, "state": "pending"}, ObservedAt: time.Now().UTC()}
 	}
@@ -484,7 +491,7 @@ func (s *Server) conversationSections(r *http.Request, inventory *conversationIn
 		if err != nil {
 			return unavailable, unavailable
 		}
-		activity.Value = activityValue(after)
+		activity.Value = jobActivity(after, canEditLabels && after.TenantID == key.TenantId && after.JobID == key.JobId)
 		activity.AttemptOrdinal = nil
 		later := run
 		if reader, ok := s.chapters.(chapterLookup); ok && inventory.run != nil {

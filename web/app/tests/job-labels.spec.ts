@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { jobIdentity, mockCells } from './helpers/cells';
 
@@ -89,7 +89,6 @@ for (const view of ['Threads', 'Reviews']) {
       const [labeled, empty] = await Promise.all([item(0).boundingBox(), item(1).boundingBox()]);
       expect(labeled!.height).toBe(empty!.height);
       expect(await page.locator('body').evaluate(body => body.scrollWidth)).toBeLessThanOrEqual(width);
-      if (width !== 320) await capture(page, `inline-${view.toLowerCase()}-${width === 1440 ? 'desktop' : 'narrow'}`);
     }
   });
 
@@ -114,7 +113,6 @@ for (const view of ['Threads', 'Reviews']) {
         if (count === 12) {
           await expect(list.getByText('No labels', {exact: true})).toHaveCount(0);
           await expect(list.getByText('Labels unavailable', {exact: true})).toHaveCount(10);
-          await capture(page, view.toLowerCase());
           if (view === 'Threads') {
             await page.getByRole('button', {name: 'Load more jobs'}).click();
             await expect(list.getByRole('listitem')).toHaveCount(13);
@@ -133,6 +131,159 @@ for (const view of ['Threads', 'Reviews']) {
     }
     console.log(`${view} browser paths for 1 and 12 rows: ${JSON.stringify(observed)}; one stream subscription each`);
     expect(observed[0]).toEqual(observed[1]);
+  });
+}
+
+async function mockThread(page: Page, read: () => object) {
+  await page.route(`**${base}/jobs/thread-0`, route => route.fulfill({json: read()}));
+  await page.route(`**${base}/jobs/thread-0/conversation?*`, route => route.fulfill({json: {
+    tenant_id: 'tenant', job_id: 'thread-0', snapshot_token: 'fixture', snapshot_revision: 1,
+    completeness: 'complete', entries: [], input_artifacts: [], current_input: null,
+    activity: {availability: 'available', value: read()},
+  }}));
+}
+
+async function immediatelyAfter(add: Locator, anchor: Locator) {
+  await expect(add).toBeVisible();
+  await expect(anchor).toBeVisible();
+  const [button, neighbor] = await Promise.all([add.boundingBox(), anchor.boundingBox()]);
+  expect(button!.x - (neighbor!.x + neighbor!.width)).toBeGreaterThanOrEqual(0);
+  expect(button!.x - (neighbor!.x + neighbor!.width)).toBeLessThanOrEqual(8);
+  expect(Math.abs(button!.y + button!.height / 2 - (neighbor!.y + neighbor!.height / 2))).toBeLessThan(1);
+  expect(await anchor.evaluate(element => element.nextElementSibling?.getAttribute('aria-label'))).toBe('Add label');
+}
+
+for (const {name, width, height} of [{name: 'desktop', width: 1440, height: 900}, {name: 'mobile', width: 390, height: 844}]) {
+  test.describe(name, () => {
+    test.use({viewport: {width, height}, hasTouch: name === 'mobile'});
+    test('job header: add persists across reload and removing the last chip moves the plus back', async ({page, baseURL}) => {
+      const {rows, requests} = await fixture(page, baseURL!, 1);
+      const thread = {...rows[0], can_edit_labels: true, labels: [] as typeof label[]};
+      const mutations: unknown[] = [];
+      await mockThread(page, () => thread);
+      await page.route(`**${base}/jobs/thread-0/labels*`, route => {
+        if (route.request().method() === 'GET') return route.fulfill({json: {status: 'absent', version: '0'}});
+        const edit = route.request().postDataJSON();
+        mutations.push(edit);
+        if (edit.action === 'remove') {
+          thread.labels = thread.labels.filter(chip => chip.key !== edit.key);
+          return route.fulfill({json: {status: 'tombstone', version: '2'}});
+        }
+        thread.labels = [...thread.labels, {key: edit.key, value: edit.value, color: edit.color, version: '1'}];
+        return route.fulfill({json: {status: 'present', version: '1'}});
+      });
+      await page.goto('/project/tenant/jobs/thread-0/story');
+      const header = page.getByTestId('job-story-header');
+      const panel = header.getByRole('region', {name: 'Thread labels'});
+      const status = header.getByLabel('Job status');
+      const add = header.getByRole('button', {name: 'Add label', exact: true});
+      const key = panel.getByLabel('Key');
+      const removeTeam = panel.getByRole('button', {name: 'Remove label team'});
+      const removeStage = panel.getByRole('button', {name: 'Remove label stage'});
+      await expect(add).toHaveCount(1);
+      await expect(add).toHaveText('+');
+      await expect(panel.getByText('No labels')).toHaveCount(0);
+      await immediatelyAfter(add, status);
+      expect(requests.filter(path => path.endsWith('/labels'))).toHaveLength(0);
+      await capture(page, `job-labels-${name}-empty-plus`);
+
+      await add.focus();
+      await expect(page.getByRole('tooltip', {name: 'Add label'})).toBeVisible();
+      await add.press('Enter');
+      await expect(add).toHaveAttribute('aria-expanded', 'true');
+      await expect(key).toBeFocused();
+      const controlledId = await add.getAttribute('aria-controls');
+      await expect(panel.locator('form')).toHaveAttribute('id', controlledId!);
+      await key.press('Escape');
+      await expect(add).toBeFocused();
+      await expect(add).toHaveCSS('outline-style', 'solid');
+      await expect(add).toHaveAttribute('aria-expanded', 'false');
+      await expect(key).toBeHidden();
+      if (name === 'mobile') await add.tap(); else await add.click();
+      await expect(key).toBeFocused();
+      await key.fill('team');
+      await panel.getByLabel('Value').fill('Cortex');
+      await panel.getByLabel('Color').selectOption('blue');
+      await capture(page, `job-labels-${name}-add-form`);
+      await panel.getByRole('button', {name: 'Save label'}).click();
+      await expect(add).toBeFocused();
+      await expect(panel.getByText('team=Cortex')).toBeVisible();
+      await page.reload();
+      await expect(panel.getByText('team=Cortex')).toBeVisible();
+      await immediatelyAfter(add, panel.locator('.job-label-chip').last());
+
+      await add.click();
+      await key.fill('stage');
+      await panel.getByLabel('Value').fill('needs-review');
+      await panel.getByLabel('Color').selectOption('purple');
+      await panel.getByRole('button', {name: 'Save label'}).click();
+      await expect(panel.getByText('stage=needs-review')).toBeVisible();
+      await immediatelyAfter(add, panel.locator('.job-label-chip').last());
+      await expect(removeStage).toHaveText('×');
+      await add.press('Shift+Tab');
+      await removeStage.press('Shift+Tab');
+      await expect(removeTeam).toBeFocused();
+      await expect(removeTeam).toHaveCSS('outline-style', 'solid');
+      await expect(page.getByText('Add label', {exact: true})).toBeHidden();
+      await expect(page.getByRole('tooltip', {name: 'Remove label team'})).toHaveCSS('opacity', '1');
+      await capture(page, `job-labels-${name}-labeled-removal`);
+      await removeTeam.press('Enter');
+      await expect(panel.getByText('team=Cortex')).toHaveCount(0);
+      await expect(removeStage).toBeFocused();
+      await expect(panel.getByRole('status')).toContainText('Label removed.');
+      await immediatelyAfter(add, panel.locator('.job-label-chip').last());
+
+      const min = name === 'mobile' ? 44 : 32;
+      for (const control of [add, removeStage]) {
+        const target = await control.boundingBox();
+        expect(target!.width).toBeGreaterThanOrEqual(min);
+        expect(target!.height).toBeGreaterThanOrEqual(min);
+      }
+      if (name === 'mobile') await removeStage.tap(); else await removeStage.press('Enter');
+      await expect(panel.getByRole('group', {name: 'Job labels'})).toHaveCount(0);
+      await expect(add).toBeFocused();
+      await immediatelyAfter(add, status);
+      await capture(page, `job-labels-${name}-last-label-removed`);
+      expect(mutations).toEqual([
+        {action: 'set', key: 'team', value: 'Cortex', color: 'blue', expected_version: '0'},
+        {action: 'set', key: 'stage', value: 'needs-review', color: 'purple', expected_version: '0'},
+        {action: 'remove', key: 'team', expected_version: '1'},
+        {action: 'remove', key: 'stage', expected_version: '1'},
+      ]);
+    });
+  });
+}
+
+test('a long final chip keeps its remove control and plus together at 320 px', async ({page, baseURL}) => {
+  const {rows} = await fixture(page, baseURL!, 1);
+  const long = {...label, key: 'context', value: 'long-unbroken-label'.repeat(13)};
+  await mockThread(page, () => ({...rows[0], can_edit_labels: true, labels: [label, long]}));
+  await page.setViewportSize({width: 320, height: 844});
+  await page.goto('/project/tenant/jobs/thread-0/story');
+  const panel = page.getByTestId('job-story-header').getByRole('region', {name: 'Thread labels'});
+  const finalChip = panel.locator('.job-label-chip').last();
+  const add = panel.getByRole('button', {name: 'Add label'});
+  const remove = panel.getByRole('button', {name: 'Remove label context'});
+  await immediatelyAfter(add, finalChip);
+  const [firstBox, finalBox, removeBox, addBox] = await Promise.all([
+    panel.locator('.job-label-chip').first().boundingBox(), finalChip.boundingBox(), remove.boundingBox(), add.boundingBox(),
+  ]);
+  expect(finalBox!.y).toBeGreaterThanOrEqual(firstBox!.y + firstBox!.height);
+  expect(removeBox!.x + removeBox!.width).toBeLessThanOrEqual(addBox!.x);
+  expect(addBox!.x + addBox!.width).toBeLessThanOrEqual(320);
+  expect(await page.locator('body').evaluate(body => body.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+for (const state of ['read-only empty', 'read-only labeled', 'unverified']) {
+  test(`${state} header has no mutation controls or label requests on mount`, async ({page, baseURL}) => {
+    const {rows, requests} = await fixture(page, baseURL!, 1);
+    await mockThread(page, () => ({...rows[0], can_edit_labels: state === 'unverified',
+      labels: state === 'read-only labeled' ? [label] : [], labels_projection: state === 'unverified' ? 'unknown' : 'projected'}));
+    await page.goto('/project/tenant/jobs/thread-0/story');
+    const panel = page.getByTestId('job-story-header').getByRole('region', {name: 'Thread labels'});
+    await expect(panel.getByText(state === 'read-only empty' ? 'No labels' : state === 'read-only labeled' ? 'stage=needs-review' : 'Labels unavailable')).toBeVisible();
+    await expect(panel.getByRole('button', {name: /add label|remove label/i})).toHaveCount(0);
+    expect(requests.filter(path => path.endsWith('/labels'))).toHaveLength(0);
   });
 }
 
@@ -174,10 +325,10 @@ test('thread uses recorded versions and refreshes after conflicts and receipts l
   await expect(panel.getByText('stage=needs-review')).toBeVisible();
   await panel.getByRole('button', {name: 'Remove label stage'}).click();
   await expect(panel.getByText('stage=approved-elsewhere')).toBeVisible();
+  await expect(panel.getByRole('button', {name: 'Remove label stage'})).toBeFocused();
   await expect(panel.getByRole('status')).toContainText('The label changed');
   expect(mutations).toHaveLength(1);
   expect(detailReads).toBeGreaterThanOrEqual(1);
-  await capture(page, 'thread-conflict');
 
   await panel.getByRole('button', {name: 'Remove label stage'}).click();
   await expect(panel.getByRole('status')).toContainText('Could not confirm');
@@ -186,12 +337,11 @@ test('thread uses recorded versions and refreshes after conflicts and receipts l
   expect(mutations).toHaveLength(2);
   detailUnavailable = false;
   await panel.getByRole('button', {name: 'Refresh labels'}).click();
-  await expect(panel.getByText('No labels')).toBeVisible();
+  await immediatelyAfter(panel.getByRole('button', {name: 'Add label'}), panel.getByLabel('Job status'));
   await panel.getByRole('button', {name: 'Add label'}).click();
   await panel.getByLabel('Key').fill('team');
   await panel.getByLabel('Value').fill('Cortex');
   await panel.getByLabel('Color').selectOption('blue');
-  await capture(page, 'thread-editor');
   await panel.getByRole('button', {name: 'Save label'}).click();
   await expect(panel.getByText('team=Cortex')).toHaveClass(/ant-tag-blue/);
   expect(mutations).toEqual([

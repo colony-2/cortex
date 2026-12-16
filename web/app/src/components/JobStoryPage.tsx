@@ -857,11 +857,12 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
                 {job && <span className="inbox-story-cell" aria-label="Job cell" title={cellLabel(job.cell_name)}>{cellLabel(job.cell_name)}</span>}
                 <Title level={3} className={prompt && !job?.title?.trim() ? 'inbox-prompt-title' : undefined} title={job && threadTitle(job)} style={{ margin: 0 }}>{job ? threadTitle(job) : 'Thread'}</Title>
               </div>
-              {(displayStatus || hasDraft || restartSourcePath) && <div className="inbox-story-meta">
-                {displayStatus && <Tag color={displayStatus.color} aria-label="Job status">{displayStatus.label}</Tag>}
+              {job && <ThreadJobLabels key={dagIdentity} projectId={projectId} jobId={jobId} job={job}
+                statusTag={displayStatus && <Tag color={displayStatus.color} aria-label="Job status">{displayStatus.label}</Tag>}
+                onRefreshLists={() => { if (inbox) inbox.refresh(); else void refreshPendingInputs(); }}>
                 {hasDraft && <Tag color="magenta">Draft</Tag>}
                 {restartSourcePath && <Link className="compact-touch-link" to={restartSourcePath}>Restart source</Link>}
-              </div>}
+              </ThreadJobLabels>}
             </div>
           </div>
           <div className="job-story-actions" role="group" aria-label="Job actions">
@@ -896,9 +897,6 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
             ) : null}
           </div>
         </div>
-
-        {job && <ThreadJobLabels projectId={projectId} jobId={jobId} job={job}
-          onRefreshLists={() => { if (inbox) inbox.refresh(); else void refreshPendingInputs(); }} />}
 
         {!job && (!metadata || metadata.status === 'loading') && <Text role="status" aria-label="Job details loading">Loading job details...</Text>}
         {metadata?.status === 'failed' && <Alert type="warning" showIcon message="Job details unavailable"

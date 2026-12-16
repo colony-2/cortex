@@ -80,6 +80,31 @@ func TestConnectionPrecedenceAndCobraCommands(t *testing.T) {
 	}
 }
 
+func TestReadOnlyJobLabelsFlag(t *testing.T) {
+	for _, flag := range []string{"", "--read-only-job-labels"} {
+		cleanEnv(t)
+		called := false
+		cmd := newCommand(Options{}, func(_ *cobra.Command, cfg cortex.Config) error {
+			called = true
+			if cfg.ReadOnlyJobLabels != (flag != "") {
+				t.Fatalf("ReadOnlyJobLabels = %v for flag %q", cfg.ReadOnlyJobLabels, flag)
+			}
+			return nil
+		})
+		args := []string{"serve", "--jobdb", "http://db:9047"}
+		if flag != "" {
+			args = append(args, flag)
+		}
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if !called {
+			t.Fatal("server was not started")
+		}
+	}
+}
+
 func TestPulseControllerAddress(t *testing.T) {
 	for _, tc := range []struct{ name, env, flag, want string }{
 		{"default", "", "", "http://localhost:8080"},

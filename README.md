@@ -346,11 +346,13 @@ job summaries. Confirmed-empty jobs show no chips or placeholder in the lists.
 when JobDB omits extended metadata. Cortex does not infer a label version from
 an omitted projection.
 
-Label editing is opt-in at the server's trusted authentication boundary. A
-Cortex host integration must supply `Config.AuthorizeJobLabelEdit` to authorize
-the authenticated request for the exact tenant and job. The stock executable
-does not supply an authorizer and serves labels read-only. The display email
-cookie does not grant permission. Only the individual thread has edit controls.
+In the individual job header, use **+** to add a label and **×** on its chip to
+remove it. By default, anyone who can open an eligible, visible job can change
+its labels, including viewers who aren't signed in. To keep labels read-only
+when upgrading, start Cortex with `--read-only-job-labels`. Host integrations
+can also set `Config.AuthorizeJobLabelEdit` to authorize requests for the exact
+tenant and job; the read-only setting overrides it. The display email cookie
+is not authentication. JobDB still authorizes the underlying reads and writes.
 After a conflicting or unconfirmed write, the thread reads the recorded labels
 again; it never automatically resends the edit.
 

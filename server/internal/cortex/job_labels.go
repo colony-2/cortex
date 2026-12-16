@@ -22,7 +22,30 @@ func withVerifiedLabelDisplay(job recipejob.RecipeJob) recipejob.RecipeJob {
 
 func (s *Server) canEditJobLabels(request *http.Request, key jobdb.JobKey) bool {
 	_, hasEditor := s.jobLabels.(jobdb.JobMetadataRuntime)
-	return hasEditor && key.TenantId != "" && key.JobId != "" && s.cfg.AuthorizeJobLabelEdit != nil && s.cfg.AuthorizeJobLabelEdit(request, key)
+	return hasEditor && !s.cfg.ReadOnlyJobLabels && key.TenantId != "" && key.JobId != "" &&
+		(s.cfg.AuthorizeJobLabelEdit == nil || s.cfg.AuthorizeJobLabelEdit(request, key))
+}
+
+func (s *Server) visibleRecipeJobForLabels(request *http.Request, key jobdb.JobKey) error {
+	page, err := recipejob.ListRecipeJobs(request.Context(), s.engine, recipejob.ListRecipeJobsRequest{
+		TenantID: key.TenantId,
+		JobIDs:   []string{key.JobId},
+		Stores:   []jobdb.JobStore{jobdb.JobStoreActive, jobdb.JobStoreArchived},
+		PageSize: 1,
+	})
+	if err != nil {
+		return err
+	}
+	for _, job := range page.Jobs {
+		if job.TenantID == key.TenantId && job.JobID == key.JobId {
+			return nil
+		}
+	}
+	return recipejob.ErrJobNotFound
+}
+
+func (s *Server) labelEditAllowed(request *http.Request, key jobdb.JobKey) bool {
+	return s.canEditJobLabels(request, key) && s.visibleRecipeJobForLabels(request, key) == nil
 }
 
 func (s *Server) handleJobLabel(response http.ResponseWriter, request *http.Request) {
@@ -32,7 +55,11 @@ func (s *Server) handleJobLabel(response http.ResponseWriter, request *http.Requ
 		writeJSON(response, http.StatusForbidden, errorResponse{Code: "job_label_edit_denied", Error: "Not authorized to edit labels on this job."})
 		return
 	}
-	s.requireJob(s.handleVisibleJobLabel)(response, request)
+	if err := s.visibleRecipeJobForLabels(request, key); err != nil {
+		writeError(response, err)
+		return
+	}
+	s.handleVisibleJobLabel(response, request)
 }
 
 func (s *Server) handleVisibleJobLabel(response http.ResponseWriter, request *http.Request) {
