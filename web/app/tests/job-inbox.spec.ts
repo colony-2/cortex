@@ -104,6 +104,53 @@ test.afterEach(async ({ page }) => {
   assistantRequests.delete(page); pageErrors.delete(page);
 });
 
+for (const device of ['desktop', 'mobile'] as const) test.describe(`cell inbox on ${device}`, () => {
+  const mobile = device === 'mobile';
+  test.use({ hasTouch: mobile, isMobile: mobile, viewport: { width: mobile ? 390 : 1440, height: mobile ? 844 : 900 } });
+
+  test('cell configuration shortcut opens that cell’s Config tab', async ({ page }) => {
+    await inboxFixture(page);
+    const cell = cellFixture(mobile ? 'cell-01' : 'platform', 'v2');
+    const destination = `/project/v2/cells/${cell.id}?tab=configs`;
+    await page.route('**/api/projects/v2/admin?*', route => {
+      const params = new URL(route.request().url()).searchParams;
+      expect(params.get('cellId')).toBe(cell.id);
+      expect(params.get('panel')).toBe('configs');
+      return route.fulfill({ json: {
+        revision: 'cell-1', tenantRevision: 'tenant-1', configs: [], git: [], hooks: [], secretReferences: [], secretWrites: false,
+      } });
+    });
+
+    await page.goto('/project/v2/jobs');
+    const gear = page.getByRole('link', { name: 'Cell configuration', exact: true });
+    const filter = page.getByRole('button', { name: 'Filter by status', exact: true });
+    await expect(filter).toBeVisible();
+    await expect(gear).toHaveCount(0);
+
+    await page.goto(`/project/v2/jobs?inbox=cell&cellId=${cell.id}`);
+    await expect(page.getByRole('heading', { name: cell.name, exact: true })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Jobs' }).getByRole('listitem').first()).toBeVisible();
+    await expect(gear).toHaveAttribute('href', destination);
+    await filter.click();
+    const allStatuses = page.getByRole('menuitem', { name: 'All statuses', exact: true });
+    await allStatuses.click();
+    await expect(allStatuses).toBeHidden();
+    if (!mobile) {
+      await filter.focus();
+      await page.keyboard.press('Tab');
+      await expect(gear).toBeFocused();
+      await expect(page.getByRole('tooltip', { name: 'Cell configuration' })).toBeVisible();
+    }
+    await capture(page, `cell-inbox-configuration-gear-${device}`);
+    if (mobile) await gear.tap();
+    else await page.keyboard.press('Enter');
+
+    await expect(page).toHaveURL(destination);
+    await expect(page.getByRole('tab', { name: 'Config', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByText('No settings configured', { exact: true })).toBeVisible();
+  });
+});
+
 test('flat inbox, pending badges, forty cells, Archive and browser-local read state', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await inboxFixture(page);

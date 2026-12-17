@@ -2,9 +2,10 @@ import './JobsListPage.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Checkbox, Dropdown, Empty, Spin, Tag, Tooltip } from 'antd';
-import { FilterOutlined, InboxOutlined, ReloadOutlined, SortAscendingOutlined } from '@ant-design/icons';
+import { FilterOutlined, InboxOutlined, ReloadOutlined, SettingOutlined, SortAscendingOutlined } from '@ant-design/icons';
 import { useJobInbox } from '../hooks/useJobInbox';
 import { useCompact } from '../hooks/useCompact';
+import { cellPath } from '../utils/goalTarget';
 import { formatInboxUpdate, inboxDate, inboxReviewDate, type InboxJob } from '../utils/jobInboxData';
 import { canFilterInbox, inboxFolder, inboxSortOptions, isInInbox, readInboxSort, readInboxStatus, threadTitle, type InboxSelection } from '../utils/jobInbox';
 import { useSavedReviewDrafts } from '../hooks/useReviewDraft';
@@ -97,6 +98,11 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
           }, { replace: true });
         } }}><Button type={statusFilter ? 'default' : 'text'} aria-label={filterLabel ? `Filter by status: ${filterLabel}` : 'Filter by status'}
           icon={<FilterOutlined aria-hidden />}><span>{filterLabel ?? 'Filter'}</span></Button></Dropdown>}
+      {folder === 'cell' && cellId && <Tooltip title="Cell configuration" trigger={['hover', 'focus']}>
+        <Link className="inbox-cell-config" aria-label="Cell configuration" to={`${cellPath(projectId, cellId)}?tab=configs`}>
+          <SettingOutlined aria-hidden />
+        </Link>
+      </Tooltip>}
       </div>
     </div>
     {inbox.error && <Alert type="warning" showIcon message={inbox.loaded ? 'Inbox refresh failed; showing the previous result' : 'Inbox unavailable'} description={inbox.error} action={<Button onClick={inbox.retry}>Retry</Button>} />}

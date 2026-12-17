@@ -73,6 +73,9 @@
 .inbox-list-count { color:#64748b; white-space:nowrap; font-size:12px; }
 .inbox-list-controls { display:flex; align-items:center; gap:4px; margin-inline-start:auto; }
 .inbox-list-controls .ant-btn > span:not(.anticon) { max-width:144px; overflow:hidden; text-overflow:ellipsis; }
+.inbox-cell-config { display:grid; place-items:center; flex:none; width:32px; height:32px; border-radius:6px; color:rgba(0,0,0,.88); font-size:16px; }
+.inbox-cell-config:hover { color:rgba(0,0,0,.88); background:rgba(0,0,0,.06); }
+.inbox-cell-config:focus-visible { outline:2px solid #1677ff; outline-offset:-2px; }
 .inbox-filter-menu .ant-dropdown-menu { max-height:min(60vh, 400px); overflow:auto; }
 .inbox-page { container-type:inline-size; --inbox-cell-width: clamp(165px, 16vw, 172px); }
 .inbox-selection-toolbar {
@@ -197,6 +200,7 @@
  .inbox-navigation-item { min-height:44px; flex-shrink:0; }
  .thread-message > summary,.inbox-history-middle > summary { min-height:44px; }
  .inbox-list-toolbar { padding:8px 14px 14px; flex-wrap:wrap; gap:8px; }
+ .inbox-cell-config { width:44px; height:44px; }
  .inbox-story { padding:12px !important; }
  .inbox-back { width:44px; height:44px; }
  .inbox-story-subject { --inbox-title-size:17px; }
