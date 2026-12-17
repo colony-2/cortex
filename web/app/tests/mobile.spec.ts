@@ -59,8 +59,8 @@ for (const width of [320,390,768,1440]) test(`inbox and Compose fit long content
   for(const name of ['Cancel','Archive']){
     const trigger=page.getByRole('button',{name:`${name} selected`,exact:true});await trigger.click();
     const dialog=page.getByRole('dialog');
-    await expect(dialog.getByRole('button',{name:`${name} ${name === 'Cancel' ? 2 : 3} jobs`,exact:true})).toBeVisible();
-    await dialog.getByRole('button',{name:'Keep jobs'}).click();await expect(trigger).toBeFocused();
+    await expect(dialog.getByRole('button',{name:'Send',exact:true})).toBeVisible();
+    await dialog.getByRole('button',{name:'Close composer'}).click();await expect(trigger).toBeFocused();
   }
   const composer=await openCompose(page,'api');
   await composer.getByLabel('Message',{exact:true}).fill(prompt);
@@ -117,8 +117,8 @@ test.describe('native browser zoom',()=>{
     for(const id of ['one','two','three']) await page.getByRole('checkbox',{name:`Select job ${id}`,exact:true}).check();
     for(const name of ['Cancel','Archive']){
       const trigger=page.getByRole('button',{name:`${name} selected`});await trigger.click();const dialog=page.getByRole('dialog');
-      const confirm=dialog.getByRole('button',{name:`${name} ${name === 'Cancel' ? 2 : 3} jobs`,exact:true});await confirm.scrollIntoViewIfNeeded();await expect(confirm).toBeInViewport({ratio:1});await noOverflow(page);
-      await dialog.getByRole('button',{name:'Keep jobs'}).click();await expect(trigger).toBeFocused();
+      const confirm=dialog.getByRole('button',{name:'Send',exact:true});await confirm.scrollIntoViewIfNeeded();await expect(confirm).toBeInViewport({ratio:1});await noOverflow(page);
+      await dialog.getByRole('button',{name:'Close composer'}).click();await expect(trigger).toBeFocused();
     }
     await page.goto('/project/phone/jobs/one/story');
     const restart=await storyAction(page,'Restart');await restart.click();

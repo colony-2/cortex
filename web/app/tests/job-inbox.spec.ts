@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { authorizeV2, reviewV2BrowserFixture, v2Selected } from './helpers/reviewV2';
 import { cellFixture } from './helpers/cells';
-import { switchProject } from './helpers/inbox';
+import { openCompose, switchProject } from './helpers/inbox';
 import { jobStatusValue } from '../src/utils/jobStatus';
 
 async function dropFiles(target: Locator, ...names: string[]) {
@@ -851,13 +851,14 @@ for (const width of [390, 1440]) test(`archive confirmation uses the correct lay
   const archive = page.getByRole('button', { name: 'Archive selected' });
   await select.check();
   await archive.click();
-  const dialog = page.getByRole('dialog', { name: 'Archive job?' });
+  const dialog = page.getByRole('dialog', { name:'Archive job' });
   await expect(dialog.getByRole('textbox', { name: 'Cancellation message (optional)' })).toBeVisible();
+  await dropFiles(dialog.locator('textarea'), 'not-an-attachment.png');
   await expect(dialog).not.toHaveClass(/zoom-(appear|enter)/);
   if (width < 768) {
     await expect.poll(() => dialog.boundingBox()).toEqual({ x: 0, y: 0, width, height: 844 });
     await expect.poll(() => dialog.locator('.ant-modal-content').boundingBox()).toEqual({ x: 0, y: 0, width, height: 844 });
-    const footer = (await dialog.locator('.ant-modal-footer').boundingBox())!;
+    const footer = (await dialog.locator('footer').boundingBox())!;
     expect(footer.y + footer.height).toBe(844);
   } else {
     const bounds = (await dialog.boundingBox())!;
@@ -865,16 +866,141 @@ for (const width of [390, 1440]) test(`archive confirmation uses the correct lay
     expect(bounds.width).toBeLessThan(width);
     expect(bounds.y).toBeGreaterThan(0);
   }
-  await expect(dialog.getByRole('button', { name: 'Archive job', exact: true })).toBeInViewport();
+  await expect(dialog.getByRole('button', { name: 'Send', exact: true })).toBeInViewport();
   expect(archived).toEqual([]);
-  await capture(page, `archive-${width}-confirmation`);
-  await dialog.getByRole('button', { name: 'Keep jobs' }).click();
+  await dialog.getByRole('textbox').fill('We no longer need this review update.');
+  await capture(page, `single-archive-composer-${width}px`);
+  await dialog.getByRole('button', { name: 'Close composer' }).click();
   await expect(dialog).toHaveCount(0);
   await select.uncheck();
   await page.getByRole('checkbox', { name: 'Select job job-24', exact: true }).check();
   await archive.click();
   await expect.poll(() => archived).toEqual(['job-24']);
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+for (const width of [390, 1440]) test(`Cancel and Archive composers use exact targets and only text at ${width}px`, async ({ page, context }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const fixture = await inboxFixture(page);
+  Object.assign(fixture.jobs[0], { status: 'ACTIVE' });
+  Object.assign(fixture.jobs[1], { status: 'ACTIVE', title: 'Update the release report' });
+  Object.assign(fixture.jobs[24], { completion_status: 'failed_timeout', title: 'Finished validation' });
+  const operations: { method: string; id: string; body: string | null }[] = [];
+  await page.route(/\/jobs\/(one|job-1|job-24)(?:\/cancel)?$/, async route => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.fallback();
+    const id = new URL(request.url()).pathname.split('/')[5];
+    operations.push({ method: request.method(), id, body: request.postData() });
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto('/project/v2/jobs?inbox=all');
+  const select = (id: string) => page.getByRole('checkbox', { name: `Select job ${id}`, exact: true });
+  const dialog = page.getByRole('dialog');
+  const send = dialog.getByRole('button', { name: 'Send', exact: true });
+  const note = dialog.getByRole('textbox', { name: 'Cancellation message (optional)' });
+  const form = dialog.locator('form');
+  const chooseAction = (action: string) => page.getByRole('button', { name: `${action} selected`, exact: true }).click();
+  const noAttachments = async (target: Locator) => {
+    await expect(dialog.locator('input[type=file]')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Attach files' })).toHaveCount(0);
+    await expect(dialog.getByRole('list', { name: 'Attachments' })).toHaveCount(0);
+    await dropFiles(target, 'discard.txt', 'discard.png');
+    expect(await target.evaluate(element => {
+      const data = new DataTransfer();
+      data.items.add(new File(['x'], 'discard.txt', { type: 'text/plain' }));
+      data.items.add(new File(['x'], 'discard.png', { type: 'image/png' }));
+      return !element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    })).toBe(true);
+    await expect(page).toHaveURL(/inbox=all/);
+  };
+  await select('job-24').check();
+  await expect(page.getByRole('button', { name: 'Cancel selected' })).toHaveCount(0);
+  await chooseAction('Archive');
+  await expect(dialog.getByText('archive: Finished validation')).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Close composer' }).click();
+  await select('one').check();
+  await chooseAction('Cancel');
+  await expect(dialog.getByText('platform', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('cancel: Make reviews easier to read')).toBeVisible();
+  await expect(dialog.getByText('1 selected finished job will not be cancelled.')).toBeVisible();
+  await expect(note).toBeFocused();
+  await noAttachments(note);
+  await expect(note).toHaveValue('');
+  await page.evaluate(() => navigator.clipboard.writeText('Two lines\nfrom the clipboard'));
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
+  await expect(note).toHaveValue('Two lines\nfrom the clipboard');
+  await page.keyboard.press('Enter');
+  expect(operations).toHaveLength(0);
+  await note.evaluate(element => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'and only the text');
+    data.setData('text/html', '<img src="file.png">');
+    data.items.add(new File(['pixels'], 'discard.png', { type: 'image/png' }));
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  const reason = 'Two lines\nfrom the clipboard\nand only the text';
+  await expect(note).toHaveValue(reason);
+  await capture(page, `mixed-selection-single-cancel-${width}px`);
+  await page.keyboard.press('Control+Enter');
+  await expect(dialog).toHaveCount(0);
+  expect(operations).toEqual([{ method: 'POST', id: 'one', body: JSON.stringify({ reason }) }]);
+  const cancellationReceipt = page.getByText('Cancellation requested for 1 job', { exact: true });
+  await expect(cancellationReceipt).toBeVisible();
+  await expect(cancellationReceipt).toHaveCount(0);
+
+  await select('one').check();
+  await select('job-1').check();
+  await chooseAction('Cancel');
+  const cancelTargets = dialog.getByRole('list', { name: 'Jobs to cancel' });
+  await expect(cancelTargets.locator('small')).toHaveText(['job-1', 'one']);
+  await expect(note).toHaveCount(0);
+  await noAttachments(form);
+  await capture(page, `bulk-cancel-composer-${width}px`);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cancel selected' })).toBeFocused();
+
+  await chooseAction('Archive');
+  const archiveTargets = dialog.getByRole('list', { name: 'Jobs to archive' });
+  await expect(archiveTargets.locator('small')).toHaveText(['job-24', 'job-1', 'one']);
+  await expect(note).toHaveCount(0);
+  await expect(send).toBeInViewport();
+  await noAttachments(form);
+  await capture(page, `bulk-archive-composer-${width}px`);
+  await page.keyboard.press('Meta+Enter');
+  await expect(dialog).toHaveCount(0);
+  expect(operations.slice(1).sort((left, right) => left.id.localeCompare(right.id))).toEqual(
+    ['job-1', 'job-24', 'one'].map(id => ({ method: 'DELETE', id, body: null })),
+  );
+  expect(fixture.submissions).toHaveLength(0);
+  const message = await openCompose(page, 'platform');
+  await message.getByLabel('Subject', { exact: true }).fill('Send ordinary attachments');
+  const messageBody = message.getByRole('textbox', { name: 'Message', exact: true });
+  await messageBody.click();
+  await page.keyboard.insertText('An ordinary New Message');
+  await message.getByLabel('Job attachments').setInputFiles({ name: 'picked.txt', mimeType: 'text/plain', buffer: Buffer.from('picked') });
+  await dropFiles(messageBody, 'dropped.txt');
+  await messageBody.evaluate(element => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 24;
+    canvas.height = 16;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = 'royalblue';
+    context.fillRect(0, 0, 24, 16);
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), char => char.charCodeAt(0))], 'diagram.png', { type: 'image/png' }));
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  const attachments = message.getByRole('list', { name: 'Attachments' });
+  await expect(attachments.getByRole('listitem')).toHaveCount(2);
+  const files = await attachments.locator('li > span:not(.anticon)').allTextContents();
+  expect(files).toEqual(['picked.txt', 'dropped.txt']);
+  await expect(messageBody.locator('img')).toBeVisible();
+  await message.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('Message sent', { exact: true })).toBeVisible();
+  expect(fixture.submittedFilenames).toEqual([[...files, expect.stringMatching(/^pasted-.*\.png$/)]]);
 });
 
 test('attachment drops in New message follow picker validation and survive draft restore', async ({ page }) => {

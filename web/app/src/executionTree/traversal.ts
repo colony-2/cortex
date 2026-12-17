@@ -72,7 +72,10 @@ export class Traversal {
     let cursor=node.parent_job_id;const seen=new Set([node.job_id]);
     while(cursor){if(seen.has(cursor)){this.state.blocked.add(node.job_id);this.warning(`Cycle boundary: ${node.job_id}`);return false;}seen.add(cursor);cursor=this.state.nodes.get(cursor)?.parent_job_id;}
     if(!this.ensure(node.job_id))return false;
-    this.state.nodes.set(node.job_id,node);this.freshSummaries.add(node.job_id);this.state.summaries.delete(node.job_id);
+    const cancellationFromExactRead = parent!==undefined && node.completion_status==='cancelled' && !node.cancellation
+      ? old?.cancellation : undefined;
+    this.state.nodes.set(node.job_id,cancellationFromExactRead ? {...node,cancellation:cancellationFromExactRead} : node);
+    this.freshSummaries.add(node.job_id);this.state.summaries.delete(node.job_id);
     if(!this.state.branches.has(node.job_id))this.state.branches.set(node.job_id,branch());
     if(!this.state.waits.has(node.job_id))this.state.waits.set(node.job_id,{...branch(),observation:emptyWait(),staged:[],legacyAdded:false});
     if(node.recipe_parent_job_id&&node.recipe_parent_job_id!==node.parent_job_id)this.warning(`Recipe attribution differs from runtime parent: ${node.job_id}`);

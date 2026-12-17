@@ -11,7 +11,7 @@ import { canFilterInbox, inboxFolder, inboxSortOptions, isInInbox, readInboxSort
 import { useSavedReviewDrafts } from '../hooks/useReviewDraft';
 import { canArchiveImmediately, isFinishedJob, jobStatus, jobStatusOptions, jobStatusPresentation, jobStatusValue } from '../utils/jobStatus';
 import { matchesSearchTerms, searchTerms } from '../utils/searchTerms';
-import JobActionDialog, { type JobAction } from './JobActionDialog';
+import JobActionDialog, { type JobAction, type JobActionTarget } from './JobActionDialog';
 import CopyJobId from './CopyJobId';
 import JobExecutionRequirements from './JobExecutionRequirements';
 import { JobLabelChips } from './JobLabels';
@@ -28,7 +28,7 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
   useEffect(() => {
     if (location.state?.focusJobsHeading) heading.current?.focus({ preventScroll: true });
   }, [location.key, location.state]);
-  const [operation, setOperation] = useState<{action: JobAction; ids: string[]; job?: InboxJob}>();
+  const [operation, setOperation] = useState<{action: JobAction; ids: string[]; job?: InboxJob; targets: JobActionTarget[]; excluded: number; immediate: boolean}>();
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const folder = inboxFolder(params.get('inbox')), cellId = params.get('cellId');
   const draftJobs = new Set(useSavedReviewDrafts(projectId).map(draft => draft.job));
@@ -73,6 +73,12 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
   }, [inbox.jobs, inbox.counts.status, pendingByJob, folder, cellId, search, sort, statusFilter]);
   const selectedJobs = rows.filter(({ job }) => selected.has(job.job_id)).map(({ job }) => job);
   const cancellable = selectedJobs.filter(job => !isFinishedJob(job));
+  const openAction = (action: JobAction, jobs = action === 'cancel' ? cancellable : selectedJobs) => {
+    const ids = jobs.map(job => job.job_id);
+    const targets = jobs.map(job => ({ id: job.job_id, title: threadTitle(job), status: jobStatus(job, !job.inboxArchived && pendingByJob.has(job.job_id)).label }));
+    setOperation({ action, ids, targets, job: jobs.length === 1 ? jobs[0] : undefined,
+      excluded: action === 'cancel' ? selectedJobs.length - jobs.length : 0, immediate: action === 'archive' && canArchiveImmediately(ids, jobs) });
+  };
   const selectJobs = (mode: InboxSelectionMode) => {
     const matching = mode === 'all' ? rows : mode === 'none' ? [] : rows.filter(({ job }) => isFinishedJob(job) === (mode === 'finished'));
     setSelected(new Set(matching.map(({ job }) => job.job_id)));
@@ -111,10 +117,10 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
       {!selectedJobs.length || folder === 'archive'
         ? <Button type="text" icon={<ReloadOutlined />} aria-label="Refresh inbox" loading={inbox.loading} onClick={inbox.refresh} />
         : <>
-          {cancellable.length > 0 && <Button type="text" aria-label="Cancel selected" disabled={!!operation} onClick={() => setOperation({ action: 'cancel', ids: cancellable.map(job => job.job_id) })}>
+          {cancellable.length > 0 && <Button type="text" aria-label="Cancel selected" disabled={!!operation} onClick={() => openAction('cancel')}>
             <span>Cancel<span className="inbox-action-suffix"> selected</span></span>
           </Button>}
-          <Button type="text" aria-label="Archive selected" disabled={!!operation} onClick={() => setOperation({ action: 'archive', ids: selectedJobs.map(job => job.job_id), job: selectedJobs.length === 1 ? selectedJobs[0] : undefined })}>
+          <Button type="text" aria-label="Archive selected" disabled={!!operation} onClick={() => openAction('archive')}>
             <span>Archive<span className="inbox-action-suffix"> selected</span></span>
           </Button>
         </>}
@@ -155,7 +161,7 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
             </div>
             {!compact && <div className="inbox-row-actions">
               <CopyJobId jobId={job.job_id} title={null} compact />
-              {!job.inboxArchived && <Tooltip title="Archive"><Button size="small" type="text" aria-label={`Archive job ${job.job_id}`} icon={<InboxOutlined aria-hidden />} onClick={() => setOperation({action:'archive', ids:[job.job_id], job})} /></Tooltip>}
+              {!job.inboxArchived && <Tooltip title="Archive"><Button size="small" type="text" aria-label={`Archive job ${job.job_id}`} icon={<InboxOutlined aria-hidden />} onClick={() => openAction('archive', [job])} /></Tooltip>}
             </div>}
           </li>;
         })}
@@ -165,7 +171,8 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
       </div>}
       {!inbox.loading && !inbox.nextPageToken && !rows.length && <Empty description={inbox.error ? 'Jobs could not be loaded' : reviewsUnavailable ? 'Review requests unavailable' : search ? 'No jobs match this search' : 'No jobs in this inbox'} />}
     </Spin>
-    {operation && <JobActionDialog projectId={projectId} action={operation.action} jobIds={operation.ids} job={operation.job} immediate={operation.action==='archive' && canArchiveImmediately(operation.ids,inbox.jobs)} onClose={() => setOperation(undefined)} onComplete={succeeded => {
+    {operation && <JobActionDialog projectId={projectId} action={operation.action} jobIds={operation.ids} job={operation.job}
+      targets={operation.targets} excluded={operation.excluded} immediate={operation.immediate} onClose={() => setOperation(undefined)} onComplete={succeeded => {
       setSelected(previous => {
         const next = new Set(previous);
         succeeded.forEach(id => next.delete(id));

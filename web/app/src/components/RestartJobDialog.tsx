@@ -3,10 +3,10 @@ import { Alert, Button, Card, Empty, Input, List, Modal, Select, Space, Switch, 
 import { Link, useNavigate } from 'react-router-dom';
 import { API_BASE, getRestartPoints, parseJobJSON, stringifyJobJSON, type RestartContext, type RestartScope } from '@colony2/shared';
 import RestartContextPreview from './RestartContextPreview';
-import JobActionDialog from './JobActionDialog';
+import JobActionDialog, { type JobActionJob } from './JobActionDialog';
 import { buildContextPatch, type PatchLine, type ScopePatchLine } from '../utils/restartPatch';
 import type { StoryNode } from '../utils/storyTree';
-import { confirmsRecoveryCompletion, type JobStatusInput } from '../utils/jobStatus';
+import { confirmsRecoveryCompletion } from '../utils/jobStatus';
 import { createRequestId as newId } from '@colony2/shared/cellProtocol';
 import dayjs from 'dayjs';
 
@@ -33,7 +33,7 @@ function readSavedRestart(key: string): SavedRestart | 'stale' | null {
 }
 
 export default function RestartJobDialog({ projectId, jobId, node: restartNode, job, returnTo, filterSearch = '', sourceError, onRefresh, onClose }: {
-  projectId: string; jobId: string; node?: StoryNode | null; job?: JobStatusInput; returnTo?: string; filterSearch?: string; sourceError?: string;
+  projectId: string; jobId: string; node?: StoryNode | null; job?: JobActionJob; returnTo?: string; filterSearch?: string; sourceError?: string;
   onRefresh?: () => Promise<unknown>; onClose: () => void;
 }) {
   const trigger = useRef(document.activeElement as HTMLElement | null);

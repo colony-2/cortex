@@ -1074,18 +1074,18 @@ it('keeps story cancellation confirmed by default and retries only after an expl
   let dialog = screen.getByRole('dialog');
   await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
   expect(changes).toEqual([]);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Keep jobs', exact: true }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close composer', exact: true }));
   await waitFor(() => expect(trigger).toHaveFocus());
   expect(changes).toEqual([]);
   fireEvent.click(trigger);
   dialog = screen.getByRole('dialog');
   await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel job', exact: true }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Send', exact: true }));
   await within(dialog).findByText(/Cancellation unavailable/);
-  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel job', exact: true })).toBeEnabled());
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Send', exact: true })).toBeEnabled());
   expect(changes).toEqual(['/api/projects/tenant/jobs/job/cancel']);
   fail = false;
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel job', exact: true }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Send', exact: true }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(changes).toEqual(['/api/projects/tenant/jobs/job/cancel', '/api/projects/tenant/jobs/job/cancel']);
   expect(trigger).toBeDisabled();
@@ -1640,7 +1640,7 @@ it('STP-013 does not retrieve hidden Steps when cancellation started there compl
   requests.mockImplementation(async (_url: string, init?: RequestInit) =>
     init?.method === 'POST' ? completion.promise : { ok: true, json: async () => story });
   fireEvent.click(screen.getByRole('button', { name: 'Cancel job', exact: true }));
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel job', exact: true }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send', exact: true }));
   fireEvent.click(screen.getByRole('tab', { name: 'Thread', exact: true }));
   await act(async () => completion.resolve({ ok: true, status: 204 } as Response));
   expect(requests.mock.calls.filter(([url]) => String(url).endsWith('/story'))).toHaveLength(1);
@@ -1917,7 +1917,7 @@ it('AR-004 keeps unfinished jobs when confirmation is dismissed', async () => {
   vi.mocked(getJob).mockResolvedValue(metadata({ status: 'RUNNING', store: 'ACTIVE' }));
   const { requests } = mountArchive();
   await startArchive();
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Keep jobs' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close composer' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(requests).not.toHaveBeenCalled();
   expect(screen.getByTestId('archive-location')).toHaveTextContent('/project/tenant/jobs/job/story');
@@ -1953,7 +1953,7 @@ it.each(['network', 404, 501, 503])('AR-009 retains the story and retry after ar
   expect(screen.getByText('Archive unavailable', { exact: false })).toBeVisible();
   expect(screen.getByTestId('archive-location')).toHaveTextContent('/project/tenant/jobs/job/story');
   expect(screen.queryByText('Archived 1 job')).toBeNull();
-  const retry = within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive job', exact: true });
+  const retry = within(screen.getByRole('dialog')).getByRole('button', { name: 'Send', exact: true });
   await waitFor(() => expect(retry).not.toHaveClass('ant-btn-loading'));
   expect(archiveWrites).toHaveBeenCalledTimes(1);
   fireEvent.click(retry);
@@ -2012,13 +2012,13 @@ it('AR-002,010,011 retains accepted cancellation on failure and returns to Goals
   fireEvent.click(screen.getByRole('button',{name:'Archive',exact:true}));
   const dialog=screen.getByRole('dialog');
   fireEvent.change(within(dialog).getByLabelText('Cancellation message (optional)'),{target:{value:'Keep this message'}});
-  fireEvent.click(within(dialog).getByRole('button',{name:'Archive job',exact:true}));
+  fireEvent.click(within(dialog).getByRole('button',{name: 'Send',exact:true}));
   await screen.findByText(/only archiving remains/);
   expect(within(dialog).getByLabelText('Cancellation message (optional)')).toBeDisabled();
   expect(screen.getByTestId('archive-location')).toHaveTextContent('/project/tenant/jobs/job/story');
   expect(screen.queryByText('Archived 1 job')).toBeNull();
   const before=vi.mocked(getJob).mock.calls.length;
-  const retry = within(dialog).getByRole('button',{name:'Archive job',exact:true});
+  const retry = within(dialog).getByRole('button',{name: 'Send',exact:true});
   await waitFor(() => expect(retry).not.toHaveClass('ant-btn-loading'));
   fireEvent.click(retry);
   await expectArchived();
@@ -2045,7 +2045,7 @@ it.each(['restart','archive'].flatMap(action=>['job','tenant'].flatMap(change=>[
     fireEvent.mouseDown(await within(dialog).findByRole('combobox',{name:'Restart point'}));
     fireEvent.click(screen.getByText(/Recorded point · Chapter/));
   }
-  fireEvent.click(within(dialog).getByRole('button',{name:action==='restart'?'Restart':'Archive job',exact:true}));
+  fireEvent.click(within(dialog).getByRole('button',{name:action==='restart'?'Restart':'Send',exact:true}));
   await waitFor(()=>expect(requests.mock.calls.filter(([,init])=>init?.method)).toHaveLength(1));
   fireEvent.click(screen.getByRole('button',{name:'Switch identity'}));
   await screen.findByRole('region',{name:'Job prompt'});
@@ -2154,8 +2154,8 @@ describe('C1 source recovery',()=>{
     const pending=deferred<void>();vi.mocked(cancelJob).mockReturnValue(pending.promise);
     const {dialog,postCalls}=await recoveryDialog();
     fireEvent.click(within(dialog).getByRole('button',{name:'Cancel source'}));
-    const confirmation=(await screen.findByText('Cancel job?')).closest('[role=dialog]') as HTMLElement;
-    fireEvent.click(within(confirmation).getByRole('button',{name:'Cancel job',exact:true}));
+    const confirmation=(await screen.findByLabelText('Cancellation message (optional)')).closest('[role=dialog]') as HTMLElement;
+    fireEvent.click(within(confirmation).getByRole('button',{name: 'Send',exact:true}));
     expect(within(dialog).getByRole('button',{name:'Restart',exact:true})).toBeEnabled();
     expect(within(dialog).getByRole('button',{name:'Refresh source'})).toBeDisabled();
     await act(async()=>pending.resolve());
@@ -2222,10 +2222,10 @@ describe('C1 source recovery',()=>{
     await within(dialog).findByText('Restart failed');
     const saved=sessionStorage.getItem('json-patch-v2:cortex:restart:tenant:job');
     fireEvent.click(within(dialog).getByRole('button',{name:'Cancel source'}));
-    const confirmation=(await screen.findByText('Cancel job?')).closest('[role=dialog]') as HTMLElement;
+    const confirmation=(await screen.findByLabelText('Cancellation message (optional)')).closest('[role=dialog]') as HTMLElement;
     expect(within(confirmation).getByText('job',{exact:true})).toBeVisible();
     expect(cancelJob).not.toHaveBeenCalled();
-    fireEvent.click(within(confirmation).getByRole('button',{name:'Cancel job',exact:true}));
+    fireEvent.click(within(confirmation).getByRole('button',{name: 'Send',exact:true}));
     await within(dialog).findByText('Cancellation requested for this source');
     expect(cancelJob).toHaveBeenCalledExactlyOnceWith('tenant','job',expect.any(String));
     expect(postCalls()).toHaveLength(1);
@@ -2249,9 +2249,10 @@ describe('C1 source recovery',()=>{
     await recoveryPatch(dialog);
     fireEvent.click(within(dialog).getByRole('button',{name:'Cancel source'}));
     vi.mocked(getJob).mockResolvedValue(metadata({status:'COMPLETED',store:'ACTIVE'}));
-    fireEvent.click(within((await screen.findByText('Cancel job?')).closest('[role=dialog]') as HTMLElement).getByRole('button',{name:'Cancel job',exact:true}));
+    const confirmation=(await screen.findByLabelText('Cancellation message (optional)')).closest('[role=dialog]') as HTMLElement;
+    fireEvent.click(within(confirmation).getByRole('button',{name:'Send',exact:true}));
     await within(dialog).findByText('Source cancellation failed');
-    fireEvent.click(within((await screen.findByText('Cancel failed jobs')).closest('[role=dialog]') as HTMLElement).getAllByRole('button',{name:'Close',exact:true}).at(-1)!);
+    fireEvent.click(within(confirmation).getByRole('button',{name:'Close composer',exact:true}));
     await waitFor(()=>expect(within(dialog).queryByRole('button',{name:'Cancel source'})).toBeNull());
     expect(within(dialog).getByPlaceholderText('e.g. "james@example.com"')).toHaveValue('retained draft');
     expect(within(dialog).getByRole('button',{name:'Restart',exact:true})).toBeEnabled();
@@ -2334,8 +2335,8 @@ it.each(['job','tenant'].flatMap(change=>['success','failure'].map(outcome=>({ch
  const pending=deferred<void>();vi.mocked(cancelJob).mockReturnValue(pending.promise);
  const {dialog,postCalls}=await recoveryDialog();
  fireEvent.click(within(dialog).getByRole('button',{name:'Cancel source'}));
- const confirmation=(await screen.findByText('Cancel job?')).closest('[role=dialog]') as HTMLElement;
- fireEvent.click(within(confirmation).getByRole('button',{name:'Cancel job',exact:true}));
+ const confirmation=(await screen.findByLabelText('Cancellation message (optional)')).closest('[role=dialog]') as HTMLElement;
+ fireEvent.click(within(confirmation).getByRole('button',{name: 'Send',exact:true}));
  cleanup();
  const tenant=change==='tenant'?'other':'tenant',id=change==='job'?'other':'job';
  vi.mocked(getJob).mockResolvedValue(metadata({tenant_id:tenant,job_id:id,status:'ACTIVE',store:'ACTIVE'}));
@@ -2392,7 +2393,7 @@ it.each(['job','child'])('refreshes the story header and pending inputs only for
  const before=vi.mocked(getJob).mock.calls.length, inputsBefore=inputState.refresh.mock.calls.length;
  if(selected==='child') fireEvent.click(screen.getByRole('button',{name:'Child job title · Unknown cell'}));
  fireEvent.click(within(screen.getByRole('complementary',{name:'Selected job details'})).getByRole('button',{name:'Cancel job'}));
- fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Cancel job',exact:true}));
+ fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name: 'Send',exact:true}));
  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
  expect(getJob).toHaveBeenCalledTimes(before+(selected==='job'?1:0));
  expect(inputState.refresh).toHaveBeenCalledTimes(inputsBefore+(selected==='job'?1:0));

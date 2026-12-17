@@ -33,7 +33,7 @@ test(`confirms cancellation and active archive, immediately archives cancelled j
   let dialog = page.getByRole('dialog');
   await expect(dialog.getByText('detail-job', { exact: true })).toBeVisible();
   expect(mutations).toEqual([]);
-  await dialog.getByRole('button', { name: 'Keep jobs' }).click();
+  await dialog.getByRole('button', { name: 'Close composer' }).click();
   expect(mutations).toEqual([]);
   await (await storyAction(page, 'Cancel job')).click();
   const customReason = 'Operator 雪🧪\n<script>window.cancelTextExecuted = true</script>\n' +
@@ -47,16 +47,16 @@ test(`confirms cancellation and active archive, immediately archives cancelled j
   await expect(editor).toHaveValue(oversized);
   await expect(editor).toBeEditable();
   await expect(dialog.getByText(/exceeds 64 KiB, including JSON encoding/)).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Cancel job', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   expect(mutations).toEqual([]);
   expect((await (await request.get(`${base}/detail-job`)).json()).status).toBe('READY');
   await page.screenshot({path:info.outputPath(`cancellation-oversized-${width}.png`)});
   await dialog.getByLabel('Cancellation message (optional)').fill(`  ${customReason}  `);
   await expect(dialog.getByText(/exceeds 64 KiB/)).toHaveCount(0);
-  await expect(dialog.getByRole('button', {name:'Cancel job',exact:true})).toBeEnabled();
+  await expect(dialog.getByRole('button', {name: 'Send',exact:true})).toBeEnabled();
   await editor.evaluate((node:HTMLTextAreaElement)=>{node.setSelectionRange(0,0);node.scrollTop=0;});
   await page.screenshot({path:info.outputPath(`cancellation-long-${width}.png`),animations:'disabled'});
-  await dialog.getByRole('button', { name: 'Cancel job', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   expect((await (await request.get(`${base}/detail-job`)).json())).toMatchObject({status:'CANCELLED', completion_detail:customReason.trim()});
   await page.reload();
@@ -69,7 +69,7 @@ test(`confirms cancellation and active archive, immediately archives cancelled j
   dialog = page.getByRole('dialog');
   expect(mutations).toEqual([`${base}/detail-job/cancel`]);
   await expect(dialog.getByLabel('Cancellation message (optional)')).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Cancel 2 jobs', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   for (const id of ['bulk-one', 'bulk-two']) {
     expect((await (await request.get(`${base}/${id}`)).json())).toMatchObject({status:'CANCELLED',completion_detail:'Cancelled from Cortex'});
@@ -80,7 +80,7 @@ test(`confirms cancellation and active archive, immediately archives cancelled j
   await page.getByRole('checkbox', { name: 'Select job untouched', exact: true }).check();
   await page.getByRole('button', { name: 'Archive selected' }).click();
   await expect(dialog.getByText(/History and artifacts remain available/)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Keep jobs' }).click();
+  await dialog.getByRole('button', { name: 'Close composer' }).click();
   expect((await (await request.get(`${base}?status=all`)).json()).jobs).toHaveLength(4);
   expect(mutations).toHaveLength(3); // Keeping jobs must not send any DELETE.
   await page.getByRole('checkbox', { name: 'Select job untouched', exact: true }).uncheck();
@@ -118,12 +118,12 @@ test(`confirms cancellation and active archive, immediately archives cancelled j
   await page.getByRole('button', { name:'Archive selected' }).click();
   const archiveReason = 'Archive 雪🧪\n' + 'The replacement run will use a fresh environment. Keep this run’s history available for reference.\n'.repeat(65);
   await dialog.getByLabel('Cancellation message (optional)').fill(oversized);
-  await expect(dialog.getByRole('button', {name:'Archive job',exact:true})).toBeDisabled();
+  await expect(dialog.getByRole('button', {name: 'Send',exact:true})).toBeDisabled();
   await expect(dialog.getByLabel('Cancellation message (optional)')).toHaveValue(oversized);
   await dialog.getByLabel('Cancellation message (optional)').fill(`  ${archiveReason}  `);
-  await expect(dialog.getByRole('button', {name:'Archive job',exact:true})).toBeEnabled();
+  await expect(dialog.getByRole('button', {name: 'Send',exact:true})).toBeEnabled();
   await page.screenshot({path:info.outputPath(`archive-long-${width}.png`),animations:'disabled'});
-  await dialog.getByRole('button', { name:'Archive job', exact:true }).click();
+  await dialog.getByRole('button', { name: 'Send', exact:true }).click();
   await expect(dialog).not.toBeVisible();
   await expect(page.getByRole('checkbox', { name:'Select job untouched', exact:true })).toHaveCount(0);
   await page.reload();
@@ -136,6 +136,10 @@ test(`confirms cancellation and active archive, immediately archives cancelled j
   const completion = page.getByRole('region', { name: 'Job completion' });
   await expect(completion.getByText('Cancelled', { exact: true })).toBeVisible();
   await expect(completion.getByText(archiveReason.trim(), { exact: true })).toBeVisible();
+  await context.addCookies([{ name: 'colony2:user:email', value: 'viewer@example.com', url: baseURL! }]);
+  await page.reload();
+  await expect(completion).toContainText('browser@example.com');
+  await expect(completion.getByText(archiveReason.trim(), { exact: true })).toBeVisible();
   expect((await (await request.get(`${base}/untouched`)).json()).completion_detail).toBe(saved.completion_detail);
 });
 
@@ -146,9 +150,11 @@ test(`confirms cancellation messages for leased archive and terminal race at ${w
   await registerCell(request,tenant);
   const base = `/api/projects/${tenant}/jobs`;
   const leases = new Map<string, {path:string; headers:Record<string,string>}>();
-  for (const id of ['leased','blank','race']) {
+  const jobs = ['leased', 'blank', 'race', 'operator-race'];
+  for (const id of jobs) {
     const submitted = await request.post(base,{data:{cell:'platform',repo:'github.com/cortex-test/platform',job_id:id,recipe:'smoke'}});
     expect(submitted.status(),await submitted.text()).toBe(201);
+    if (id === 'operator-race') continue;
     const backend = `http://127.0.0.1:18082/v1/tenants/${tenant}/jobs/${id}`;
     const acquired = await request.post(`${backend}/lease`,{data:{workerId:'held-browser-fixture',routes:[{jobType:'recipe'}],leaseDuration:'5m'}});
     expect(acquired.ok(),await acquired.text()).toBeTruthy();
@@ -156,8 +162,12 @@ test(`confirms cancellation messages for leased archive and terminal race at ${w
     leases.set(id,{path:`${backend}/leases/${lease.leaseId}`,headers:{'X-JobDB-Lease-Token':lease.leaseToken}});
   }
   await context.addCookies([{name:'colony2:user:email',value:'browser@example.com',url:baseURL!}]);
+  const deletes: { path: string; reason: string }[] = [];
+  page.on('request', outgoing => {
+    if (outgoing.method() === 'DELETE') deletes.push({ path: new URL(outgoing.url()).pathname, reason: outgoing.postDataJSON().reason });
+  });
   await page.goto(`/project/${tenant}/jobs`);
-  for (const id of ['leased','blank','race']) {
+  for (const id of jobs) {
     await page.getByRole('checkbox',{name:`Select job ${id}`,exact:true}).check();
     await page.getByRole('button',{name:'Archive selected'}).click();
     const dialog = page.getByRole('dialog');
@@ -168,17 +178,23 @@ test(`confirms cancellation messages for leased archive and terminal race at ${w
       const lease = leases.get(id)!;
       const complete = await request.post(`${lease.path}/complete`,{headers:lease.headers,data:{status:'success',detail:'completed while confirming',chapter:{ordinal:1,taskType:'recipe',createdAt:new Date().toISOString(),body:{kind:'jobAttemptOutcome',outcome:{kind:'success',output:{ok:true}}},artifacts:[]}}});
       expect(complete.status(),await complete.text()).toBe(204);
+    } else if (id === 'operator-race') {
+      const response = await request.post(`${base}/${id}/cancel`, { data: { reason: 'The first operator note' }, headers: { Cookie: 'colony2:user:email=first@example.com' } });
+      expect(response.status(), await response.text()).toBe(204);
     }
-    await dialog.getByRole('button',{name:'Archive job',exact:true}).click();
+    await dialog.getByRole('button',{name: 'Send',exact:true}).click();
     await expect(dialog).not.toBeVisible();
+    await expect(page.getByText('Archived 1 job', { exact: true })).toBeVisible();
+    expect(deletes.filter(operation => operation.path === `${base}/${id}`)).toEqual([{ path: `${base}/${id}`, reason: reason || 'Cancelled from Cortex' }]);
     await expect(page.getByRole('checkbox',{name:`Select job ${id}`,exact:true})).toHaveCount(0);
     await page.reload();
     const saved = await (await request.get(`${base}/${id}`)).json();
-    expect(saved.completion_detail).toBe(id === 'race' ? 'completed while confirming' : reason || 'Cancelled from Cortex');
+    expect(saved.completion_detail).toBe(id === 'race' ? 'completed while confirming' : id === 'operator-race' ? 'The first operator note' : reason || 'Cancelled from Cortex');
     expect(saved.completion_status).toBe(id === 'race' ? 'success' : 'cancelled');
+    if (id === 'operator-race') expect(saved.cancelled_by).toBe('first@example.com');
   }
   await inboxFolder(page, 'Archive');
-  for (const id of leases.keys()) await expect(page.getByRole('checkbox',{name:`Select job ${id}`,exact:true})).toBeVisible();
+  for (const id of jobs) await expect(page.getByRole('checkbox',{name:`Select job ${id}`,exact:true})).toBeVisible();
 });
 
 }

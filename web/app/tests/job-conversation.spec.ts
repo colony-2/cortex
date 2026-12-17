@@ -781,13 +781,13 @@ test('JS-015,020–023 AR-010,011 Archive retries retain cancellation and return
   await page.goto('/project/demo/jobs/job/story');
   const archive=await storyAction(page, 'Archive'); await archive.click();
   const dialog=page.getByRole('dialog'); await dialog.getByLabel('Cancellation message (optional)').fill('Retain my cancellation');
-  await dialog.getByRole('button',{name:'Archive job',exact:true}).click();
+  await dialog.getByRole('button',{name: 'Send',exact:true}).click();
   await expect(dialog.getByText(/only archiving remains/)).toBeVisible();
   await expect(dialog.getByLabel('Cancellation message (optional)')).toBeDisabled();
   await expect(page).toHaveURL(/\/jobs\/job\/story$/);
   await expect(page.getByText('Archived 1 job',{exact:true})).toHaveCount(0);
   await page.screenshot({path:info.outputPath('archive-retry.png'),animations:'disabled'});
-  await dialog.getByRole('button',{name:'Archive job',exact:true}).click();
+  await dialog.getByRole('button',{name: 'Send',exact:true}).click();
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL('/project/demo/jobs');
   await expect(page.getByRole('heading',{name:'All',exact:true})).toBeVisible();

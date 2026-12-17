@@ -45,6 +45,7 @@ export function InputRequestReader({ projectId, embedded = false, metadata }: In
   const [jobError, setJobError] = useState<string>();
   const [jobRetry, setJobRetry] = useState(0);
   const [jobChecking, setJobChecking] = useState(true);
+  const [job, setJob] = useState<Awaited<ReturnType<typeof getJob>>>();
   const reviews = details?.form.kind === 'review';
   const pageClassName = [reviews && 'review-page', embedded && 'embedded-review'].filter(Boolean).join(' ');
   const loading = jobChecking || selectedInput.loading || selectedInput.discovery.status === 'loading';
@@ -59,8 +60,8 @@ export function InputRequestReader({ projectId, embedded = false, metadata }: In
     let active = true;
     setJobChecking(true); setJobError(undefined);
     if (!jobId) {setJobChecking(false); setJobError('No job ID provided'); return;}
-    getJob(projectId, jobId ?? '').then(() => {
-      if (active) setJobChecking(false);
+    getJob(projectId, jobId).then(detail => {
+      if (active) { setJob(detail); setJobChecking(false); }
     }, error => { if (active) {setJobChecking(false); setJobError(error instanceof Error ? error.message : String(error));} });
     return () => { active = false; };
   }, [projectId, jobId, jobRetry, unified]);
@@ -171,7 +172,7 @@ export function InputRequestReader({ projectId, embedded = false, metadata }: In
           <Button icon={<ArrowLeftOutlined />} onClick={handleCancel} disabled={submitting || cancelling}>
             Back to Reviews
           </Button>
-          {reviews && <CancelJobButton key={`${projectId}/${jobId}`} projectId={projectId} jobId={jobId}
+          {reviews && <CancelJobButton key={`${projectId}/${jobId}`} projectId={projectId} jobId={jobId} job={job}
             disabled={submitting} onBusyChange={busy => { cancelBusy.current = busy; setCancelling(busy); }} onCancelled={handleCancel} />}
         </Space>}
 

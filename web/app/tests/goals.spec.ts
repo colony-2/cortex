@@ -87,7 +87,7 @@ for (const width of [1440, 390]) {
     await (await storyAction(page, 'Archive')).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByLabel('Cancellation message (optional)')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Archive job', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'All', exact: true })).toBeVisible();
     await expect(toast).toHaveCount(1);
     await expect(toast).toBeVisible();
@@ -218,7 +218,7 @@ for (const width of [1440, 390]) {
     const dialog=page.getByRole('dialog');await expect(dialog).toContainText('Try again');
     await expect(page.getByRole('checkbox',{name:'Select job finished',exact:true})).toHaveCount(0);
     await expect(page.getByRole('checkbox',{name:'Select job failed',exact:true})).toBeChecked();
-    fail=false;await dialog.getByRole('button',{name:'Archive job',exact:true}).click();
+    fail=false;await dialog.getByRole('button',{name: 'Send',exact:true}).click();
     await expect(dialog).toHaveCount(0);
     await expect(list.getByRole('listitem')).toHaveCount(1);
     expect(await listTop()).toBe(top);
@@ -226,7 +226,7 @@ for (const width of [1440, 390]) {
     expect(changes.slice(2)).toEqual(['failed']);
     await page.getByRole('checkbox',{name:'Select job ready',exact:true}).check();
     await archive.click();
-    const keepJobs = dialog.getByRole('button', { name: 'Keep jobs', exact: true });
+    const keepJobs = dialog.getByRole('button', { name: 'Close composer', exact: true });
     await expect(keepJobs).toBeInViewport({ ratio: 1 });
     await keepJobs.click();
     await expect(dialog).toHaveCount(0);
@@ -335,7 +335,7 @@ for (const width of [1280, 320, 390]) {
       await page.route(`**/api/projects/copy/jobs/${id}`, route => route.request().method() === 'DELETE'
         ? route.fulfill({ status: 204 }) : route.fulfill({ json: job }));
       await page.getByRole('button', { name: 'Archive selected', exact: true }).click();
-      await page.getByRole('dialog').getByRole('button', { name: 'Archive job', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Send', exact: true }).click();
       const archiveToast = page.locator('.ant-message-notice-content').filter({ hasText: /^Archived 1 job$/ });
       await expect(archiveToast).toHaveCount(1);
       await expect(archiveToast.locator('.ant-message-success')).toHaveText('Archived 1 job');

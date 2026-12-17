@@ -171,6 +171,11 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onCloseGr
   const detail=byID.get(selected),cancellationState=detail&&cancellation.state(detail.job_id);
   const detailStatus=detail&&jobStatus(detail,pending.has(detail.job_id)).label;
   useEffect(()=>{if(visible&&detail)controller?.inspect(detail.job_id);},[selected,detail?.job_id,visible,controller]);
+  const needsCancellationDetail = !!detail && detail.job_type !== 'recipe' && isFinishedJob(detail)
+    && detail.completion_status === 'cancelled' && !detail.cancellation && !cancellationState?.node;
+  useEffect(() => {
+    if (visible && needsCancellationDetail) void cancellation.refresh(selected);
+  }, [selected, visible, needsCancellationDetail]);
   const selectedKey=graph?.key(selected),incoming=graph?[...graph.edges.values()].filter(e=>e.kind==='wait'&&e.target===selectedKey):[];
   const selectRuntime=(id:string)=>{const consumer=graph&&[...graph.edges.values()].find(e=>e.kind==='wait'&&e.target===graph.key(id));if(consumer)previousConsumer.current=graph!.nodes.get(consumer.source)!.id;select(id);setSelectedSearchMatch(previous=>matches.has(id)||previous===id?id:undefined);setPreferredTarget(undefined);if(visible)controller?.inspect(id);};
   useEffect(() => { if (detailEntryJob) select(detailEntryJob); }, [detailEntryJob]);
@@ -255,6 +260,10 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onCloseGr
         {detail&&<>
           {state.summaries.has(selected)&&<div role="status"><p>Previous job summary · {state.summaries.get(selected)?.reason||'awaiting verification'}</p><button disabled={state.loading} onClick={()=>void controller?.retrySummary(selected)}>Retry summary</button></div>}
           <p className="tree-detail-status" role="status">{detailStatus||'Unknown status'}{cancellationState?.archivedFromInbox?' · Archived from inbox':''}</p>
+          {detail.cancellation && <section aria-label="Cancellation details" className="tree-cancellation-details">
+            <h3>Cancellation details</h3>
+            <dl><dt>Sender</dt><dd>{detail.cancellation.sender || 'Unknown'}</dd><dt>Note</dt><dd>{detail.cancellation.note}</dd></dl>
+          </section>}
           {cancellationState?.busy&&<p role="status">Checking job status…</p>}{cancellationState?.unavailable&&<p role="status">Status unavailable</p>}{cancellationState?.notice&&<p role="status">{cancellationState.notice}</p>}{cancellationState?.error&&<p role="alert">{cancellationState.error}</p>}
           {(!isFinishedJob(detail)&&!cancellation.eligible(detail)||cancellationState?.unavailable)&&<Button disabled={cancellationState?.busy} onClick={()=>void cancellation.refresh(detail.job_id)}>Refresh status</Button>}
           <TargetLink tenant={tenant} id={selected} returnTo={returnTo}/>
@@ -281,7 +290,8 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onCloseGr
     {action?.type === 'restart' && <RestartJobDialog key={action.job.job_id} projectId={tenant} jobId={action.job.job_id} job={action.job} onClose={() => setAction(undefined)} />}
     {action?.type === 'archive' && <JobActionDialog projectId={tenant} jobIds={[action.job.job_id]} action="archive" job={action.job} immediate={canArchiveImmediately([action.job.job_id], [action.job])}
       onClose={() => setAction(undefined)} onComplete={() => { inbox?.refresh(); }}
+      focusFallback={() => detailHeading.current?.focus({ preventScroll: true })}
       onSettled={(succeeded, failures) => cancellation.reconcile(action.job.job_id, 'archive', succeeded, failures)} />}
-    {cancellation.target&&<JobActionDialog projectId={cancellation.target.tenant_id} jobIds={[cancellation.target.job_id]} action="cancel" scopeText="Cancel this job? Child jobs already submitted will not be cancelled. Running work may take time to stop, and actions already performed will not be undone." disabled={!cancellation.eligible(cancellation.overlay(cancellation.target))&&!cancellation.state(cancellation.target.job_id)?.busy} onBusyChange={cancellation.busy} onSettled={cancellation.settled} onClose={cancellation.close} onComplete={()=>{}} focusFallback={()=>detailHeading.current?.focus({preventScroll:true})}/>}
+    {cancellation.target&&<JobActionDialog projectId={cancellation.target.tenant_id} jobIds={[cancellation.target.job_id]} job={cancellation.target} action="cancel" scopeText="Child jobs already submitted will not be cancelled. Running work may take time to stop, and actions already performed will not be undone." disabled={!cancellation.eligible(cancellation.overlay(cancellation.target))&&!cancellation.state(cancellation.target.job_id)?.busy} onBusyChange={cancellation.busy} onSettled={cancellation.settled} onClose={cancellation.close} onComplete={()=>{}} focusFallback={()=>detailHeading.current?.focus({preventScroll:true})}/>}
   </section>;
 }

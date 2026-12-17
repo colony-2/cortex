@@ -268,13 +268,13 @@ test.describe('cancel review job', () => {
     await (await storyAction(page, 'Cancel job')).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByText(jobID, { exact: true })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Keep jobs' }).click();
+    await dialog.getByRole('button', { name: 'Close composer' }).click();
     expect(mutations).toEqual([]);
     await expect(feedback).toHaveValue('Keep this draft if I dismiss cancellation.');
     await (await storyAction(page, 'Cancel job')).click();
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith(`/jobs/${jobID}/cancel`) && r.request().method() === 'POST'),
-      dialog.getByRole('button', { name: 'Cancel job', exact: true }).click(),
+      dialog.getByRole('button', { name: 'Send', exact: true }).click(),
     ]);
     expect(response.status()).toBe(204);
     await expect(page.getByRole('region', { name: 'Job completion', exact: true })).toContainText('Cancelled');

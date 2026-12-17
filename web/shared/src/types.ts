@@ -205,6 +205,7 @@ export interface TreeNode {
   created_at?: string;
   updated_at?: string;
   recipe_parent_job_id?: string;
+  cancellation?: { sender?: string; note: string };
 }
 export interface TreeNodeResponse { node: TreeNode; observed_at: string }
 export interface TreeChildrenResponse { nodes: TreeNode[]; next_page_token?: string; observed_at: string }

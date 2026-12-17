@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, cleanup, render as rawRender, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, cleanup, render as rawRender, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { message } from 'antd';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, Link } from 'react-router-dom';
@@ -106,7 +106,7 @@ describe('InputDetailPage - Single Question Flow', () => {
       fireEvent.click(screen.getByRole('button', { name: 'OK', exact: true }));
     } else if (action === 'cancel-job') {
       fireEvent.click(screen.getByRole('button', { name: 'Cancel job', exact: true }));
-      fireEvent.click(screen.getByRole('dialog').querySelector('.ant-modal-footer button.ant-btn-primary')!);
+      fireEvent.click(screen.getByRole('button', { name: 'Send', exact: true }));
     } else fireEvent.click(screen.getByRole('button', { name: action === 'cancel' ? /^Cancel$/ : /Back to Reviews/ }));
     const filters = 'q=foo+bar&cellId=absent&sort=cell&order=descend';
     if (action === 'review') await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(`/project/${projectId}/jobs?${filters}&inbox=reviews`, {replace:true}));
@@ -165,7 +165,7 @@ describe('InputDetailPage - Single Question Flow', () => {
     renderComponent();
     await userEvent.click(await screen.findByRole('button',{name:'Cancel job',exact:true}));
     const dialog = screen.getByRole('dialog');
-    fireEvent.click(dialog.querySelector('.ant-modal-footer button.ant-btn-primary')!);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send', exact: true }));
     await waitFor(()=>expect(screen.getByRole('button',{name:'Approve',exact:true})).toBeDisabled());
     expect(screen.getByRole('button',{name:'Reject',exact:true})).toBeDisabled();
     await waitFor(()=>expect(finish).toBeTypeOf('function'));

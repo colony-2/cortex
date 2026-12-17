@@ -869,7 +869,7 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
             <JobActionIcons graph={`/project/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(jobId)}/story?tab=dag`} graphState={enteringGraphState}
               onRefresh={load} onRestart={() => openRestart()} onArchive={() => setArchiveTarget({job, immediate:canArchiveImmediately([jobId], job ? [job] : [])})}
             >
-              {requestId === null && <CancelJobButton iconOnly projectId={projectId} jobId={jobId}
+              {requestId === null && <CancelJobButton iconOnly projectId={projectId} jobId={jobId} job={job}
                 disabled={!jobId || !!job && !!terminalStatus && isFinishedJob(job)}
                 onCancelled={async () => {
                   if (!alive.current) return;

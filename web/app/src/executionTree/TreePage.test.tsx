@@ -233,7 +233,7 @@ it('cancels the captured child, locks through reconciliation, preserves context 
  // A programmatic selection change while confirmation is open cannot retarget it.
  fireEvent.click(screen.getByRole('button',{name:'Opened title · Unknown cell · Opened job'}));
  exact=true;
- const confirm=within(dialog).getByRole('button',{name:'Cancel job',exact:true});
+ const confirm=within(dialog).getByRole('button',{name: 'Send',exact:true});
  fireEvent.click(confirm);fireEvent.click(confirm);
  await waitFor(()=>expect(getTreeNode).toHaveBeenCalledWith('t','child',expect.any(AbortSignal)));
  expect(cancelJob).toHaveBeenCalledTimes(1);expect(cancelJob).toHaveBeenCalledWith('t','child','chosen reason 雪');
@@ -259,11 +259,11 @@ it('keeps failed cancellation retries tied to the captured job and message', asy
  render(<MemoryRouter><TreeWorkspace tenant="t" entry="child" /></MemoryRouter>);
  fireEvent.click(await screen.findByRole('button',{name:'Cancel job'}));
  const dialog=screen.getByRole('dialog');fireEvent.change(within(dialog).getByRole('textbox'),{target:{value:'saved message'}});
- fireEvent.click(within(dialog).getByRole('button',{name:'Cancel job',exact:true}));
+ fireEvent.click(within(dialog).getByRole('button',{name: 'Send',exact:true}));
  await screen.findByText('1 job operation failed');
- await waitFor(()=>expect(within(dialog).getByRole('button',{name:'Cancel job',exact:true})).toBeEnabled());
+ await waitFor(()=>expect(within(dialog).getByRole('button',{name: 'Send',exact:true})).toBeEnabled());
  expect(within(dialog).getByRole('textbox')).toHaveValue('saved message');
- fireEvent.click(within(dialog).getByRole('button',{name:'Cancel job',exact:true}));
+ fireEvent.click(within(dialog).getByRole('button',{name: 'Send',exact:true}));
  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
  expect(cancelJob).toHaveBeenNthCalledWith(2,'t','child','saved message');
  expect(screen.getByRole('complementary')).toHaveTextContent('Cancellation requested');
@@ -332,7 +332,7 @@ it('DU09 cancellation of a selected external wait job updates its card and detai
  vi.mocked(getTreeWaits).mockImplementation(async(tenant,id)=>({consumer:{tenant_id:tenant,job_id:id},waits:id==='entry'?[{jobKey:{tenantId:tenant,jobId:id},waitId:'w',state:'PENDING',dependencies:[{target:{jobId:'target'},condition:'complete',state:'PENDING'}]}]:[],issues:[],observed_at:at,consumer_snapshot:{state:'available',observed_at:at,status:'READY'}}));
  render(<MemoryRouter><TreeWorkspace tenant="t" entry="entry"/></MemoryRouter>);
  const card=await screen.findByRole('button',{name:'External dependency · Unknown cell'});fireEvent.click(card);fireEvent.click(screen.getByRole('button',{name:'Cancel job'}));
- const dialog=screen.getByRole('dialog');expect(dialog).toHaveTextContent('Job: target');fireEvent.click(within(dialog).getByRole('button',{name:'Cancel job',exact:true}));
+ const dialog=screen.getByRole('dialog');expect(dialog).toHaveTextContent('Job: target');fireEvent.click(within(dialog).getByRole('button',{name: 'Send',exact:true}));
  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());expect(cancelJob).toHaveBeenCalledWith('t','target','Cancelled from Cortex');expect(card).toHaveTextContent('Succeeded');expect(screen.getByRole('complementary')).toHaveTextContent('Succeeded');expect(document.querySelectorAll('.tree-card')).toHaveLength(2);
 });
 

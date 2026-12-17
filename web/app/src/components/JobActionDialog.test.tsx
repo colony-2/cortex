@@ -27,16 +27,16 @@ const confirm = async (name: string) => {
 
 it.each(['cancel', 'archive'] as const)('retains a single %s message across failure and sends normalized Unicode', async action => {
   const mutation = action === 'cancel' ? cancelJob : archiveJob;
-  vi.mocked(mutation).mockRejectedValueOnce(new Error('retry'));
+  vi.mocked(mutation).mockRejectedValueOnce(new APIError('retry', 403));
   const completed = vi.fn();
   render(<JobActionDialog projectId="tenant" jobIds={['one']} job={ready} action={action} onClose={vi.fn()} onComplete={completed} />);
   expect(mutation).not.toHaveBeenCalled();
   fireEvent.change(field(), { target: { value: '  雪🧪\n<script>text</script>  ' } });
-  await confirm(action === 'cancel' ? 'Cancel job' : 'Archive job');
+  await confirm('Send');
   await screen.findByText('1 job operation failed');
   expect(field()).toHaveValue('  雪🧪\n<script>text</script>  ');
   expect(field()).toBeEnabled();
-  await confirm(action === 'cancel' ? 'Cancel job' : 'Archive job');
+  await confirm('Send');
   await waitFor(() => expect(completed).toHaveBeenCalledWith(['one']));
   expect(mutation).toHaveBeenNthCalledWith(2, 'tenant', 'one', '雪🧪\n<script>text</script>');
 });
@@ -45,12 +45,31 @@ it('locks the accepted text and explains archive-only retries', async () => {
   vi.mocked(archiveJob).mockRejectedValueOnce(new APIError('Cancellation succeeded; archiving failed', 500, 'archive_failed_after_cancel'));
   render(<JobActionDialog projectId="tenant" jobIds={['one']} job={ready} action="archive" onClose={vi.fn()} onComplete={vi.fn()} />);
   fireEvent.change(field(), { target: { value: 'accepted' } });
-  await confirm('Archive job');
+  await confirm('Send');
   await screen.findByText(/only archiving remains/);
   expect(field()).toBeDisabled();
-  await confirm('Archive job');
+  await confirm('Send');
   await waitFor(() => expect(archiveJob).toHaveBeenCalledTimes(2));
   expect(archiveJob).toHaveBeenLastCalledWith('tenant', 'one', 'accepted');
+});
+
+it('keeps a draft after a lost Cancel response even when reconciliation finds cancellation', async () => {
+  vi.mocked(cancelJob).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  const close = vi.fn();
+  const completed = vi.fn();
+  const settled = vi.fn().mockResolvedValue(true);
+  render(<JobActionDialog projectId="tenant" jobIds={['one']} job={ready} action="cancel" onSettled={settled} onClose={close} onComplete={completed} />);
+  fireEvent.change(field(), { target: { value: 'Keep my draft' } });
+  fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true, repeat: true });
+  fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true, isComposing: true });
+  expect(cancelJob).not.toHaveBeenCalled();
+  fireEvent.keyDown(field(), { key: 'Enter', metaKey: true });
+  await screen.findByText(/We couldn’t confirm the cancellation/);
+  expect(field()).toHaveValue('Keep my draft');
+  expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send' })).toBeDisabled();
+  expect(cancelJob).toHaveBeenCalledExactlyOnceWith('tenant', 'one', 'Keep my draft');
+  expect(completed).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
 });
 
 it.each(['cancel', 'archive'] as const)('keeps original bulk %s mode when one failure remains', async action => {
@@ -59,12 +78,12 @@ it.each(['cancel', 'archive'] as const)('keeps original bulk %s mode when one fa
   const completed = vi.fn();
   render(<JobActionDialog projectId="tenant" jobIds={['one','two']} action={action} onClose={vi.fn()} onComplete={completed} />);
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-  await confirm(action === 'cancel' ? 'Cancel 2 jobs' : 'Archive 2 jobs');
+  await confirm('Send');
   await screen.findByText('1 job operation failed');
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   expect(completed).toHaveBeenCalledWith(['one']);
   vi.mocked(mutation).mockResolvedValue();
-  await confirm(action === 'cancel' ? 'Cancel job' : 'Archive job');
+  await confirm('Send');
   await waitFor(() => expect(mutation).toHaveBeenCalledTimes(3));
   expect(mutation).toHaveBeenLastCalledWith('tenant','two',undefined);
 });
@@ -77,13 +96,12 @@ it.each(['cancel', 'archive'] as const)('keeps oversized %s drafts editable and 
   expect(field()).toHaveValue(oversized);
   expect(field()).toBeEnabled();
   expect(screen.getByText(/exceeds 64 KiB, including JSON encoding/)).toBeVisible();
-  const label = action === 'cancel' ? 'Cancel job' : 'Archive job';
-  expect(within(screen.getByRole('dialog')).getByRole('button', { name: label, exact: true })).toBeDisabled();
+  expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   expect(mutation).not.toHaveBeenCalled();
   const corrected = '🧪'.repeat(5000);
   fireEvent.change(field(), { target: { value: corrected } });
   expect(screen.queryByText(/exceeds 64 KiB/)).not.toBeInTheDocument();
-  await confirm(label);
+  await confirm('Send');
   await waitFor(() => expect(mutation).toHaveBeenCalledExactlyOnceWith('tenant', 'one', corrected));
 });
 
@@ -93,7 +111,7 @@ it.each(['cancel', 'archive'] as const)('keeps the complete %s draft editable af
   render(<JobActionDialog projectId="tenant" jobIds={['one']} job={ready} action={action} onClose={vi.fn()} onComplete={vi.fn()} />);
   const text = '雪'.repeat(5000);
   fireEvent.change(field(), { target: { value: text } });
-  await confirm(action === 'cancel' ? 'Cancel job' : 'Archive job');
+  await confirm('Send');
   await screen.findByText(/exceeds 64 KiB/);
   expect(field()).toHaveValue(text);
   expect(field()).toBeEnabled();
@@ -101,7 +119,7 @@ it.each(['cancel', 'archive'] as const)('keeps the complete %s draft editable af
 
 it('uses the explicit default for a blank single unfinished archive', async () => {
   render(<JobActionDialog projectId="tenant" jobIds={['one']} job={ready} action="archive" onClose={vi.fn()} onComplete={vi.fn()} />);
-  fireEvent.change(field(), { target: { value: ' \n ' } }); await confirm('Archive job');
+  fireEvent.change(field(), { target: { value: ' \n ' } }); await confirm('Send');
   await waitFor(() => expect(archiveJob).toHaveBeenCalledWith('tenant','one',DEFAULT_CANCELLATION_REASON));
 });
 
@@ -109,7 +127,7 @@ it('resolves unknown archive status before allowing confirmation and retries fai
   vi.mocked(getJob).mockRejectedValueOnce(new Error('status unavailable'));
   render(<JobActionDialog projectId="tenant" jobIds={['one']} action="archive" onClose={vi.fn()} onComplete={vi.fn()} />);
   await screen.findByText('status unavailable');
-  expect(within(screen.getByRole('dialog')).getByRole('button', { name:'Archive job', exact:true })).toBeDisabled();
+  expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send', exact:true })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name:'Retry status check' }));
   await screen.findByRole('textbox');
   expect(archiveJob).not.toHaveBeenCalled();
@@ -117,14 +135,14 @@ it('resolves unknown archive status before allowing confirmation and retries fai
 
 it('omits reasons for finished archive and retains an existing cancellation message', async () => {
   render(<JobActionDialog projectId="tenant" jobIds={['one']} job={{ ...ready, status:'COMPLETED', store:'ARCHIVED', completion_status:'success' }} action="archive" onClose={vi.fn()} onComplete={vi.fn()} />);
-  expect(screen.queryByRole('textbox')).not.toBeInTheDocument(); await confirm('Archive job');
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument(); await confirm('Send');
   await waitFor(() => expect(archiveJob).toHaveBeenCalledWith('tenant','one',undefined));
 });
 
 it('starts empty on reopen, dismisses without mutation, and restores trigger focus', async () => {
   render(<CancelJobButton projectId="tenant" jobId="one" onCancelled={vi.fn()} />);
   const trigger = screen.getByRole('button', { name:'Cancel job' }); trigger.focus(); fireEvent.click(trigger);
-  fireEvent.change(field(), { target:{value:'discard'} }); await confirm('Keep jobs');
+  fireEvent.change(field(), { target:{value:'discard'} }); await confirm('Close composer');
   await waitFor(() => expect(trigger).toHaveFocus());
   expect(cancelJob).not.toHaveBeenCalled(); fireEvent.click(trigger); expect(field()).toHaveValue('');
 });
@@ -134,12 +152,12 @@ it('locks editing and dismissal during submission and keeps concurrency at five'
   vi.mocked(cancelJob).mockImplementation(() => new Promise(resolve => releases.push(resolve)));
   const close = vi.fn();
   const { unmount } = render(<JobActionDialog projectId="tenant" jobIds={['one']} action="cancel" onClose={close} onComplete={vi.fn()} />);
-  await confirm('Cancel job'); expect(field()).toBeDisabled();
-  expect(screen.getByRole('button',{name:'Keep jobs'})).toBeDisabled();
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Cancel job',exact:true})); expect(cancelJob).toHaveBeenCalledTimes(1);
+  await confirm('Send'); expect(field()).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Close composer'})).toBeDisabled();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name: 'Send',exact:true})); expect(cancelJob).toHaveBeenCalledTimes(1);
   await act(async () => releases.shift()!()); unmount(); vi.mocked(cancelJob).mockClear();
   render(<JobActionDialog projectId="tenant" jobIds={Array.from({length:12},(_,i)=>String(i))} action="cancel" onClose={close} onComplete={vi.fn()} />);
-  await confirm('Cancel 12 jobs'); expect(cancelJob).toHaveBeenCalledTimes(5);
+  await confirm('Send'); expect(cancelJob).toHaveBeenCalledTimes(5);
   await act(async () => releases.splice(0).forEach(resolve => resolve())); expect(cancelJob).toHaveBeenCalledTimes(10);
   await act(async () => releases.splice(0).forEach(resolve => resolve())); expect(cancelJob).toHaveBeenCalledTimes(12);
   await act(async () => releases.splice(0).forEach(resolve => resolve()));
@@ -166,7 +184,7 @@ it.each([true, false])('AR-016 submits archive once during StrictMode replay or 
     render(<StrictMode><JobActionDialog projectId="tenant" jobIds={['one']} job={{ ...ready, status: 'COMPLETED', completion_status: 'success' }}
       action="archive" immediate={immediate} onClose={close} onComplete={completed} /></StrictMode>);
     if (!immediate) {
-      const submit = within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive job', exact: true });
+      const submit = within(screen.getByRole('dialog')).getByRole('button', { name: 'Send', exact: true });
       fireEvent.click(submit);
       fireEvent.click(submit);
     }
@@ -185,7 +203,7 @@ it('CT-23 emits no archive success while pending or after failure', async () => 
   const success = vi.spyOn(message, 'success');
   try {
     render(<JobActionDialog projectId="tenant" jobIds={['one']} job={ready} action="archive" onClose={vi.fn()} onComplete={vi.fn()} />);
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive job', exact: true }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send', exact: true }));
     expect(success).not.toHaveBeenCalled();
     await act(async () => reject(new Error('Archive unavailable')));
     expect(await screen.findByText('Archive unavailable')).toBeVisible();

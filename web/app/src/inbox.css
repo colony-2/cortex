@@ -291,6 +291,28 @@
 .inbox-compose-fields .ant-input:focus,
 .inbox-compose-body .goal-editor-surface:focus,
 .inbox-compose-body .goal-editor-surface [contenteditable]:focus { outline:none; box-shadow:none; }
+.job-action-dialog.ant-modal { top:min(80px, 8vh); padding-bottom:0; }
+.job-action-dialog.ant-modal .ant-modal-content { padding:0; border-radius:12px; }
+.job-action-dialog.ant-modal .ant-modal-body { max-height:none; overflow:visible; }
+.job-action-dialog .ant-modal-header { display:none; }
+.job-action-dialog .inbox-composer:not([hidden]) { border-radius:12px; height:min(520px, calc(var(--composer-height,100dvh) - 12vh)); }
+.job-action-fields { margin:0; }
+.job-action-fields > div { display:grid; grid-template-columns:70px minmax(0,1fr); align-items:baseline; gap:8px; padding:10px 0; border-bottom:1px solid #e4e9f0; }
+.job-action-fields dt,.job-action-fields small,.job-action-help,.job-action-targets small { color:#526174; }
+.job-action-fields dd { margin:0; overflow-wrap:anywhere; }
+.job-action-fields dd > small { display:block; }
+.job-action-body { padding-block:12px; gap:12px; overflow-wrap:anywhere; }
+.job-action-body :is(p,h3) { margin:0; }
+.job-action-body h3 { font-size:14px; }
+.job-action-note { display:grid; gap:6px; }
+.job-action-note label { font-weight:500; }
+.job-action-note textarea { width:100%; box-sizing:border-box; padding:8px; font:inherit; border:1px solid #c5d1e0; border-radius:6px; resize:vertical; }
+.job-action-help { font-size:13px; }
+.job-action-targets { list-style:none; padding:0; margin:4px 0 0; }
+.job-action-targets li { padding:7px 0; border-bottom:1px solid #e4e9f0; }
+.job-action-targets li > div { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:2px 12px; }
+.job-action-dialog footer { border-top:1px solid #e4e9f0; gap:10px; }
+.tree-cancellation-details dd { margin:0 0 8px; white-space:pre-wrap; overflow-wrap:anywhere; }
 @media(max-width:767px) {
  .ant-tooltip.inbox-composer-desktop-tooltip,
  html:has(.inbox-composer.active:not([hidden])) .ant-tooltip.inbox-header-tooltip { display:none; }
@@ -312,25 +334,11 @@
  .inbox-composer footer,.review-reply-footer { padding-bottom:max(12px,env(safe-area-inset-bottom)); }
  .inbox-composer .ant-btn { min-height:44px; min-width:44px; }
  .job-action-dialog-wrap.ant-modal-wrap { overflow:hidden; }
- .job-action-dialog.ant-modal {
-   top:var(--composer-top,0px); width:100% !important; max-width:none; height:var(--composer-height,100dvh);
-   padding:0; margin:0;
- }
- .job-action-dialog.ant-modal .ant-modal-content {
-   display:flex; flex-direction:column; height:var(--composer-height,100dvh); padding:0; border-radius:0; box-shadow:none;
- }
- .job-action-dialog .ant-modal-header { flex:none; margin:0; padding:max(16px,env(safe-area-inset-top)) 60px 16px max(16px,env(safe-area-inset-left)); }
- .job-action-dialog.ant-modal .ant-modal-body {
-   flex:1; min-height:0; max-height:none; overflow:auto; overscroll-behavior:contain;
-   padding:0 max(16px,env(safe-area-inset-right)) 16px max(16px,env(safe-area-inset-left));
- }
- .job-action-dialog .ant-modal-footer {
-   flex:none; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin:0; border-top:1px solid #e5e7eb;
-   padding:12px max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
- }
- .job-action-dialog .ant-modal-footer .ant-btn { min-height:44px; margin-inline-start:0; }
- .job-action-dialog .ant-modal-close { width:44px; height:44px; top:max(8px,env(safe-area-inset-top)); right:max(8px,env(safe-area-inset-right)); }
- .job-action-dialog textarea { font-size:16px; }
+ .job-action-dialog.ant-modal { top:var(--composer-top,0px); width:100% !important; max-width:none; margin:0; }
+ .job-action-dialog.ant-modal .ant-modal-content { border-radius:0; }
+ .job-action-dialog .inbox-composer.active:not([hidden]):not(.minimized) { position:static; height:var(--composer-height,100dvh); border-radius:0; }
+ .job-action-note textarea { font-size:16px; }
+ .job-action-shortcut { display:none; }
 }
 
 @container (max-width: 720px) {

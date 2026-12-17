@@ -15,20 +15,26 @@ import (
 )
 
 type treeNode struct {
-	Title             string          `json:"title,omitempty"`
-	Prompt            string          `json:"prompt,omitempty"`
-	Store             jobdb.JobStore  `json:"store,omitempty"`
-	CancelRequested   bool            `json:"cancel_requested,omitempty"`
-	ArchivedAt        *time.Time      `json:"archived_at,omitempty"`
-	TenantID          string          `json:"tenant_id"`
-	JobID             string          `json:"job_id"`
-	ParentJobID       string          `json:"parent_job_id,omitempty"`
-	JobType           string          `json:"job_type"`
-	Status            jobdb.JobStatus `json:"status"`
-	CompletionStatus  string          `json:"completion_status,omitempty"`
-	Cell              string          `json:"cell,omitempty"`
-	CreatedAt         time.Time       `json:"created_at"`
-	RecipeParentJobID string          `json:"recipe_parent_job_id,omitempty"`
+	Title             string            `json:"title,omitempty"`
+	Prompt            string            `json:"prompt,omitempty"`
+	Store             jobdb.JobStore    `json:"store,omitempty"`
+	CancelRequested   bool              `json:"cancel_requested,omitempty"`
+	ArchivedAt        *time.Time        `json:"archived_at,omitempty"`
+	TenantID          string            `json:"tenant_id"`
+	JobID             string            `json:"job_id"`
+	ParentJobID       string            `json:"parent_job_id,omitempty"`
+	JobType           string            `json:"job_type"`
+	Status            jobdb.JobStatus   `json:"status"`
+	CompletionStatus  string            `json:"completion_status,omitempty"`
+	Cell              string            `json:"cell,omitempty"`
+	CreatedAt         time.Time         `json:"created_at"`
+	RecipeParentJobID string            `json:"recipe_parent_job_id,omitempty"`
+	Cancellation      *treeCancellation `json:"cancellation,omitempty"`
+}
+
+type treeCancellation struct {
+	Sender string `json:"sender,omitempty"`
+	Note   string `json:"note"`
 }
 
 func projectTreeNode(s jobdb.JobSummary) treeNode {
@@ -92,10 +98,15 @@ func (s *Server) handleTreeNode(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, summary := range page.Jobs {
 		if summary.JobKey.TenantId == tenant && summary.JobKey.JobId == id {
+			node := projectTreeNode(summary)
+			if summary.JobType != "recipe" && node.CompletionStatus == "cancelled" && summary.CompletionDetail != "" {
+				sender, note := cancellationMessage(summary.CompletionDetail)
+				node.Cancellation = &treeCancellation{Sender: sender, Note: note}
+			}
 			writeJSON(w, 200, struct {
 				Node       treeNode  `json:"node"`
 				ObservedAt time.Time `json:"observed_at"`
-			}{projectTreeNode(summary), time.Now().UTC()})
+			}{node, time.Now().UTC()})
 			return
 		}
 	}

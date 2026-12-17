@@ -167,7 +167,7 @@ func TestTreeSQLiteHTTPIntegration(t *testing.T) {
 			// DAGUI-034: compare HTTP fields with actual compact SQLite records,
 			// including cancellation and the new identity of both restart paths.
 			cancelled := child(grandParent, "cancelled", "platform")
-			if err := runtime.CancelJob(ctx, jobdb.CancelJobRequest{JobKey: cancelled.JobKey, Reason: "timing contract"}); err != nil {
+			if err := runtime.CancelJob(ctx, jobdb.CancelJobRequest{JobKey: cancelled.JobKey, Reason: cortexCancellationPrefix + "original@example.test\n\ntiming contract"}); err != nil {
 				t.Fatal(err)
 			}
 			for _, id := range []string{"same", "active", "grandchild", "completed", "failed", "cancelled", "direct-restart", "lease-restart"} {
@@ -194,8 +194,40 @@ func TestTreeSQLiteHTTPIntegration(t *testing.T) {
 					t.Fatalf("restart reused prior timing: %+v vs %+v", restarted, original)
 				}
 			}
-			if lookup("cancelled").CompletionStatus != "cancelled" || lookup("cancelled").ArchivedAt == nil {
-				t.Fatal("cancellation must project logical termination")
+			cancelledNode := lookup("cancelled")
+			if cancelledNode.CompletionStatus != "cancelled" || cancelledNode.ArchivedAt == nil || cancelledNode.Cancellation == nil || *cancelledNode.Cancellation != (treeCancellation{Sender: "original@example.test", Note: "timing contract"}) {
+				t.Fatalf("cancellation must project logical termination and original attribution: %+v", cancelledNode)
+			}
+			for _, path := range []string{"a/jobs/missing", "b/jobs/cancelled"} {
+				response, err := http.Get(httpServer.URL + "/projects/" + path + "/tree-node")
+				if err != nil {
+					t.Fatal(err)
+				}
+				response.Body.Close()
+				if response.StatusCode != http.StatusNotFound {
+					t.Fatalf("unexpected detail for %s: %d", path, response.StatusCode)
+				}
+			}
+			response, err = http.Get(httpServer.URL + "/projects/a/jobs/" + cancelledNode.ParentJobID + "/tree-children")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var children struct{ Nodes []treeNode }
+			if err := json.NewDecoder(response.Body).Decode(&children); err != nil {
+				t.Fatal(err)
+			}
+			response.Body.Close()
+			foundCancelled := false
+			for _, node := range children.Nodes {
+				if node.JobID == "cancelled" {
+					foundCancelled = true
+					if node.Cancellation != nil {
+						t.Fatal("discovery must not expose cancellation content")
+					}
+				}
+			}
+			if !foundCancelled {
+				t.Fatal("cancelled node missing from discovery")
 			}
 			var found = map[string]bool{}
 			token := ""

@@ -542,16 +542,20 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
   await page.setViewportSize({width,height:1000});
   const child={...nodes[1],status:width===390?'PENDING_JOBS':'CRASH_CONCERN',archived_at:undefined,store:'ACTIVE',completion_status:'failed_app'};
   let submitted=false, finished=false;
+  let holdReloadListing=false;
+  let releaseReloadListing!:()=>void;
+  const reloadListing=new Promise<void>(resolve=>{releaseReloadListing=resolve;});
   const mutations:{tenant:string;job:string;reason:string}[]=[];
   await page.route('**/jobs/*/tree-node', async r=>{
    const id=new URL(r.request().url()).pathname.split('/').at(-2);
-   const node=id==='middle' ? (finished?{...child,status:'COMPLETED',store:'ARCHIVED',archived_at:'2026-11-12T09:18:42Z',completion_status:'cancelled'}:child) : nodes.find(n=>n.job_id===id);
+   const node=id==='middle' ? (finished?{...child,status:'COMPLETED',store:'ARCHIVED',archived_at:'2026-11-12T09:18:42Z',completion_status:'cancelled',cancellation:{sender:'operator@example.test',note:'Stop selected job'}}:child) : nodes.find(n=>n.job_id===id);
    await r.fulfill({json:{node,observed_at:at}});
   });
   // Listings intentionally keep old status; exact observations must win.
-  await page.route('**/jobs/*/tree-children?*',r=>{
+  await page.route('**/jobs/*/tree-children?*',async r=>{
    const id=new URL(r.request().url()).pathname.split('/').at(-2);
-   return r.fulfill({json:{nodes:nodes.filter(n=>n.parent_job_id===id).map(n=>n.job_id==='middle'?child:n),observed_at:at}});
+   if (holdReloadListing && id==='root') await reloadListing;
+   return r.fulfill({json:{nodes:nodes.filter(n=>n.parent_job_id===id).map(n=>n.job_id==='middle'?(finished?{...child,status:'COMPLETED',completion_status:'cancelled'}:child):n),observed_at:at}});
   });
   await page.route('**/jobs/*/cancel',async r=>{
    expect(r.request().method()).toBe('POST');
@@ -584,7 +588,7 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
   if (width === 390) {
    await expect.poll(() => dialog.boundingBox()).toEqual({x:0,y:0,width,height:1000});
    await expect.poll(() => dialog.locator('.ant-modal-content').boundingBox()).toEqual({x:0,y:0,width,height:1000});
-   const footer = (await dialog.locator('.ant-modal-footer').boundingBox())!;
+   const footer = (await dialog.locator('footer').boundingBox())!;
    expect(footer.y + footer.height).toBe(1000);
   } else {
    const bounds = (await dialog.boundingBox())!;
@@ -605,13 +609,13 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
    const reason = dialog.getByRole('textbox',{name:'Cancellation message (optional)'});
    await expect(reason).toBeFocused();
    await expect(reason).toBeInViewport();
-   const body = dialog.locator('.ant-modal-body');
+   const body = dialog.locator('.job-action-body');
    expect(await body.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
-   const confirm = (await dialog.getByRole('button',{name:'Cancel job',exact:true}).boundingBox())!;
+   const confirm = (await dialog.getByRole('button',{name: 'Send',exact:true}).boundingBox())!;
    expect(confirm.y + confirm.height).toBeLessThanOrEqual(315);
    expect(confirm.y).toBeGreaterThan(35);
   }
-  await dialog.getByRole('button',{name:'Cancel job',exact:true}).focus();await page.keyboard.press('Enter');
+  await dialog.getByRole('button',{name: 'Send',exact:true}).focus();await page.keyboard.press('Enter');
   await expect(dialog).toHaveCount(0);expect(submitted).toBe(true);
   expect(mutations).toEqual([{tenant:'demo',job:'middle',reason:'Stop selected job'}]);
   await expect(details).toContainText('Cancellation requested');
@@ -624,11 +628,12 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
   await expect(card.locator('.tree-branch')).toHaveAttribute('aria-expanded','false');
   if (phone) await expect(card.locator('.tree-card-select')).not.toHaveAttribute('aria-pressed');
   else await expect(card.locator('.tree-card-select')).toHaveAttribute('aria-pressed','true');
-  await capture(page,`cancel-${width}-${route.startsWith('story')?'dag':'tree'}-pending`);
   finished=true;await details.getByRole('button',{name:'Refresh status'}).click();
   await expect(details).toContainText('Cancelled');await expect(card).toContainText('Cancelled');
   await expect(details.getByRole('button',{name:'Refresh status'})).toHaveCount(0);
-  await capture(page,`cancel-${width}-${route.startsWith('story')?'dag':'tree'}-finished`);
+  const cancellation = details.getByRole('region',{name:'Cancellation details'});
+  await expect(cancellation).toContainText('operator@example.test');
+  await expect(cancellation).toContainText('Stop selected job');
   expect(mutations).toHaveLength(1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
   await page.getByRole('button',{name:'Refresh tree'}).click();
@@ -639,6 +644,26 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
    expect(await diagram(page).evaluate(element => [element.scrollLeft,element.scrollTop])).toEqual(diagramScroll);
   }
   await card.locator('.tree-card-select').click();await expect(details).toContainText('Cancelled');
+  if (route === 'tree') {
+   holdReloadListing=phone;
+   const initialCancellation = await (async () => {
+    try {
+     await page.reload();
+     if (!phone) await card.locator('.tree-card-select').click();
+     await expect(cancellation).toContainText('Stop selected job');
+     await expect(cancellation).toContainText('operator@example.test');
+     return phone ? await cancellation.elementHandle() : undefined;
+    } finally {
+     releaseReloadListing();
+    }
+   })();
+   await expect(page.getByText('Discovery finished',{exact:false})).toBeVisible();
+   await expect(cancellation).toContainText('Stop selected job');
+   await expect(cancellation).toContainText('operator@example.test');
+   if (initialCancellation) expect(await initialCancellation.evaluate(element=>element.isConnected)).toBe(true);
+   await cancellation.scrollIntoViewIfNeeded();
+   await capture(page, `generic-graph-cancellation-details-${width}px`);
+  }
  });
 }
 
@@ -834,7 +859,7 @@ for (const scenario of ['cancel', 'archive', 'archive-failure', 'header-archive'
    await page.getByRole('group',{name:'Selected job actions'}).getByRole('button',{name:archive ? 'Archive' : 'Cancel job',exact:true}).click();
   }
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button',{name:archive ? 'Archive job' : 'Cancel job',exact:true}).click();
+  await dialog.getByRole('button',{name:'Send',exact:true}).click();
   await expect.poll(() => mutationStarted).toBe(true);
   await checkViewport();
   if (headerSearch) {
@@ -855,7 +880,7 @@ for (const scenario of ['cancel', 'archive', 'archive-failure', 'header-archive'
   statusGate.release();
   if (failed) {
    await expect(dialog).toContainText('Archive retry required');
-   await expect(dialog.getByRole('button',{name:'Archive job',exact:true})).toBeEnabled();
+   await expect(dialog.getByRole('button',{name: 'Send',exact:true})).toBeEnabled();
    if (headerSearchPartialArchive) {
     await expect(page.getByText('0 loaded matches',{exact:true})).toBeVisible();
     await expect(revealedBranch).toHaveCount(1);
@@ -863,7 +888,7 @@ for (const scenario of ['cancel', 'archive', 'archive-failure', 'header-archive'
    await expect(affected.locator('.tree-status')).toHaveText(headerSearchPartialArchive ? 'Cancelled' : 'Cancellation requested');
    await checkViewport();
    await capture(page,headerSearchPartialArchive ? 'large-graph-header-search-partial-archive-retry' : 'large-graph-archive-failed');
-   await dialog.getByRole('button',{name:'Close',exact:true}).filter({hasText:'Close'}).click();
+   await dialog.getByRole('button',{name:'Close composer',exact:true}).click();
   } else {
    await expect(dialog).toHaveCount(0);
    if (statusSearch) {
@@ -926,7 +951,7 @@ test('Graph tab stays in place when header archive precedes initial discovery', 
  await page.getByRole('button',{name:'Zoom in'}).click();
  await page.getByRole('group',{name:'Job actions',exact:true}).getByRole('button',{name:'Archive',exact:true}).click();
  const dialog = page.getByRole('dialog');
- await dialog.getByRole('button',{name:'Archive job',exact:true}).click();
+ await dialog.getByRole('button',{name: 'Send',exact:true}).click();
  await expect(dialog).toHaveCount(0);
  expect(archived).toBe(true);
  releaseInitial();
