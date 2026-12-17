@@ -62,6 +62,7 @@ type Server struct {
 	configuration     jobdb.ConfigurationAdmin
 	cellConfiguration jobdb.CellConfigurationAdmin
 	cellDefaults      jobdb.ConfigurationAdmin
+	nonLeaseConfig    cellConfigClient
 	callerCells       jobdb.CellRuntime
 	callerSubmission  jobworkflow.Engine
 	secretAdmin       secretAdmin

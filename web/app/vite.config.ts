@@ -60,6 +60,6 @@ export default defineConfig({
     env: { VITE_CORTEX_API_BASE: 'http://localhost:8080/api' },
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    exclude: ['tests/**', 'node_modules/**', 'dist/**']
+    exclude: ['tests/**', 'tests-local/**', 'node_modules/**', 'dist/**']
   }
 });

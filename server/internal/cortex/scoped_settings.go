@@ -15,6 +15,24 @@ import (
 
 type callerAuthorization struct{}
 
+type nonLeaseCellConfigAdmission struct{}
+
+type cellConfigClient interface {
+	GetCell(context.Context, jobdb.CellKey) (jobdb.Cell, error)
+	jobdb.CellConfigurationAdmin
+	GetTenantConfiguration(context.Context, string) (jobdb.ConfigurationSnapshot, error)
+}
+
+// NonLeaseCellConfigHandler is for a trusted ingress that already admits tenant
+// settings requests and excludes all lease traffic, including requests without
+// a credential. Do not mount it on a mixed listener or use it as a fallback.
+// The JobDB endpoint must enforce that same admission for cell configuration.
+func (s *Server) NonLeaseCellConfigHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), nonLeaseCellConfigAdmission{}, true)))
+	})
+}
+
 func callerContext(r *http.Request) (context.Context, bool) {
 	authorization := r.Header.Values("Authorization")
 	if len(authorization) != 1 || strings.TrimSpace(authorization[0]) == "" {
@@ -108,31 +126,59 @@ func (s *Server) scopedSettingsTarget(w http.ResponseWriter, r *http.Request) (c
 		writeAdminError(w, jobdb.ErrScopedConfigurationUnsupported)
 		return ctx, jobdb.Cell{}, false
 	}
+	cell, ok := s.settingsCell(w, r, ctx, registry.GetCell)
+	return ctx, cell, ok
+}
+
+func (s *Server) settingsCell(w http.ResponseWriter, r *http.Request, ctx context.Context, lookup func(context.Context, jobdb.CellKey) (jobdb.Cell, error)) (jobdb.Cell, bool) {
 	key := jobdb.CellKey{TenantID: s.tenantID(r), CellID: r.URL.Query().Get("cellId")}
-	cell, err := registry.GetCell(ctx, key)
+	cell, err := lookup(ctx, key)
 	if err != nil {
 		writeError(w, err)
-		return ctx, jobdb.Cell{}, false
+		return jobdb.Cell{}, false
 	}
 	if cell.ID != key.CellID || cell.TenantID != key.TenantID {
 		writeAdminError(w, jobdb.ErrCellNotFound)
-		return ctx, jobdb.Cell{}, false
+		return jobdb.Cell{}, false
 	}
-	return ctx, cell, true
+	return cell, true
+}
+
+func (s *Server) cellSettingsTarget(w http.ResponseWriter, r *http.Request, panel string) (context.Context, jobdb.Cell, jobdb.CellConfigurationAdmin, func(context.Context, string) (jobdb.ConfigurationSnapshot, error), bool) {
+	ctx := r.Context()
+	if panel == "configs" {
+		if len(r.Header.Values("X-JobDB-Lease-Token")) != 0 {
+			writeAdminError(w, jobdb.ErrConfigurationForbidden)
+			return ctx, jobdb.Cell{}, nil, nil, false
+		}
+		if admitted, _ := ctx.Value(nonLeaseCellConfigAdmission{}).(bool); admitted {
+			if s.nonLeaseConfig == nil {
+				writeAdminError(w, jobdb.ErrScopedConfigurationUnsupported)
+				return ctx, jobdb.Cell{}, nil, nil, false
+			}
+			cell, ok := s.settingsCell(w, r, ctx, s.nonLeaseConfig.GetCell)
+			return ctx, cell, s.nonLeaseConfig, s.nonLeaseConfig.GetTenantConfiguration, ok
+		}
+	}
+	ctx, cell, ok := s.scopedSettingsTarget(w, r)
+	if !ok {
+		return ctx, cell, nil, nil, false
+	}
+	return ctx, cell, s.cellConfiguration, s.cellDefaults.GetTenantConfiguration, true
 }
 
 func (s *Server) readCellSettings(w http.ResponseWriter, r *http.Request, panel string) {
-	ctx, cell, ok := s.scopedSettingsTarget(w, r)
+	ctx, cell, localConfig, getDefaults, ok := s.cellSettingsTarget(w, r, panel)
 	if !ok {
 		return
 	}
 	key := jobdb.CellKey{TenantID: s.tenantID(r), CellID: cell.ID}
-	local, err := s.cellConfiguration.GetCellConfiguration(ctx, key)
+	local, err := localConfig.GetCellConfiguration(ctx, key)
 	if err != nil {
 		writeAdminError(w, err)
 		return
 	}
-	tenant, err := s.cellDefaults.GetTenantConfiguration(ctx, key.TenantID)
+	tenant, err := getDefaults(ctx, key.TenantID)
 	if err != nil {
 		writeAdminError(w, err)
 		return
@@ -196,7 +242,7 @@ func projectSettings(panel string, tenant, local map[string]json.RawMessage) ([]
 }
 
 func (s *Server) writeCellSettings(w http.ResponseWriter, r *http.Request, panel string) {
-	ctx, cell, ok := s.scopedSettingsTarget(w, r)
+	ctx, cell, localConfig, _, ok := s.cellSettingsTarget(w, r, panel)
 	if !ok {
 		return
 	}
@@ -213,9 +259,9 @@ func (s *Server) writeCellSettings(w http.ResponseWriter, r *http.Request, panel
 	key := jobdb.CellKey{TenantID: s.tenantID(r), CellID: cell.ID}
 	var revision string
 	if req.Operation == "remove" {
-		revision, err = s.cellConfiguration.RemoveCellConfigurationValue(ctx, jobdb.RemoveCellConfigurationValueRequest{CellKey: key, Name: name, ExpectedRevision: *req.Revision})
+		revision, err = localConfig.RemoveCellConfigurationValue(ctx, jobdb.RemoveCellConfigurationValueRequest{CellKey: key, Name: name, ExpectedRevision: *req.Revision})
 	} else {
-		revision, err = s.cellConfiguration.SetCellConfigurationValue(ctx, jobdb.SetCellConfigurationValueRequest{CellKey: key, Name: name, Value: value, ExpectedRevision: *req.Revision})
+		revision, err = localConfig.SetCellConfigurationValue(ctx, jobdb.SetCellConfigurationValueRequest{CellKey: key, Name: name, Value: value, ExpectedRevision: *req.Revision})
 	}
 	if err != nil {
 		writeAdminError(w, err)

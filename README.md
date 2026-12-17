@@ -293,6 +293,13 @@ Run `cortex` from that cell or a subdirectory, or select the configuration direc
 with `--working-dir`. Cortex requires a remote HTTP(S) JobDB server; `embed:///`
 is not supported.
 
+Cell Config does not need a separate browser credential when Cortex is mounted
+on an already-admitted non-lease settings ingress. The host must explicitly use
+`NonLeaseCellConfigHandler` and connect it to a JobDB listener that applies the
+same tenant policy to cell settings. Do not use this handler on a mixed listener
+or as a retry after a denial. The standalone `cortex serve` keeps the default
+caller-scoped behavior.
+
 `--jobdb-url` remains a deprecated alias. Legacy `JOBDB_URL` is used only when
 neither a connection flag nor `C2J_JOBDB` is set, before consulting the config.
 Cortex accepts one legacy tenant suffix with a warning; the suffix, `--tenant-id`,

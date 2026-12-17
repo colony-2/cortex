@@ -668,6 +668,7 @@ sequence:
         pnpm install --frozen-lockfile
         pnpm --filter @colony2/app test:e2e --list
         timeout 15m node scripts/verify-command.mjs bash scripts/prepare-browser-tests.sh
+        bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.cell-config.config.ts --retries=0
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.inbox-http.config.ts --grep 'Compose submits a prompt-only job and retains inbox context|cell configuration and Git default settings|New Message settings isolate recipients|Trace2 shows only the selected attempt' --workers=1 --retries=0 --global-timeout=180000
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.inbox-http.config.ts --workers=1 --retries=0 --global-timeout=900000
   # Keep the complete general suite, but give each half a fresh execution window
