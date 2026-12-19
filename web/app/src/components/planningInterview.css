@@ -1,0 +1,54 @@
+.planning-questions-page {
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: clamp(12px, 3vw, 32px);
+  overflow-wrap: anywhere;
+}
+
+.planning-questions-page > a,
+.planning-interview-launch {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.planning-interview {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.planning-interview h2,
+.planning-interview p,
+.planning-interview dl,
+.planning-interview dd {
+  margin: 0;
+}
+
+.planning-interview h2 { font-size: 1.25rem; }
+.planning-interview-progress { color: #595959; font-size: 0.875rem; }
+.planning-interview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.planning-interview-nav { justify-content: space-between; }
+.planning-interview-other { align-items: flex-end; }
+.planning-interview-other .planning-interview-field { flex: 1 1 12rem; min-width: 0; }
+.planning-interview-actions button {
+  min-height: 44px;
+  height: auto;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.planning-interview-actions button[aria-pressed='true'] {
+  color: #0958d9;
+  border-color: #0958d9;
+  background: #e6f4ff;
+}
+
+.planning-interview-field { display: grid; gap: 4px; }
+.planning-interview-summary { display: grid; gap: 8px; }
+.planning-interview-summary div { padding: 8px 12px; border-inline-start: 3px solid #d9d9d9; }
+.planning-interview-summary dt { font-weight: 600; }
+.planning-interview-summary dd { white-space: pre-wrap; }

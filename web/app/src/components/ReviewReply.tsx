@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, useId } from 'react';
+import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useId, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Alert, Button, Dropdown, Input, Tooltip, message, type InputRef } from 'antd';
 import { CheckCircleOutlined, DownOutlined, EditOutlined, ExportOutlined, ImportOutlined, PaperClipOutlined, QuestionCircleOutlined, SettingOutlined } from '@ant-design/icons';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { changedReviewSettings, createSubmissionId, getUserEmail, inputActivityService, reviewV2ContributionError, reviewV2DirectionPolicy, useInputActivity, validateReviewScalar, type ReviewV2Direction, type ReviewV2Request } from '@colony2/shared';
 import { useReviewDraft, useReviewDraftRef } from '../hooks/useReviewDraft';
 import { useReviewV2 } from '../hooks/useReviewV2';
@@ -10,10 +10,12 @@ import { useCompact } from '../hooks/useCompact';
 import { reviewReplyKey, type ReviewReplyTarget } from '../hooks/useReviewReplyDock';
 import { reviewInboxPath, reviewThreadPath } from '../utils/reviewDocumentLocation';
 import { fileDropHandlers } from '../utils/fileDrop';
+import { planningAnswerDraft, planningInterview, planningQuestionsPath, type PlanningQuestion } from '../utils/planningInterview';
 import QuickReviewAction from './QuickReviewAction';
 import ComposerWindow from './ComposerWindow';
 import ReviewV2Settings from './ReviewV2Settings';
 import './reviewV2.css';
+import './planningInterview.css';
 
 function responseIcon(direction: ReviewV2Direction) {
   const label = direction.label.trim();
@@ -23,6 +25,14 @@ function responseIcon(direction: ReviewV2Direction) {
 }
 
 type Controller = ReturnType<typeof useReviewV2>;
+type Interview = { requestId: string; questions: PlanningQuestion[]; focused: boolean };
+const PlanningInterview = lazy(() => import('./PlanningInterview'));
+
+class PlanningCardBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
 
 export function ReviewReplyWindow({ target, active, onActivate, onClose, onSendingChange }: {
   target: ReviewReplyTarget; active: boolean; onActivate: () => void; onClose: () => void; onSendingChange:(sending:boolean)=>void;
@@ -59,10 +69,31 @@ export function ReviewReplyWindow({ target, active, onActivate, onClose, onSendi
   </ComposerWindow>;
 }
 
-export default function ReviewReply({ tenant,job,reviewId,controller,onPopout,docked=false,cellName,restoreDraft,onBack,onSubmitted }: {
+type ReplyProps = {
   tenant:string; job:string; reviewId:string; controller:Controller; onPopout?:()=>void; docked?:boolean;
   cellName?:string; restoreDraft?:()=>boolean; onBack?:()=>void; onSubmitted?:()=>void;
-}) {
+  questions?: 'thread' | { requestId: string };
+};
+
+export default function ReviewReply({ questions, ...props }: ReplyProps) {
+  const { view, error, refresh } = props.controller;
+  const currentId = view?.current?.form.request_id;
+  const matched = questions && view && planningInterview(view.request);
+  const last = useRef<Interview>();
+  const expected = typeof questions === 'object' ? questions.requestId : undefined;
+  if (currentId) last.current = matched && (!expected || currentId === expected)
+    ? { requestId: currentId, questions: matched, focused: expected !== undefined } : undefined;
+  if (expected && (!last.current || (currentId && currentId !== expected))) {
+    const status = view?.output?.receipt.request_id === expected ? 'Response sent' :
+      error ? 'This questions link is unavailable or is no longer open.' :
+      view ? 'These questions are no longer open.' : 'Checking whether these questions are open…';
+    return <><p role="status">{status}</p>{error && <Button onClick={() => void refresh()}>Refresh</Button>}</>;
+  }
+  const interview = questions ? last.current : undefined;
+  return <ReviewReplyForm key={JSON.stringify([getUserEmail(), interview?.requestId])} {...props} interview={interview} />;
+}
+
+function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,cellName,restoreDraft,onBack,onSubmitted,interview }: ReplyProps & { interview?: Interview }) {
   const {view,error,refresh,sending,accepted,failed} = controller;
   const navigate = useNavigate();
   const location = useLocation();
@@ -70,19 +101,23 @@ export default function ReviewReply({ tenant,job,reviewId,controller,onPopout,do
   const feedbackId = docked ? `review-v2-feedback-${fieldSuffix}` : 'review-v2-feedback';
   const filesId = docked ? `review-v2-files-${fieldSuffix}` : 'review-v2-files';
   const [settingsOpen,setSettingsOpen]=useState(false);
-  const draftIdentity=reviewReplyKey({tenant,job,reviewId});
-  useReviewDraft(draftIdentity, 'review-kind', 'review_id');
+  const draftIdentity=interview ? JSON.stringify([tenant,job,reviewId,interview.requestId]) : reviewReplyKey({tenant,job,reviewId});
+  useReviewDraft(interview ? undefined : draftIdentity, 'review-kind', 'review_id');
   const [drafts,setDrafts]=useReviewDraft<Record<string,unknown>>(draftIdentity,'settings',{});
   const [draftNotice,setDraftNotice]=useState('');
   const [direction,setDirection]=useReviewDraft<string|undefined>(draftIdentity,'direction',undefined);
   const [feedback,setFeedback]=useReviewDraft(draftIdentity,'feedback','');
   const [files,setFiles]=useReviewDraft<File[]>(draftIdentity,'files',[]);
+  const [step,setStep]=useReviewDraft(draftIdentity,'planning-step',0);
+  const returnFocus=useReviewDraftRef(draftIdentity,'planning-return-focus',false);
+  const interviewSection=useRef<HTMLElement>(null);
+  const launchLink=useRef<HTMLAnchorElement>(null);
   const [composerOpen,setComposerOpen]=useReviewDraft(draftIdentity,'composer',false);
   const [openWindow, setOpenWindow] = useState(false);
   const afterSubmit = useRef(onSubmitted);
   afterSubmit.current = onSubmitted;
   const compact = useCompact();
-  const opensInWindow = compact && !!onPopout;
+  const opensInWindow = compact && !!onPopout && !interview;
   const selected=view?.request.directions.find(d=>d.id===direction);
   const policy=view&&selected?reviewV2DirectionPolicy(view.request,selected):undefined;
   const composing = composerOpen && selected && !opensInWindow;
@@ -120,13 +155,20 @@ export default function ReviewReply({ tenant,job,reviewId,controller,onPopout,do
   }, [composing, docked, view?.phase]);
   const actionButtons=useRef(new Map<string,HTMLButtonElement|HTMLAnchorElement>());
   const [submitError,setSubmitError]=useReviewDraft(draftIdentity,'error','');
-  const submitBusy=useRef(false);
+  const submitBusy=useReviewDraftRef(draftIdentity,'sending',false);
   const requestRef=useRef<ReviewV2Request>();
   const submissionAttempt=useReviewDraftRef<{requestId:string;submissionId:string}|undefined>(draftIdentity,'attempt',undefined);
   const pendingContribution=useReviewDraftRef<{requestId:string;submissionId:string;direction:string;feedback:string;files:File[];settings:Record<string,unknown>}|undefined>(draftIdentity,'contribution',undefined);
   const gear=useRef<HTMLButtonElement>(null);
   const fileInput=useRef<HTMLInputElement>(null);
   const current=view?.phase==='actionable'?view.current:undefined;
+  const restoreInterviewFocus = location.state?.focusPlanningReply === interview?.requestId && !!interview;
+  useLayoutEffect(() => {
+    if (!interview || interview.focused || current?.form.request_id !== interview.requestId ||
+        (!returnFocus.current && !restoreInterviewFocus)) return;
+    returnFocus.current = false;
+    (launchLink.current ?? interviewSection.current)?.focus({ preventScroll: false });
+  }, [current?.form.request_id, interview?.requestId, interview?.focused, restoreInterviewFocus]);
   const latestDraft=useRef({feedback,files});
   latestDraft.current={feedback,files};
   const confirmContribution=(receipt?:Record<string,unknown>)=>{
@@ -140,7 +182,7 @@ export default function ReviewReply({ tenant,job,reviewId,controller,onPopout,do
     if(fileInput.current&&Array.from(fileInput.current.files??[]).every(file=>pending.files.includes(file)))fileInput.current.value='';
     setDrafts(previous=>Object.fromEntries(Object.entries(previous).filter(([id,value])=>!Object.prototype.hasOwnProperty.call(pending.settings,id)||value!==pending.settings[id])));
     const newer=latestDraft.current.feedback!==pending.feedback||latestDraft.current.files.some(file=>!pending.files.includes(file));
-    if(!newer){setDirection(previous=>previous===pending.direction?undefined:previous);setComposerOpen(false);}
+    if(!newer){setDirection(previous=>previous===pending.direction?undefined:previous);setComposerOpen(false);setStep(0);}
     setSubmitError('');
   };
   useEffect(()=>{
@@ -183,24 +225,25 @@ export default function ReviewReply({ tenant,job,reviewId,controller,onPopout,do
     setFiles(previous=>[...previous,...attached]);
     setSubmitError('');
   };
-  const check=(id:string,note:string,uploads:File[])=>{
+  const check=(id:string,note:string,uploads:File[],settings:Record<string,unknown>)=>{
     const selected=request.directions.find(d=>d.id===id);
     const contributionError=selected?reviewV2ContributionError(request,selected,note,uploads.length):undefined;
-    let settingsError='';try{changedReviewSettings(request,id,drafts);}catch(e){settingsError=e instanceof Error?e.message:String(e);}
+    let settingsError='';try{changedReviewSettings(request,id,settings);}catch(e){settingsError=e instanceof Error?e.message:String(e);}
     if(!selected){setSubmitError('Choose a direction.');return false;}
     if(contributionError){setSubmitError(contributionError);return false;}
     if(settingsError){setSubmitError(settingsError);return false;}
     return true;
   };
-  const submit=async(id:string,note=feedback,uploads=files)=>{
-    if(!current?.form.request_id||submitBusy.current||!check(id,note,uploads))return;
+  const submit=async(id:string,note=feedback,uploads=files,settings=drafts)=>{
+    if(!current?.form.request_id || (interview && current.form.request_id !== interview.requestId) ||
+        submitBusy.current||!check(id,note,uploads,settings))return;
     const sourcePath = window.location.pathname;
-    const changed=changedReviewSettings(request,id,drafts);
+    const changed=changedReviewSettings(request,id,settings);
     submitBusy.current=true;setSubmitError('');sending();
     let contribution:typeof pendingContribution.current;
     try{
       if(submissionAttempt.current?.requestId!==current.form.request_id)submissionAttempt.current={requestId:current.form.request_id,submissionId:createSubmissionId()};
-      contribution={...submissionAttempt.current,direction:id,feedback:note,files:uploads,settings:changed};
+      contribution={...submissionAttempt.current,direction:id,feedback:note,files:uploads,settings:interview ? {...drafts} : changed};
       pendingContribution.current=contribution;
       const output=await inputActivityService.submitReviewV2(tenant,job,current.form.request_id,{direction:id,feedback:note,attachments:[],settings:changed},uploads,submissionAttempt.current.submissionId);
       // The server receipt is the acceptance evidence. An invalid response stays ambiguous.
@@ -220,18 +263,19 @@ export default function ReviewReply({ tenant,job,reviewId,controller,onPopout,do
   };
   const icon = selected && responseIcon(selected);
   const settingsButton = !!request.settings?.length && <Tooltip title="Review settings"><Button ref={gear} type="text" icon={<SettingOutlined aria-hidden />} aria-label="Review settings" disabled={!ready} onClick={()=>setSettingsOpen(true)}/></Tooltip>;
-  const response=<section className="review-v2-response" aria-label="Your response">
-    <div className="review-v2-response-inner">
+  const notices=<>
     {status ? <div role="status">{status}</div> : ready && view.conversation[view.conversation.length - 1]?.role==='agent' && <span className="sr-only" role="status">New review answer available.</span>}
     {view.message&&phase==='unavailable'&&<p>{view.message}</p>}
     {error&&<Alert type="warning" message={error}/>}
     {(submitError||(composing&&draftConflict))&&<Alert type="error" message={submitError||draftConflict}/>}
     {draftNotice&&<Alert type="warning" message={draftNotice} closable onClose={()=>setDraftNotice('')}/>}
     {phase==='other'&&<Button onClick={()=>navigate(reviewInboxPath(tenant,location.search))}>Open pending reviews</Button>}
+  </>;
+  const standardForm=<>
     <fieldset disabled={!ready} hidden={!ready && phase !== 'unavailable'} style={{border:0,padding:0,margin:0,minWidth:0}}>
       <div hidden={!!composing} className="review-v2-directions" role="group" aria-label="Review actions">
         {request.directions.map(d=><QuickReviewAction key={d.id} label={d.label} disabled={!ready}
-          send={reviewV2DirectionPolicy(request,d).mode === 'optional' ? () => void submit(d.id,'',[]) : undefined}>
+          send={!interview && reviewV2DirectionPolicy(request,d).mode === 'optional' ? () => void submit(d.id,'',[]) : undefined}>
           <Button ref={element=>{if(element)actionButtons.current.set(d.id,element);else actionButtons.current.delete(d.id);}} icon={responseIcon(d)} onClick={()=>choose(d.id)}>{d.label}</Button>
         </QuickReviewAction>)}
         {!composing && settingsButton}
@@ -255,7 +299,7 @@ export default function ReviewReply({ tenant,job,reviewId,controller,onPopout,do
           {docked ? <span className="review-reply-recipient">Cell <strong>{cellName || view.job?.cell_name || 'Unknown'}</strong></span>
             : <span>{getUserEmail() || 'Unknown'}</span>}
           {settingsButton}
-          {onPopout && <Tooltip title="Pop out reply"><Button type="text" icon={<ExportOutlined aria-hidden />} aria-label="Pop out reply" onClick={onPopout} /></Tooltip>}
+          {onPopout && !interview && <Tooltip title="Pop out reply"><Button type="text" icon={<ExportOutlined aria-hidden />} aria-label="Pop out reply" onClick={onPopout} /></Tooltip>}
         </header>
         <div className={docked ? 'inbox-compose-body' : undefined}>
         {(policy?.mode !== 'forbidden' || feedback !== '') && <div className="review-v2-feedback">
@@ -285,9 +329,23 @@ export default function ReviewReply({ tenant,job,reviewId,controller,onPopout,do
         </div>
       </section>}
     </fieldset>
-    </div>
-  </section>;
-  return <>{response}
     <ReviewV2Settings request={request} drafts={drafts} setDraft={(id,value)=>{setDrafts(p=>({...p,[id]:value}));}} open={settingsOpen} direction={direction} onClose={()=>{setSettingsOpen(false);gear.current?.focus();}}/>
   </>;
+  let editor = interview ? null : standardForm;
+  if (interview && ready && current?.form.request_id === interview.requestId) {
+    editor = compact && !interview.focused
+      ? <Link className="planning-interview-launch" ref={launchLink} onClick={() => { returnFocus.current = true; }}
+          to={planningQuestionsPath(tenant,job,reviewId,interview.requestId)}>Open questions</Link>
+      : <PlanningCardBoundary fallback={<><Alert type="warning" message="Question card unavailable. Use the standard response form below." />{standardForm}</>}>
+          <Suspense fallback={<p role="status">Loading questions…</p>}>
+            <PlanningInterview draftIdentity={draftIdentity} questions={interview.questions} step={step} setStep={setStep} drafts={drafts}
+              updateDraft={answers => {setDrafts(previous=>({...previous,...answers}));setSubmitError('');}}
+              feedbackLabel={request.feedback.label} feedback={feedback} setFeedback={setFeedback} focusOnMount={interview.focused}
+              submit={() => { if (step === interview.questions.length) void submit('send',feedback,[],planningAnswerDraft(interview.questions,drafts)); }} />
+          </Suspense>
+        </PlanningCardBoundary>;
+  }
+  return <section className="review-v2-response" aria-label="Your response" ref={interviewSection} tabIndex={interview ? -1 : undefined}>
+    <div className="review-v2-response-inner">{notices}{editor}</div>
+  </section>;
 }

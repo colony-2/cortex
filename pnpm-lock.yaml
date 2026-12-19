@@ -13,6 +13,9 @@ importers:
       '@ant-design/icons':
         specifier: ^5.5.2
         version: 5.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@askme/practice-board':
+        specifier: file:.prepared-ask-board/4c33130f7f2eefc5ffa2e31a1ebd05266eff085e
+        version: file:web/app/.prepared-ask-board/4c33130f7f2eefc5ffa2e31a1ebd05266eff085e(react@18.3.1)
       '@colony2/shared':
         specifier: file:../shared
         version: link:../shared
@@ -177,6 +180,11 @@ packages:
 
   '@asamuzakjp/css-color@3.2.0':
     resolution: {integrity: sha512-K1A6z8tS3XsmCMM86xoWdn7Fkdn9m6RSVtocUrJYIwZnFVkng/PvkEoWtOWmP+Scc6saYWHWZYbndEEXxl24jw==}
+
+  '@askme/practice-board@file:web/app/.prepared-ask-board/4c33130f7f2eefc5ffa2e31a1ebd05266eff085e':
+    resolution: {directory: web/app/.prepared-ask-board/4c33130f7f2eefc5ffa2e31a1ebd05266eff085e, type: directory}
+    peerDependencies:
+      react: ^18.3.1
 
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
@@ -2326,6 +2334,10 @@ snapshots:
       '@csstools/css-parser-algorithms': 3.0.5(@csstools/css-tokenizer@3.0.4)
       '@csstools/css-tokenizer': 3.0.4
       lru-cache: 10.4.3
+
+  '@askme/practice-board@file:web/app/.prepared-ask-board/4c33130f7f2eefc5ffa2e31a1ebd05266eff085e(react@18.3.1)':
+    dependencies:
+      react: 18.3.1
 
   '@babel/code-frame@7.29.7':
     dependencies:

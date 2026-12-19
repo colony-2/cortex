@@ -69,7 +69,7 @@ eventually terminates under a longer, default runtime timeout.
 The executable reproduction is in the Cortex checkout at commit `f231faf5`:
 
 ```bash
-pnpm install --frozen-lockfile
+bash scripts/install-web-deps.sh
 pnpm --filter @colony2/app test:e2e --project=production \
   recipe-input.spec.ts --grep 'input timeout'
 ```

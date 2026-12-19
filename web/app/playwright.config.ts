@@ -72,7 +72,7 @@ export default defineConfig<FixtureProjectOptions>({
   projects: [
     {
       name: 'chromium',
-      testIgnore: ['job-id-copy.spec.ts', 'job-conversation-runtime.spec.ts', 'recipe-input.spec.ts', 'artifact-viewer.spec.ts', 'markup-preview.spec.ts', 'html-preview-security.spec.ts', 'markup-retained.spec.ts', 'review-changes.spec.ts', 'projects-embedded.spec.ts', 'restart-source.spec.ts'],
+      testIgnore: ['job-id-copy.spec.ts', 'job-conversation-runtime.spec.ts', 'recipe-input.spec.ts', 'artifact-viewer.spec.ts', 'markup-preview.spec.ts', 'html-preview-security.spec.ts', 'markup-retained.spec.ts', 'review-changes.spec.ts', 'projects-embedded.spec.ts', 'restart-source.spec.ts', 'planning-interview.spec.ts'],
       use: { ...devices['Desktop Chrome'] },
     },
     {

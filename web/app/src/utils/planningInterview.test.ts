@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { changedReviewSettings, parseReviewV2, type ReviewV2Request } from '@colony2/shared';
+import presenter from '../../tests/fixtures/planning/presenter-form.json';
+import { planningAnswerDraft, planningInterview } from './planningInterview';
+
+const request = () => parseReviewV2(structuredClone(presenter.request));
+
+describe('planning interview compatibility', () => {
+  it('preserves producer order and exact labels without relying on titles or localization', () => {
+    const review = request();
+    review.title = 'Not the planning title';
+    review.settings![0].choices![0].label = 'Pass';
+    review.settings![0].choices![1].label = '  Everyone — 世界  ';
+    const questions = planningInterview(review)!;
+    expect(questions.map(question => question.prompt)).toEqual(['Who should see a routine retry?', 'Where should we put the retry details?']);
+    expect(questions[0].skipLabel).toBe('Pass');
+    expect(questions.map(question => question.choices.map(option => option?.label))).toEqual([
+      ['  Everyone — 世界  ', 'Only the owner'], ['Job Thread', 'Activity log', 'Both places'],
+    ]);
+  });
+
+  it('omits defaults and inactive Other answers without trimming the active answer', () => {
+    const review = request();
+    const drafts = planningAnswerDraft(planningInterview(review)!, { q0: 'skip', other0: 'keep private', q1: 'other', other1: '  My exact words\n  ' });
+    expect(changedReviewSettings(review, 'send', drafts)).toEqual({ q1: 'other', other1: '  My exact words\n  ' });
+    expect(presenter.response_schema.oneOf[0].properties.direction.const).toBe('send');
+    expect(presenter.response_schema.oneOf[0].properties.attachments.maxItems).toBe(0);
+  });
+
+  const unsupported: Record<string, (review: ReviewV2Request) => void> = {
+    'empty batch': review => { review.settings = []; },
+    'missing pair': review => { review.settings!.pop(); },
+    'extra control': review => { review.settings!.push({...review.settings![1], id: 'extra'}); },
+    'out-of-order settings': review => { review.settings!.reverse(); },
+    'constraint': review => { review.settings![1].schema.maxLength = 42; },
+    'reset rule': review => { Object.assign(review.settings![1], { default: '', reset_label: 'Reset' }); },
+    'invalid choice': review => { review.settings![0].choices![2].value = 'not-a-producer-index'; },
+    'duplicate label': review => { review.settings![0].choices![2].label = review.settings![0].choices![1].label; },
+    'attachments': review => { review.directions[0].allow_attachments = true; },
+    'approval': review => { review.directions[0].id = 'approve'; },
+    'continuation': review => { review.directions[0].continues_review = true; },
+    'required note': review => { review.directions[0].feedback_mode = 'required'; },
+  };
+  it.each(Object.entries(unsupported))('falls back for %s even with the planning title', (_label, change) => {
+    const review = request();
+    change(review);
+    expect(planningInterview(review)).toBeUndefined();
+  });
+});

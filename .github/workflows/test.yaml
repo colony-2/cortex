@@ -48,7 +48,7 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: bash scripts/install-web-deps.sh
 
       # Playwright's bundled encoder records video but cannot generate the
       # recipe's image fixtures. Pin a full distribution for all runner families;

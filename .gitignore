@@ -51,6 +51,7 @@ graph_positions.db
 **/playwright-report/*
 **/test-results/*
 .tmp
+web/app/.prepared-ask-board/
 
 # The build-hook directory contains source recipes, not generated binaries.
 !.c2/recipes/hooks/build/

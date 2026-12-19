@@ -445,7 +445,7 @@ Install Git, Make, Node.js 22 or newer, pnpm 10, and Go with automatic toolchain
 downloads enabled. The Go wrapper selects the version in [`.go-version`](.go-version).
 
 ```sh
-pnpm install --frozen-lockfile
+bash scripts/install-web-deps.sh
 bash scripts/go.sh -C server mod download
 make build
 ./build/cortex --jobdb http://127.0.0.1:9047 --working-dir /path/to/cell

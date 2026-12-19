@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@ant-design/icons": "^5.5.2",
+    "@askme/practice-board": "file:.prepared-ask-board/4c33130f7f2eefc5ffa2e31a1ebd05266eff085e",
     "@colony2/shared": "file:../shared",
     "@testing-library/dom": "^10.4.1",
     "antd": "^5.26.7",

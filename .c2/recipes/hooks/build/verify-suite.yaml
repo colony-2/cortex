@@ -29,6 +29,7 @@ sequence:
         GOPRIVATE: github.com/colony-2/*
         GIT_TERMINAL_PROMPT: "0"
         PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        CORTEX_USE_PINNED_NPM: "1"
         CORTEX_PLAYWRIGHT_BROWSERS_PATH: ""
         CORTEX_TEST_NORMAL_BUILD: "0"
         C2J_JOBDB: ""
@@ -45,7 +46,7 @@ sequence:
         [[ "$(node --version)" == v24.* ]]
         [[ "$(pnpm --version)" == 10.0.0 ]]
         uname -sm
-        for tool in go gofmt node pnpm make git timeout ffmpeg; do
+        for tool in go gofmt node pnpm make git timeout ffmpeg nix; do
           command -v "$tool"
         done
         go version
@@ -70,7 +71,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
   - id: git-compatibility-tests
     op: command_execution
     const: true
@@ -178,7 +179,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         pnpm --filter @colony2/shared typecheck
   - id: app-typecheck
     op: command_execution
@@ -193,7 +194,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         pnpm --filter @colony2/app typecheck
   - id: shared-tests
     op: command_execution
@@ -208,7 +209,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         pnpm --filter @colony2/shared test
   # Keep direct review navigation and ordinary inline forms visible in diagnostics.
   - id: story-review-tests
@@ -224,7 +225,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         pnpm --filter @colony2/app test src/components/JobStoryPage.test.tsx
         # Exercise history submission and its independent static-message cleanup.
         pnpm --filter @colony2/app test src/components/InputDetailPage.history.test.tsx src/components/InputDetailPage.test.tsx
@@ -242,7 +243,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         node scripts/verify-command.mjs bash scripts/go.sh test ./server/internal/cortex -run 'Test(JobExecution|RestoredList|ListExecution)'
         pnpm --filter @colony2/app test src/utils/executionRequirements.test.ts src/components/JobEnvironment.test.tsx src/components/JobDetailTabs.test.tsx src/components/JobListDetails.test.tsx
         # Exercise Env in the existing input-artifact keyboard journey at both widths.
@@ -259,7 +260,7 @@ sequence:
       env: *verification-env
       run: |
         set -euo pipefail
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         # Fail with the actual HTTP host response before running clipboard journeys.
         bash scripts/verify-browser.sh pnpm --filter @colony2/app test:e2e --config playwright.copy.config.ts --grep JC-00 --retries=0
         # Gate CT-20 against the real message DOM, then require archive and the full focused suite.
@@ -281,7 +282,7 @@ sequence:
       env: *verification-env
       run: |
         set -euo pipefail
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         # Isolate pruned-stream races and cycle-label bounds in verification diagnostics.
         pnpm --filter @colony2/app test src/executionTree/downward.test.ts src/executionTree/layout.test.ts -t 'after refresh prunes|replaced stream|complete label extents'
         pnpm --filter @colony2/app test src/executionTree
@@ -305,7 +306,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         node --input-type=module <<'NODE'
         import assert from 'node:assert/strict';
         import { createHash } from 'node:crypto';
@@ -339,7 +340,7 @@ sequence:
       env: *verification-env
       run: |
         set -euo pipefail
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         # Reconcile the inbox shell and compact story with upstream Assistant removal.
         pnpm --filter @colony2/app test src/App.test.tsx src/components/JobStoryPage.test.tsx
         # Retain upstream runners, metadata-backed embedded reviews and lazy Conversation behavior.
@@ -362,7 +363,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         pnpm --filter @colony2/app test --exclude src/components/JobStoryPage.test.tsx
   # Exercise acknowledgements that arrive after a successor is discovered.
   - id: input-completion-race-tests
@@ -378,7 +379,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         pnpm --filter @colony2/shared test src/services/inputActivityService.test.ts -t 'completion acknowledgements'
   # Keep availability and request-count regressions visible independently.
   - id: input-discovery-tests
@@ -394,7 +395,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         node scripts/verify-command.mjs bash scripts/go.sh test -count=1 ./server/internal/cortex -run 'TestInputDetailsContract|TestInputStream|TestPending'
         pnpm --filter @colony2/shared test src/services/inputActivityService.test.ts src/contexts/InputActivityContext.test.tsx
         pnpm --filter @colony2/app test src/hooks/useReviewV2.test.tsx src/components/InputDetailPage.test.tsx src/components/PendingInputsSSE.test.tsx src/components/InputFlow.integration.test.tsx
@@ -411,7 +412,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         pnpm --filter @colony2/shared build
   - id: app-build
     op: command_execution
@@ -426,7 +427,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         pnpm --filter @colony2/app build
   - id: go-build
     op: command_execution
@@ -488,7 +489,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         # Require assembled-route preflight coverage before the recovery contracts.
         node scripts/verify-command.mjs bash scripts/go.sh test ./server/internal/cortex -run '^TestClearCrashConcernCORS$' -count=1
         node scripts/verify-command.mjs bash scripts/go.sh test ./server/internal/cortex -run TestClearCrashConcern -count=1
@@ -511,7 +512,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         # Every repetition must pass; keep nested confirmation races visible.
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.recovery.config.ts recovery-stage1.spec.ts --grep 'R17 R18' --repeat-each=3 --retries=0
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.recovery.config.ts recovery-stage1.spec.ts --workers=1 --retries=0
@@ -531,7 +532,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         bash scripts/verify-workspace-diff.sh
         # Recover original saved bytes across patchless unchanged handoffs,
         # independently of the review's document attachments.
@@ -550,7 +551,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.changes.config.ts --retries=0
   # Keep review-context and inbox-sidebar assertions distinct; surface failures
   # directly while retaining the complete review usability and discovery suite.
@@ -567,7 +568,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.review-history.config.ts review-v2-usability.spec.ts input-discovery.spec.ts --workers=1 --retries=0
   # Exercise every current inbox destination with native keyboard, modified-link,
   # touch, drawer and zoom interactions, plus route-local navigation state.
@@ -583,7 +584,7 @@ sequence:
       env: *verification-env
       run: |
         set -euo pipefail
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.review-history.config.ts navigation.spec.ts --workers=1 --retries=0
         # Keep compact action disclosure and full cell/prompt geometry covered before general shards.
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.review-history.config.ts story-scroll.spec.ts --grep 'navigation and resize|JC-016 long job cell' --workers=1 --retries=0
@@ -599,7 +600,7 @@ sequence:
       env: *verification-env
       run: |
         set -euo pipefail
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.review-history.config.ts projects.spec.ts --workers=1 --retries=0
   - id: project-catalog-embedded-browser
     op: command_execution
@@ -613,7 +614,7 @@ sequence:
       env: *verification-env
       run: |
         set -euo pipefail
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         node scripts/verify-command.mjs make cortex
         node scripts/verify-command.mjs bash scripts/go.sh build -o build/jobdb-project-test github.com/colony-2/jobdb/cmd/jobdb
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.projects-embedded.config.ts --workers=1 --retries=0
@@ -631,7 +632,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.review-history.config.ts job-relationships.spec.ts mobile.spec.ts navigation.spec.ts review-document-history.spec.ts review-queue.spec.ts review-scroll.spec.ts story-scroll.spec.ts --grep 'REL-|JS-024|phone review|badges update|H[0-9]|PR-009|Reviews controls|REV-|RC-|RM-|JS-SC-003 wheel|JS-SC-004 trusted|compact drawer stays open on browser history' --workers=1 --retries=0 --global-timeout=1500000
   # Detect inbox migration failures before the long general shards, with no
   # retries: flat rows, folded history, lease reads and production mutations.
@@ -648,7 +649,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         # Fail early on native zoom accessibility, thread layout and archive dismissal before the full migration run.
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.fixtures.config.ts mobile.spec.ts job-conversation.spec.ts goals.spec.ts --grep '200% zoom retains Compose|untitled thread keeps the original first line|archive partial failures' --workers=1 --retries=0 --global-timeout=180000
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.fixtures.config.ts goals.spec.ts goal-retirement.spec.ts job-conversation.spec.ts job-lease-timeline.spec.ts mobile.spec.ts --workers=1 --retries=0 --global-timeout=1500000
@@ -665,7 +666,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         pnpm --filter @colony2/app test:e2e --list
         timeout 15m node scripts/verify-command.mjs bash scripts/prepare-browser-tests.sh
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.cell-config.config.ts --retries=0
@@ -687,7 +688,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         timeout 15m node scripts/verify-command.mjs bash scripts/prepare-browser-tests.sh
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm test:e2e --project=chromium --project=review-development --shard=1/2 --global-timeout=3300000
   - id: browser-tests-shard-2
@@ -704,9 +705,26 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         timeout 15m node scripts/verify-command.mjs bash scripts/prepare-browser-tests.sh
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm test:e2e --project=chromium --project=review-development --shard=2/2 --global-timeout=3300000
+  - id: planning-interview-browser-tests
+    op: command_execution
+    const: true
+    inputs:
+      working_directory: '${{ context.environment.op.worktree_path }}'
+      shell: bash
+      timeout: 10m
+      continue_on_error: false
+      capture_diagnostics: always
+      env: *verification-env
+      run: |
+        set -euo pipefail
+        bash scripts/install-web-deps.sh
+        pnpm --filter @colony2/app test src/utils/planningInterview.test.ts src/components/PlanningInterview.test.tsx
+        pnpm --filter @colony2/app typecheck
+        pnpm --filter @colony2/app build
+        bash scripts/verify-browser.sh pnpm --filter @colony2/app test:e2e --config playwright.planning.config.ts
   - id: runtime-browser-tests
     op: command_execution
     const: true
@@ -720,7 +738,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         timeout 15m node scripts/verify-command.mjs bash scripts/prepare-browser-tests.sh
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm test:e2e --project=production --grep 'announces each prompt in the same job' --workers=1 --global-timeout=180000 --retries=0
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm test:e2e --project=production --project=previous-worker --project=goals-runtime --global-timeout=1500000 --retries=0
@@ -738,7 +756,7 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.artifact.config.ts --grep 'MAL-013-033 local links story' --workers=1 --retries=0
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.artifact.config.ts --retries=0
   - id: graph-browser-tests
@@ -753,7 +771,7 @@ sequence:
       env: *verification-env
       run: |
         set -euo pipefail
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.tree.config.ts --retries=0
   - id: markup-browser-tests
     op: command_execution
@@ -767,7 +785,7 @@ sequence:
       env: *verification-env
       run: |
         set -euo pipefail
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         bash scripts/verify-browser.sh pnpm --filter @colony2/app test:e2e --config playwright.markup.config.ts --retries=0
   - id: conversation-runtime-browser-tests
     op: command_execution
@@ -782,6 +800,6 @@ sequence:
       run: |
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
-        pnpm install --frozen-lockfile
+        bash scripts/install-web-deps.sh
         timeout 10m node scripts/verify-command.mjs bash scripts/go.sh build -o /dev/null ./server/cmd/historytestserver
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.history-runtime.config.ts --retries=0

@@ -68,6 +68,7 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
     </div>
     {!error && reviewV2AnswerPending(view) && <p role="status" className="review-v2-pending">Response pending</p>}
     {dock?.has(replyKey) ? <Button type="text" onClick={()=>dock.activate(replyKey)}>Show popped-out reply</Button>
-      : <ReviewReply tenant={tenant} job={job} reviewId={reviewId} controller={controller} restoreDraft={restoreDraft} onSubmitted={()=>navigate(reviewsPath,{replace:true})} onPopout={dock ? ()=>dock.open(target) : undefined} />}</>}
+      : <ReviewReply tenant={tenant} job={job} reviewId={reviewId} controller={controller} questions={embedded ? 'thread' : undefined}
+        restoreDraft={restoreDraft} onSubmitted={()=>navigate(reviewsPath,{replace:true})} onPopout={dock ? ()=>dock.open(target) : undefined} />}</>}
   </div>;
 }

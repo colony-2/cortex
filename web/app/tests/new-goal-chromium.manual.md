@@ -18,7 +18,7 @@ or skip a required failure. The recipe owns complete verification before merge.
 From the repository root, in the verify hook's supplied tool environment:
 
 ```sh
-pnpm install --frozen-lockfile
+bash scripts/install-web-deps.sh
 bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.composer.config.ts
 bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.composer-runtime.config.ts
 ```

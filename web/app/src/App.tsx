@@ -17,6 +17,8 @@ import CellPage from './components/CellPage';
 import AdminPage from './components/AdminPage';
 import JobsListPage from './components/JobsListPage';
 import JobStoryPage, { type StoryThread } from './components/JobStoryPage';
+import PlanningQuestionsRoute from './components/PlanningQuestionsPage';
+import { planningQuestionsRoute } from './utils/planningInterview';
 import { jobDetailTab } from './components/JobDetailTabs';
 import { ThreadSnapshotContext, type ThreadSnapshot } from './hooks/useThreadInput';
 import { useCompact } from './hooks/useCompact';
@@ -257,6 +259,7 @@ function InboxShell({ tenantId, dock }: { tenantId: string; dock: ReturnType<typ
             <Route path="/project/:projectId/goals/:goalId" element={<Alert type="info" message="Goal links have been retired" description={<Link to={`/project/${encodeURIComponent(tenantId)}/jobs`}>Open All jobs</Link>} />} />
             <Route path="/project/:projectId/jobs/:jobId/tree" element={<TreePage />} />
             <Route path={storyPath} element={<StoryRoute fallbackProjectId={tenantId} onThreadChange={setStoryThread} />} />
+            <Route path={planningQuestionsRoute} element={<PlanningQuestionsRoute />} />
             <Route path="/reviews" element={<LegacyReviewRedirect fallbackProjectId={tenantId} />} />
             <Route path="/project/:projectId/reviews" element={<LegacyReviewRedirect fallbackProjectId={tenantId} />} />
             <Route path={reviewDetailPath} element={<LegacyReviewRedirect fallbackProjectId={tenantId} />} />
