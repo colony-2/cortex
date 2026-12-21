@@ -1458,7 +1458,10 @@ test('Trace2 uses worker measurements and shows estimated idle time even when sh
   await expect(work.getByRole('cell')).toHaveText(['12:01', longName, '5s']);
   await expect(gap).toHaveCount(1);
   await work.getByRole('button').click();
-  await expect(page.getByText('Estimated worker start', {exact:true})).toBeVisible();
+  await expect(page.getByRole('tab', {name:'Info', exact:true})).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', {name:'Overview', exact:true}).click();
+  const overview = page.getByRole('tabpanel', {name:'Overview', exact:true});
+  await expect(overview.getByText('Estimated worker start', {exact:true})).toBeVisible();
   await page.getByRole('tab', {name:'Metrics', exact:true}).click();
   const panel = page.getByRole('tabpanel', {name:'Metrics', exact:true});
   await expect(panel.getByText('Preparation time', {exact:true})).toBeVisible();

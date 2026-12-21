@@ -2,6 +2,7 @@ import RecordedTaskRow, { ResourceWaitRow } from './RecordedTaskRow';
 import { ThreadJobLabels } from './JobLabels';
 import RecordedTaskMetrics from './RecordedTaskMetrics';
 import RecordedTaskConfiguration from './RecordedTaskConfiguration';
+import RecordedTaskInfo from './RecordedTaskInfo';
 import { compactDuration, recordedTimeline } from '../utils/recordedTaskTiming';
 import { useRecordedTasks } from '../hooks/useRecordedTasks';
 import { hasThreadInput, ThreadSnapshotContext, useThreadInput, type ThreadSnapshot } from '../hooks/useThreadInput';
@@ -493,7 +494,7 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
   };
 
   const trace2 = activeTab === 'trace2';
-  useEffect(() => { if (trace2) setActiveDetailsTab('overview'); }, [trace2]);
+  const [traceDetailsTab, setTraceDetailsTab] = useState('info');
   const [traceRevision, refreshTrace] = useState(0);
   const trace = useRecordedTasks(projectId, jobId, trace2, autoRefresh && (!activityJob || !isFinishedJob(activityJob)) ? refreshIntervalMs : 0, traceRevision);
   const [showShortTasks, setShowShortTasks] = useState(false);
@@ -511,9 +512,11 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
   const selectedRow = timeline.find(row => row.kind === 'task' && recordedKey(row.node) === requestedTask) ?? timeline.find(row => row.kind === 'task');
   const selectedInterval = selectedRow?.kind === 'task' ? selectedRow : undefined;
   const selectedTask = selectedInterval?.node;
+  const selectedTaskKey = selectedTask ? recordedKey(selectedTask) : undefined;
+  useEffect(() => { setTraceDetailsTab('info'); }, [trace2, selectedTaskKey]);
   const selectTask = (node: StoryNode) => {
     setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('recordedTask', recordedKey(node)); return next; });
-    setActiveDetailsTab('overview');
+    setTraceDetailsTab('info');
   };
 
   const selectedRef = useMemo(() => {
@@ -1110,9 +1113,10 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
                 }}
               >
               <Tabs
-                activeKey={activeDetailsTab}
-                onChange={setActiveDetailsTab}
+                activeKey={trace2 ? traceDetailsTab : activeDetailsTab}
+                onChange={trace2 ? setTraceDetailsTab : setActiveDetailsTab}
                 items={[
+                  ...(trace2 ? [{ key: 'info', label: 'Info', children: <RecordedTaskInfo task={selectedNode} projectId={projectId} /> }] : []),
                   {
                     key: 'overview',
                     label: 'Overview',

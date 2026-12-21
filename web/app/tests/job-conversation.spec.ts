@@ -251,6 +251,85 @@ test('pending Thread titles wrap on mobile', async ({page}, info) => {
   await page.screenshot({path:info.outputPath('pending-thread-title-collapsed-390.png'), fullPage:true, animations:'disabled'});
 });
 
+test('Trace2 opens activity Info first while the older Trace keeps Overview', async ({ page }, testInfo) => {
+  const commit = '1e435a95a28c8eed11199bc4482e94e41b8ba5f5';
+  await page.route('**/recorded-trace', route => route.fulfill({ json: { terminal: true, tasks: [
+    { id: 'resolve-attempt', invocation_id: 'resolve', attempt: 1, task_ordinal: 17, status: 'succeeded', title: 'recipe_root_source_resolve',
+      input: { selector: 'build' }, output: { resolved_selector: `git+https://github.com/colony-2/recipes.git//build.yaml@${commit}`, resolved_commit: commit } },
+    { id: 'child-attempt', invocation_id: 'child', attempt: 1, task_ordinal: 52, status: 'succeeded', title: 'recipe.get_result:get',
+      input: { target: { job: 'build-child' } }, output: { result: { job: 'build-child' } } },
+  ] } }));
+  await page.goto('/project/demo/jobs/job/story?tab=trace2');
+  const details = page.locator('#selected-story-details');
+  const info = details.getByRole('tab', { name: 'Info', exact: true });
+  const overview = details.getByRole('tab', { name: 'Overview', exact: true });
+  const tabs = page.getByRole('tablist', { name: 'Job detail' });
+  await expect(details.getByRole('tab').first()).toHaveText('Info');
+  await expect(info).toHaveAttribute('aria-selected', 'true');
+  await expect(details.getByText('Initial recipe resolution', { exact: true })).toBeVisible();
+  await expect(details.getByText(commit, { exact: true })).toBeVisible();
+  await details.screenshot({ path: testInfo.outputPath('trace2-info.png'), animations: 'disabled' });
+  await overview.click();
+  await expect(overview).toHaveAttribute('aria-selected', 'true');
+  await details.getByRole('tab', { name: 'Input', exact: true }).click();
+  await expect(details.getByRole('tab', { name: 'Input', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await details.getByRole('tab', { name: 'Output', exact: true }).click();
+  await expect(details.getByRole('tab', { name: 'Output', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.locator('.recorded-task-list').getByRole('button', { name: 'recipe.get_result:get' }).click();
+  await expect(info).toHaveAttribute('aria-selected', 'true');
+  await expect(details.getByRole('link', { name: 'build-child' })).toHaveAttribute('href', '/project/demo/jobs/build-child/story');
+  await tabs.getByRole('tab', { name: 'Trace', exact: true }).click();
+  await expect(info).toHaveCount(0);
+  await expect(overview).toHaveAttribute('aria-selected', 'true');
+  await tabs.getByRole('tab', { name: 'Execution', exact: true }).click();
+  await expect(info).toHaveCount(0);
+  await tabs.getByRole('tab', { name: 'Trace2', exact: true }).click();
+  await expect(info).toHaveAttribute('aria-selected', 'true');
+});
+
+for (const width of [1440, 375]) {
+  test(`Trace2 shows native parallel child jobs without overflow at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    const ubuntuChild = 'UbuntuChild0000000000000000';
+    const macChild = 'MacChild0000000000000000000';
+    const armChild = 'ArmChild0000000000000000000';
+    await page.route('**/recorded-trace', route => route.fulfill({ json: { terminal: true, tasks: [
+      { id: 'launch', attempt: 1, task_ordinal: 17, status: 'succeeded', title: 'parallel-launch',
+        input: { branch_id: 'ubuntu-amd64' }, output: { job_id: ubuntuChild, status: 'started' } },
+      { id: 'collect', attempt: 1, task_ordinal: 18, status: 'succeeded', title: 'parallel-collect', output: { branches: {
+        'macos-arm64': { job_id: macChild, status: 'completed' },
+        'ubuntu-amd64': { job_id: ubuntuChild, status: 'failed' },
+        'ubuntu-arm64': { job_id: armChild, status: 'completed' },
+      } } },
+    ] } }));
+    await page.goto('/project/demo/jobs/job/story?tab=trace2');
+    const details = page.locator('#selected-story-details');
+    const info = details.getByRole('tab', { name: 'Info', exact: true });
+    const panel = details.getByRole('tabpanel', { name: 'Info', exact: true });
+    const fit = () => expect.poll(() => panel.evaluate(element => Math.max(
+      element.scrollWidth - element.clientWidth, document.documentElement.scrollWidth - window.innerWidth,
+    ))).toBeLessThanOrEqual(1);
+    await expect(info).toHaveAttribute('aria-selected', 'true');
+    await expect(panel.getByText('ubuntu-amd64', { exact: true })).toBeVisible();
+    await expect(panel.getByRole('link', { name: ubuntuChild })).toHaveAttribute('href', `/project/demo/jobs/${ubuntuChild}/story`);
+    await fit();
+    await details.screenshot({ path: testInfo.outputPath(`parallel-launch-${width}.png`), animations: 'disabled' });
+    await details.getByRole('tab', { name: 'Overview', exact: true }).click();
+    await expect(details.getByRole('tabpanel', { name: 'Overview', exact: true })).toBeVisible();
+    await details.getByRole('tab', { name: 'Output', exact: true }).click();
+    await expect(details.getByRole('tabpanel', { name: 'Output', exact: true })).toBeVisible();
+    await page.locator('.recorded-task-list').getByRole('button', { name: 'parallel-collect', exact: true }).click();
+    await expect(info).toHaveAttribute('aria-selected', 'true');
+    for (const id of [macChild, ubuntuChild, armChild]) {
+      await expect(panel.getByRole('link', { name: id })).toHaveAttribute('href', `/project/demo/jobs/${id}/story`);
+    }
+    await expect(panel.getByText('Child status: failed', { exact: true })).toBeVisible();
+    await expect(panel.getByText('Succeeded', { exact: true })).toBeVisible();
+    await fit();
+    await details.screenshot({ path: testInfo.outputPath(`parallel-collect-${width}.png`), animations: 'disabled' });
+  });
+}
+
 test('CT-001–007 default, panel visibility, keyboard navigation and URL restoration', async ({ page }, info) => {
   await page.goto('/project/demo/jobs/job/story?tenantId=demo&filter=mine');
   const tabs = page.getByRole('tablist', { name: 'Job detail' });
