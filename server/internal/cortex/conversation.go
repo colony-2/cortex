@@ -201,6 +201,7 @@ func (s *Server) handleConversation(w http.ResponseWriter, r *http.Request) {
 	type conversationPage struct {
 		*threadInput
 		ThreadCursor   string               `json:"thread_cursor,omitempty"`
+		ChildActivity  *childActivity       `json:"child_activity,omitempty"`
 		ReusedEntries  int                  `json:"reused_entries,omitempty"`
 		InputArtifacts *[]inputDocument     `json:"input_artifacts,omitempty"`
 		Activity       *conversationSection `json:"activity,omitempty"`
@@ -248,9 +249,19 @@ func (s *Server) handleConversation(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	var recordedChildren []childMessage
+	if thread != nil && inventory.run != nil {
+		recordedChildren = recordedChildMessages(inventory.run, inventory.nextOrdinal, thread.prior)
+		if result.Activity != nil {
+			if activity, ok := result.Activity.Value.(jobWithExecutionRequirements); ok {
+				result.Activity.Value = activity.withoutChildDependencies(recordedChildren)
+			}
+		}
+	}
+	var cursor *threadCursor
 	if _, ok := s.chapters.(chapterLookup); ok && thread != nil && inventory.run != nil {
 		authority, _ := jobdb.CellAuthorityFromContext(ctx)
-		cursor := &threadCursor{authority: authority, key: key, token: fmt.Sprintf("%s.%x", page.SnapshotToken, thread.activity), activity: thread.activity, nextOrdinal: inventory.nextOrdinal, rows: make([][sha256.Size]byte, len(entries))}
+		cursor = &threadCursor{authority: authority, key: key, parentToken: fmt.Sprintf("%s.%x", page.SnapshotToken, thread.activity), activity: thread.activity, nextOrdinal: inventory.nextOrdinal, rows: make([][sha256.Size]byte, len(entries)), children: recordedChildren}
 		for i, entry := range entries {
 			raw, err := json.Marshal(entry)
 			if err != nil {
@@ -270,8 +281,29 @@ func (s *Server) handleConversation(w http.ResponseWriter, r *http.Request) {
 			}
 			result.Entries = entries[result.ReusedEntries:]
 		}
+	}
+	stream := thread != nil && thread.stream && len(recordedChildren) != 0
+	if stream {
+		setThreadStreamHeaders(w)
+		if err := writeThreadFrame(w, struct {
+			Phase string           `json:"phase"`
+			Page  conversationPage `json:"page"`
+		}{"parent", result}); err != nil {
+			return
+		}
+	}
+	if len(recordedChildren) != 0 {
+		result.ChildActivity = thread.childActivity(ctx, recordedChildren)
+	}
+	if cursor != nil {
+		cursor.childHash = childActivityHash(result.ChildActivity)
+		cursor.token = threadToken(cursor.parentToken, cursor.childHash)
 		s.threadCursors.remember(cursor)
 		result.ThreadCursor = cursor.token
+	}
+	if stream {
+		_ = writeThreadFrame(w, threadChildUpdate{Phase: "complete", TenantID: key.TenantId, JobID: key.JobId, ThreadCursor: result.ThreadCursor, ChildActivity: result.ChildActivity})
+		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { storyAction } from './helpers/inbox';
 
 // CV-025 uses controlled retained publication output and native artifact bytes.
 const job = '/api/projects/history-browser/jobs/reviews';
@@ -132,3 +133,247 @@ test('CC-022 CT-014,015,028–031 real SQLite reviews survive restart, archive a
   const denied = await request.get(documentURL.replace('/history-browser/', '/foreign/'));
   expect(denied.status()).toBe(404);
 });
+
+test('a cancelled parent keeps its child launch when manual refresh supersedes enrichment', async ({page, context, request, baseURL}) => {
+  await context.addCookies([{name: 'colony2:user:email', value: 'release-coordinator@example.test', url: baseURL!}]);
+  const key = 'release-cancelled';
+  const control = async (action: string) => {
+    const response = await request.post(`/api/__test/release/${action}?case=cancelled`);
+    expect(response.status(), await response.text()).toBe(204);
+  };
+  await control('seed');
+  const api = `/api/projects/history-browser/jobs/${key}`;
+  const threadResponse = (address: string) => {
+    const url = new URL(address);
+    return url.pathname === `${api}/conversation` && url.searchParams.get('thread_format') === 'ndjson';
+  };
+  await page.goto(`/project/history-browser/jobs/${key}/story`);
+  const thread = page.getByRole('region', {name:'Thread messages'});
+  const bundle = thread.locator('.thread-message').filter({has:page.getByRole('link', {name:'Build release bundle', exact:true})});
+  const revealEarlier = async () => {
+    const group = thread.locator('.inbox-history-middle:not([open]) > summary');
+    if (await group.count()) await group.click();
+  };
+  await expect(thread.locator('.thread-child-heading').first()).toBeVisible();
+  await revealEarlier();
+  await expect(bundle).toHaveCount(1);
+  await expect(bundle).toContainText('Awaiting Child Job: Build release bundle');
+  await expect(bundle).toContainText('Awaiting result');
+  const href = await bundle.getByRole('link').getAttribute('href');
+  await control('hold');
+  try {
+    const automatic = page.waitForResponse(response => threadResponse(response.url()) && response.status() === 200);
+    const cancelled = await request.post(`${api}/cancel`, {data:{reason:'Deployment window moved.'}});
+    expect(cancelled.status(), await cancelled.text()).toBe(204);
+    const cursor = new URL((await automatic).url()).searchParams.get('since_snapshot');
+    expect(cursor).toBeTruthy();
+    await expect(thread.getByText('Deployment window moved.', {exact:true})).toBeVisible();
+    await expect(thread.locator('.thread-child-heading')).toHaveCount(0);
+    await expect(thread.getByRole('link', {name:'Build release bundle', exact:true})).toHaveCount(0);
+    await expect(thread).not.toContainText('Smoke tests passed');
+
+    const manual = page.waitForResponse(response => threadResponse(response.url()) && response.status() === 200);
+    await (await storyAction(page, 'Refresh')).click();
+    expect(new URL((await manual).url()).searchParams.get('since_snapshot')).toBe(cursor);
+    await control('flush');
+    await expect(thread.locator('.thread-child-heading').first()).toBeVisible();
+    await revealEarlier();
+    await expect(bundle).toHaveCount(1);
+    expect(await bundle.getByRole('link').getAttribute('href')).toBe(href);
+    await expect(bundle).toContainText('Started Child Job: Build release bundle');
+    await expect(bundle).toContainText('Wait outcome not recorded');
+    await expect(bundle).not.toContainText('Result received');
+  } finally {
+    await control('flush');
+  }
+});
+
+test('conditional Refresh hides child details until the SQLite access check completes', async ({page, context, request, baseURL}) => {
+  await context.addCookies([{name: 'colony2:user:email', value: 'release-coordinator@example.test', url: baseURL!}]);
+  const key = 'release-reauthorize';
+  const control = async (action: string, publicOnly = false) => {
+    const query = new URLSearchParams({case:'reauthorize', ...(publicOnly ? {child_access:'public-only'} : {})});
+    const response = await request.post(`/api/__test/release/${action}?${query}`);
+    expect(response.status(), await response.text()).toBe(204);
+  };
+  const batchCount = async () => (await request.get('/api/__test/release/count?case=reauthorize')).json();
+  const conversationPath = `/api/projects/history-browser/jobs/${key}/conversation`;
+  const isThread = (address: string) => {
+    const url = new URL(address);
+    return url.pathname === conversationPath && url.searchParams.get('thread_format') === 'ndjson';
+  };
+  const thread = page.getByRole('region', {name:'Thread messages'});
+  const parent = thread.getByText('Prepare the production rollout with the release team.', {exact:true}).first();
+  const title = 'Run deployment smoke tests';
+  const smokeLinks = thread.locator(`a[href="/project/history-browser/jobs/${key}-smoke/story"]`);
+  const recorded = thread.locator('.thread-message').filter({hasText:`Reviewed Child Job Result: ${title}`});
+  const otherChild = thread.getByRole('link', {name:'Publish release notes', exact:true});
+  const showRecorded = async () => {
+    const collapsed = thread.locator('.inbox-history-middle:not([open]) > summary');
+    if (await collapsed.count()) await collapsed.click();
+    await expect(smokeLinks).toHaveCount(2);
+    await expect(recorded).toContainText('Status: passed');
+    await expect(recorded.locator('.thread-completion-text')).toBeVisible();
+    expect(await recorded.locator('.thread-completion-text').textContent()).toBe('  Smoke tests passed.\nAll deployment regions responded.  \n');
+  };
+  const expectWithheld = async () => {
+    await expect(parent).toBeVisible();
+    await expect(thread).not.toContainText(title, {timeout: 3000});
+    await expect(smokeLinks).toHaveCount(0);
+    await expect(thread).not.toContainText('Status: passed');
+    await expect(thread).not.toContainText('Smoke tests passed');
+  };
+
+  await control('seed');
+  const start = new Date('2026-12-21T00:00:00Z');
+  await page.clock.install({time:start});
+  await page.clock.pauseAt(new Date(start.getTime() + 1000));
+  await page.goto(`/project/history-browser/jobs/${key}/story`);
+  await expect(otherChild).toBeVisible();
+  await showRecorded();
+  expect(await batchCount()).toBe(1);
+
+  const beginRefresh = async (publicOnly: boolean, expectedBatchCount: number) => {
+    await control('hold', publicOnly);
+    const pending = page.waitForRequest(observed => isThread(observed.url()));
+    await (await storyAction(page, 'Refresh')).click();
+    const cursor = new URL((await pending).url()).searchParams.get('since_snapshot');
+    expect(cursor).toBeTruthy();
+    await expect.poll(batchCount).toBe(expectedBatchCount);
+    await expectWithheld();
+    await expect(otherChild).toHaveCount(0);
+    const response = page.waitForResponse(observed => isThread(observed.url()));
+    await control('flush');
+    return {response:await response, cursor};
+  };
+  try {
+    const unchanged = await beginRefresh(false, 2);
+    expect(unchanged.response.status()).toBe(204);
+    await expect(otherChild).toBeVisible();
+    await showRecorded();
+
+    const revoked = await beginRefresh(true, 3);
+    expect(revoked.cursor).toBe(unchanged.cursor);
+    expect(revoked.response.status()).toBe(200);
+    const frames = (await revoked.response.text()).trim().split('\n').map(line => JSON.parse(line));
+    expect(frames.map(frame => frame.phase)).toEqual(['complete']);
+    await expect(otherChild).toBeVisible();
+    await expectWithheld();
+  } finally {
+    await control('flush');
+  }
+});
+
+for (const [device, width] of [['desktop', 1280], ['mobile', 390]] as const) {
+  test(`production release thread renders before the SQLite child batch at ${width}px`, async ({page, context, request, baseURL}, info) => {
+    test.setTimeout(75_000);
+    await page.setViewportSize({width, height: device === 'desktop' ? 1050 : 900});
+    await context.addCookies([{name: 'colony2:user:email', value: 'release-coordinator@example.test', url: baseURL!}]);
+    const control = async (action: string) => {
+      const response = await request.post(`/api/__test/release/${action}?case=${device}`);
+      expect(response.status(), await response.text()).toBe(204);
+    };
+    const batchCount = async () => (await request.get(`/api/__test/release/count?case=${device}`)).json();
+    const path = `/project/history-browser/jobs/release-${device}/story`;
+    const loads: string[] = [];
+    const childReads: string[] = [];
+    const isThread = (address: string) => {
+      const url = new URL(address);
+      return url.pathname.endsWith(`/release-${device}/conversation`) && url.searchParams.get('thread') === 'true';
+    };
+    page.on('request', observed => {
+      if (isThread(observed.url())) loads.push(observed.url());
+      const url = new URL(observed.url());
+      if (url.pathname.includes(`/jobs/release-${device}-`) || /\/(children|tree-children)$/.test(url.pathname)) childReads.push(observed.url());
+    });
+    const thread = page.getByRole('region', {name:'Thread messages'});
+    const original = thread.getByText('Prepare the production rollout with the release team.', {exact:true}).first();
+    const childHeadings = thread.locator('.thread-child-heading');
+    const bundle = thread.locator('.thread-message').filter({has:page.getByRole('link', {name:'Build release bundle', exact:true})});
+    const revealEarlier = async () => {
+      const group = thread.locator('.inbox-history-middle:not([open]) > summary');
+      if (await group.count()) await group.click();
+    };
+    await control('seed');
+    await control('hold');
+    try {
+      await page.goto(path);
+      await expect.poll(batchCount).toBe(1);
+      await expect(original).toBeVisible();
+      await expect(thread.getByText('Release coordinator', {exact:true})).toBeVisible();
+      await expect(childHeadings).toHaveCount(0);
+      await expect(thread).not.toContainText(`release-${device}-`);
+      await expect(thread).not.toContainText('Smoke tests passed');
+      expect(loads).toHaveLength(1);
+      expect(new URL(loads[0]).searchParams.get('thread_format')).toBe('ndjson');
+      if (device === 'desktop') await page.screenshot({path:info.outputPath('desktop-thread-before-child-details.png'), fullPage:true, animations:'disabled'});
+      await control('flush');
+      await expect(childHeadings.first()).toBeVisible();
+      await revealEarlier();
+      await expect(childHeadings.getByText('Started Child Job:', {exact:false}).first()).toBeVisible();
+      await expect(bundle).toContainText('Awaiting Child Job: Build release bundle');
+      await expect(bundle).toContainText('Awaiting result');
+      await expect(bundle.getByRole('link')).toHaveAttribute('href', `${path.replace(/\/release-[^/]+\/story$/, '')}/release-${device}-bundle/story`);
+      const signatures = thread.locator('.thread-message').filter({has:page.getByRole('link', {name:'Check release signatures', exact:true})});
+      await expect(signatures).toContainText('Result received');
+      const reviewed = thread.locator('.thread-message').filter({hasText:'Reviewed Child Job Result: Run deployment smoke tests'});
+      await expect(reviewed).toContainText('Status: passed');
+      expect(await reviewed.locator('.thread-completion-text').textContent()).toBe('  Smoke tests passed.\nAll deployment regions responded.  \n');
+      await expect(thread.locator('.thread-message').filter({hasText:'Reviewed Child Job Result: Check rollback readiness'})).toContainText('Child completion');
+      await page.screenshot({path:info.outputPath(`${device}-production-release-child-states.png`), fullPage:true, animations:'disabled'});
+      expect(childReads).toEqual([]);
+
+      const unchanged = page.waitForResponse(response => isThread(response.url()));
+      const unchangedResponse = await unchanged;
+      expect(unchangedResponse.status()).toBe(204);
+      expect(new URL(unchangedResponse.url()).searchParams.get('since_snapshot')).toBeTruthy();
+      expect(await batchCount()).toBe(2);
+
+      await control('hold');
+      await control('satisfy');
+      await expect(thread.getByText('Approve the deployment window', {exact:true}).first()).toBeVisible();
+      await expect.poll(batchCount).toBe(3);
+      await expect(childHeadings).toHaveCount(0);
+      expect(loads).toHaveLength(3);
+      await control('flush');
+      await expect(childHeadings.first()).toBeVisible();
+      await revealEarlier();
+      await expect(bundle).toHaveCount(1);
+      await expect(bundle).toContainText('Started Child Job: Build release bundle');
+      await expect(bundle).toContainText('Result received');
+      if (device === 'mobile') await page.screenshot({path:info.outputPath('mobile-release-bundle-result-received.png'), fullPage:true, animations:'disabled'});
+
+      await control('fail');
+      await expect(thread.getByText('Child activity coverage is incomplete.', {exact:false})).toBeVisible();
+      await expect(original).toBeVisible();
+      await expect(childHeadings).toHaveCount(0);
+      expect(await batchCount()).toBe(4);
+      await control('restore');
+      await expect(childHeadings.first()).toBeVisible();
+      expect(await batchCount()).toBe(5);
+
+      await control('deny');
+      await expect(thread.getByText('History unavailable', {exact:true})).toBeVisible();
+      await expect(original).toHaveCount(0);
+      await expect(childHeadings).toHaveCount(0);
+      await expect(thread.getByText('Approve the deployment window', {exact:true})).toHaveCount(0);
+      expect(await batchCount()).toBe(5);
+      const reopened = page.waitForResponse(response => isThread(response.url()));
+      await page.reload();
+      const denied = await reopened;
+      expect(denied.status()).toBe(403);
+      expect(new URL(denied.url()).searchParams.has('since_snapshot')).toBe(false);
+      await expect(original).toHaveCount(0);
+      expect(await batchCount()).toBe(5);
+      await control('allow');
+      await expect(original).toBeVisible();
+      await expect(childHeadings.first()).toBeVisible();
+      expect(await batchCount()).toBe(6);
+      expect(childReads).toEqual([]);
+    } finally {
+      await control('allow');
+      await control('flush');
+      await control('restore');
+    }
+  });
+}

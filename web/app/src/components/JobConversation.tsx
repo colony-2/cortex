@@ -3,6 +3,7 @@ import { startingReviewDocument } from '../utils/reviewDocumentLocation';
 import { messagePreview } from '../utils/jobInbox';
 import { createContext, useContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Button, Card, Typography } from 'antd';
+import { Link } from 'react-router-dom';
 import { APIError, getUserEmail, storedDocumentURL, conversationArtifactURL, getConversation, getConversationEntry, getConversationRequest, stringifyJobJSON, type HistoryDetail, type HistoryEntry, type HistoryMember, type HistoryPage, type HistoryValue, type HistoryMerge } from '@colony2/shared';
 
 import type { RecipeJob } from '@colony2/shared/types';
@@ -17,6 +18,7 @@ import { parseReviewV2 } from '@colony2/shared';
 import ThreadMessageLabel, { reviewContributionLabel, type MessageLabel } from './ThreadMessageLabel';
 import ThreadMessageTime from './ThreadMessageTime';
 import ThreadDependencies from './ThreadDependencies';
+import { jobPath } from './JobWaitLinks';
 function Time({value, reported = false}: {value: HistoryValue; reported?: boolean}) {
   const time = recordedTime(value);
   return <span title={time.title}>{reported ? 'Reported time: ' : ''}{time.text}</span>;
@@ -90,7 +92,7 @@ export function ConversationTimeline({page, entries, onOpen}: {page?: HistoryPag
   })}</>;
 }
 const RepeatedReview = createContext(false);
-type ThreadItem = { key: string; occurrence?: string; reviewId?: string; sender: string; subject: string; expandedSubject?: string; subjectIsBodyPreview?: boolean; label?: MessageLabel; time?: { value?: unknown; reported?: boolean }; node: ReactNode; ariaLabel?: string; forceOpen?: boolean };
+type ThreadItem = { key: string; ordinal?: number; occurrence?: string; reviewId?: string; sender: string; subject: string; expandedSubject?: string; subjectIsBodyPreview?: boolean; label?: MessageLabel; time?: { value?: unknown; reported?: boolean }; node: ReactNode; ariaLabel?: string; forceOpen?: boolean; childHeading?: ReactNode };
 type InitialMessage = Omit<ThreadItem, 'key' | 'occurrence'> & { showAttachments?: boolean; onExpand?: () => void };
 
 export function FoldedConversationTimeline({
@@ -144,12 +146,18 @@ export function FoldedConversationTimeline({
     positioned.add(key);
     if (event.kind === 'merge_completion') {
       const merge = page?.merges?.find(item => item.entry_id === event.entry_id);
-      if (merge) items.push({key, sender: 'Publication', subject: merge.candidate_subject || 'Recorded commit', label: 'Merge', time: { value: merge.completed_at }, node: <MergeCard inline merge={merge}/>});
+      if (merge) items.push({key, ordinal:event.ordinal, sender: 'Publication', subject: merge.candidate_subject || 'Recorded commit', label: 'Merge', time: { value: merge.completed_at }, node: <MergeCard inline merge={merge}/>});
       continue;
     }
     const entry = byID.get(event.entry_id);
-    if (entry && event.kind === 'request_generation') addEntry(entry, 'request');
-    if (entry?.accepted_response.present && event.kind === 'response_acceptance') addEntry(entry, 'response');
+    if (entry && event.kind === 'request_generation') {
+      addEntry(entry, 'request');
+      items[items.length - 1].ordinal = event.ordinal;
+    }
+    if (entry?.accepted_response.present && event.kind === 'response_acceptance') {
+      addEntry(entry, 'response');
+      items[items.length - 1].ordinal = event.ordinal;
+    }
   }
   const missing = recorded.flatMap(entry => {
     const parts: ('request' | 'response')[] = [];
@@ -167,6 +175,33 @@ export function FoldedConversationTimeline({
       addEntry(entry, isReview ? 'request' : undefined);
       if (isReview && entry.accepted_response.present) addEntry(entry, 'response');
     }
+  }
+  if (tenant && page?.child_activity?.messages.length) {
+    const launches = new Map<string, number>();
+    const waits = new Map<string, typeof page.child_activity.messages[number]>();
+    for (const child of page.child_activity.messages) {
+      if (child.kind === 'submission') launches.set(child.job_id, (launches.get(child.job_id) ?? 0) + 1);
+      if (child.kind === 'wait') waits.set(child.job_id, child);
+    }
+    for (const child of page.child_activity.messages) {
+      if (child.kind === 'wait') continue;
+      const wait = launches.get(child.job_id) === 1 ? waits.get(child.job_id) : undefined;
+      const state = child.kind === 'submission' && wait && wait.ordinal >= child.ordinal ? wait.state : undefined;
+      const waitText = state === 'PENDING' ? 'Awaiting result' : state === 'SATISFIED' ? 'Result received' :
+        state === 'FAILED' ? 'Wait ended — no result received (failed)' : state === 'TIMED_OUT' ? 'Wait ended — no result received (timed out)' :
+        state === 'CANCELLED' ? 'Wait ended — no result received (cancelled)' : state ? 'Wait outcome not recorded' : '';
+      const heading = child.kind === 'result' ? 'Reviewed Child Job Result' : state === 'PENDING' ? 'Awaiting Child Job' : 'Started Child Job';
+      items.push({key: JSON.stringify(['child', child.id]), ordinal:child.ordinal, sender:heading, subject:'', time:{value:child.at},
+        childHeading: <>{heading}: <Link onClick={event => event.stopPropagation()} to={jobPath(tenant, child.job_id)}>{child.title}</Link></>, node:<>
+          {waitText && <p>{waitText}</p>}
+          {child.completion && <p><strong>Child completion</strong></p>}
+          {child.result?.type && <p>Status: {child.result.type}</p>}
+          {child.result?.message && <p className="thread-completion-text">{child.result.message}</p>}
+          {child.kind === 'submission' && !waitText && <p>Child job started.</p>}
+          {child.kind === 'result' && !child.result && <p>No recorded status or message.</p>}
+        </>});
+    }
+    items.sort((left, right) => (left.ordinal ?? -1) - (right.ordinal ?? -1));
   }
   // A selected review can also be present in history while its reply is accepted,
   // or when its permalink opens the latest saved request without a live input.
@@ -190,8 +225,8 @@ export function FoldedConversationTimeline({
   function row(item: ThreadItem) {
     const priorReview = !!item.reviewId && latestReview.get(item.reviewId) !== item.key;
     // A permalink already displays the selected request above the timeline.
-    const defaultOpen = item.forceOpen || (item.key === lastKey && (!selectedOccurrence || item.occurrence !== selectedOccurrence));
-    return <ThreadMessage key={item.key} occurrence={item.occurrence} ariaLabel={item.ariaLabel} sender={item.sender} subject={item.subject} expandedSubject={item.expandedSubject} subjectIsBodyPreview={item.subjectIsBodyPreview} label={item.label} time={item.time} defaultOpen={defaultOpen}>
+    const defaultOpen = item.forceOpen || !!item.childHeading || (item.key === lastKey && (!selectedOccurrence || item.occurrence !== selectedOccurrence));
+    return <ThreadMessage key={item.key} occurrence={item.occurrence} ariaLabel={item.ariaLabel} sender={item.sender} subject={item.subject} expandedSubject={item.expandedSubject} subjectIsBodyPreview={item.subjectIsBodyPreview} label={item.label} time={item.time} defaultOpen={defaultOpen} childHeading={item.childHeading}>
       <RepeatedReview.Provider value={priorReview}>{item.node}</RepeatedReview.Provider>
     </ThreadMessage>;
   }
@@ -211,8 +246,8 @@ export function FoldedConversationTimeline({
     {tail.map(row)}
   </div>;
 }
-function ThreadMessage({ sender, subject, expandedSubject, subjectIsBodyPreview, label, time, children, occurrence, ariaLabel, onExpand, defaultOpen = false, className = 'inbox-history-message' }: {
-  sender: string; subject: string; expandedSubject?: string; subjectIsBodyPreview?: boolean; label?: MessageLabel; time?: ThreadItem['time']; children: ReactNode; occurrence?: string; ariaLabel?: string; onExpand?: () => void; defaultOpen?: boolean; className?: string;
+function ThreadMessage({ sender, subject, expandedSubject, subjectIsBodyPreview, label, time, children, occurrence, ariaLabel, onExpand, defaultOpen = false, className = 'inbox-history-message', childHeading }: {
+  sender: string; subject: string; expandedSubject?: string; subjectIsBodyPreview?: boolean; label?: MessageLabel; time?: ThreadItem['time']; children: ReactNode; occurrence?: string; ariaLabel?: string; onExpand?: () => void; defaultOpen?: boolean; className?: string; childHeading?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState<boolean>();
   const [visited, setVisited] = useState(false);
@@ -232,7 +267,7 @@ function ThreadMessage({ sender, subject, expandedSubject, subjectIsBodyPreview,
       setExpanded(!open);
     }}>
         <span className="thread-message-meta">
-          <span className="thread-message-sender" title={sender}>{sender}</span>
+          {childHeading ? <span className="thread-child-heading">{childHeading}</span> : <span className="thread-message-sender" title={sender}>{sender}</span>}
           {label && <ThreadMessageLabel label={label} />}
           <ThreadMessageTime {...time} />
         </span>
@@ -415,7 +450,7 @@ export function CurrentActivity({ metadata, freshness, inline = false, dependenc
 type ConversationProps = {
   children?: ReactNode; initial?: InitialMessage; currentRequestLabel?: string; currentRequestTitle?: string; currentSubjectIsPrompt?: boolean; currentRequestTime?: string; currentReviewId?: string; currentIsReview?: boolean; openCurrent?: boolean; folded?: boolean; currentRequestId?: string; cellName?: string;
   onSnapshot?: (snapshot:ThreadSnapshot) => void;
-  onInventory?: (rows: HistoryPage['input_artifacts']) => void;
+  onInventory?: (rows: HistoryPage['input_artifacts'], denied?: boolean) => void;
   tenant: string; job: string; occurrence?: string; requestId?: string; onOpen: (entry: string) => void; onBack?: () => void; refreshKey?: unknown;
   metadata?: RecipeJob; metadataFreshness?: 'loading' | 'loaded' | 'failed'; autoRefresh?: boolean; refreshIntervalMs?: number;
 };
@@ -423,19 +458,21 @@ type ConversationProps = {
 // publishing its cached contents or enabling its current input again.
 const recentThreads = new Map<string, HistoryPage>();
 export default function JobConversation(props: ConversationProps) {
-  return <Conversation key={JSON.stringify([props.tenant,props.job])} {...props}/>;
+  const identity = JSON.stringify([getUserEmail(), props.tenant, props.job]);
+  return <Conversation key={identity} identity={identity} {...props}/>;
 }
-function Conversation({ tenant, job, onInventory, onSnapshot, occurrence, requestId, onOpen, onBack, refreshKey, folded=false, currentRequestId, cellName, children, initial, metadata, currentRequestLabel, currentRequestTitle, currentSubjectIsPrompt, currentRequestTime, currentReviewId, currentIsReview, openCurrent, autoRefresh = false, refreshIntervalMs = 5000 }: ConversationProps) {
+function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurrence, requestId, onOpen, onBack, refreshKey, folded=false, currentRequestId, cellName, children, initial, metadata, currentRequestLabel, currentRequestTitle, currentSubjectIsPrompt, currentRequestTime, currentReviewId, currentIsReview, openCurrent, autoRefresh = false, refreshIntervalMs = 5000 }: ConversationProps & {identity: string}) {
   const [page, setPage] = useState<HistoryPage>();
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [error, setError] = useState('');
+  const [accessDenied, setAccessDenied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activity, setActivity] = useState(false);
   const generation = useRef(0);
   const pageRef = useRef<HistoryPage>();
+  const completedThread = useRef<HistoryPage>();
   const entriesRef = useRef<HistoryEntry[]>([]);
   const controller = useRef<AbortController>();
-  const identity = JSON.stringify([getUserEmail(), tenant, job]);
   const failedRefresh = useRef(false);
   const loadedIdentity = useRef(identity);
   const previousRefreshKey = useRef(refreshKey);
@@ -443,15 +480,31 @@ function Conversation({ tenant, job, onInventory, onSnapshot, occurrence, reques
     const current = ++generation.current;
     controller.current?.abort();
     const abort = new AbortController(); controller.current = abort;
-    const cached = checkForChanges && onSnapshot ? pageRef.current ?? recentThreads.get(identity) : undefined;
+    const cached = checkForChanges && onSnapshot ? completedThread.current ?? recentThreads.get(identity) : undefined;
+    if (onSnapshot && !token && pageRef.current?.child_activity) {
+      const parent = {...pageRef.current, thread_cursor:undefined, child_activity:undefined};
+      pageRef.current = parent;
+      setPage(parent);
+      onSnapshot({page:parent, refresh: () => load(undefined, true)});
+    }
     if (!cached?.thread_cursor) setBusy(true);
     try {
-      let next = await getConversation(tenant, job, { pageToken: token, includeSections: token ? false : undefined, includeReviewAttachments: folded, thread:!!onSnapshot && !token, previousThread:cached, signal: abort.signal });
+      let next = await getConversation(tenant, job, { pageToken: token, includeSections: token ? false : undefined, includeReviewAttachments: folded, thread:!!onSnapshot && !token, previousThread:cached, signal: abort.signal,
+        onParent: onSnapshot && !token ? parent => {
+          if (abort.signal.aborted || current !== generation.current) return;
+          recentThreads.delete(identity);
+          pageRef.current = parent; entriesRef.current = parent.entries;
+          setPage(parent); setEntries(parent.entries); setError(''); setAccessDenied(false);
+          onInventory?.(parent.input_artifacts);
+          onSnapshot({page:parent, refresh: () => load(undefined, true)});
+        } : undefined,
+      });
       if (abort.signal.aborted || current !== generation.current) return;
       if (next === cached && next === pageRef.current) {
         setError('');
         if (failedRefresh.current) onSnapshot?.({page:cached, refresh: () => load(undefined, true)});
         failedRefresh.current = false;
+        setAccessDenied(false);
         return;
       }
       failedRefresh.current = false;
@@ -474,9 +527,10 @@ function Conversation({ tenant, job, onInventory, onSnapshot, occurrence, reques
       if (!token) onInventory?.(first.input_artifacts);
       if (background && pageRef.current && stringifyJobJSON(pageRef.current.merges) !== stringifyJobJSON(next.merges)) setActivity(true);
       const merged = {...next, activity: token ? pageRef.current?.activity : first.activity, final_documents: token ? pageRef.current?.final_documents : first.final_documents};
-      if (onSnapshot && merged.thread_cursor) {
+      if (onSnapshot && !token) {
+        completedThread.current = first.thread_cursor ? (next === first ? merged : first) : undefined;
         recentThreads.delete(identity);
-        recentThreads.set(identity, merged);
+        if (merged.thread_cursor && !merged.child_activity) recentThreads.set(identity, merged);
         if (recentThreads.size > 8) recentThreads.delete(recentThreads.keys().next().value!);
       }
       pageRef.current = merged; setPage(merged); setError('');
@@ -494,7 +548,17 @@ function Conversation({ tenant, job, onInventory, onSnapshot, occurrence, reques
       });
     } catch (e) {
       if (abort.signal.aborted || current !== generation.current) return;
-      if (!token) onInventory?.(undefined);
+      completedThread.current = undefined;
+      recentThreads.delete(identity);
+      const denied = !!onSnapshot && e instanceof APIError && [401, 403, 404].includes(e.status);
+      if (!token) onInventory?.(undefined, denied);
+      if (denied) {
+        pageRef.current = undefined; entriesRef.current = [];
+        setPage(undefined); setEntries([]); setActivity(false); setAccessDenied(true);
+      } else if (pageRef.current?.child_activity) {
+        pageRef.current = {...pageRef.current, thread_cursor:undefined, child_activity:undefined};
+        setPage(pageRef.current);
+      }
       const failure = e instanceof APIError && e.code === 'history_snapshot_expired' ? 'History snapshot expired. Use the page Refresh button to restart pagination; the visible entries are retained until refresh succeeds.' : `${String(e)} Use the page Refresh button to try again.`;
       failedRefresh.current = true;
       setError(failure);
@@ -510,7 +574,7 @@ function Conversation({ tenant, job, onInventory, onSnapshot, occurrence, reques
     if (failure instanceof APIError && failure.code === 'history_snapshot_expired') void load(undefined, true);
   }, [load]);
   useEffect(() => {
-    loadedIdentity.current = identity; entriesRef.current = []; pageRef.current = undefined; setPage(undefined); setEntries([]); setError(''); setActivity(false);
+    loadedIdentity.current = identity; entriesRef.current = []; pageRef.current = undefined; completedThread.current = undefined; setPage(undefined); setEntries([]); setError(''); setActivity(false);
     // StrictMode can immediately discard this mount. Start the request only
     // after the mount survives its cleanup.
     let mounted = true;
@@ -520,10 +584,12 @@ function Conversation({ tenant, job, onInventory, onSnapshot, occurrence, reques
   }, [identity, load, onSnapshot]);
   useEffect(() => {
     const changed = previousRefreshKey.current !== refreshKey; previousRefreshKey.current = refreshKey;
-    if (loadedIdentity.current === identity && changed) void load(undefined, true);
+    if (loadedIdentity.current === identity && changed) void load(undefined, true, true);
   }, [refreshKey, identity, load]);
   const observed = page?.activity?.availability === 'available' ? page.activity.value : undefined;
   const latest = observed ?? metadata;
+  const fromHistory = !!page && 'current_input' in page;
+  const dependencyDetails = onSnapshot || fromHistory ? observed : latest && {...latest, wait_for:latest.wait_for ?? metadata?.wait_for, blocking_wait:latest.blocking_wait ?? metadata?.blocking_wait};
   const terminal = !!latest && isFinishedJob(latest);
   useEffect(() => {
     if (!autoRefresh || terminal) return;
@@ -560,12 +626,14 @@ function Conversation({ tenant, job, onInventory, onSnapshot, occurrence, reques
     sender: cellName || 'Cell', subject: currentRequestLabel || 'Waiting for your response', subjectIsBodyPreview: currentSubjectIsPrompt, label: currentIsReview ? 'Review' : 'Question', node: children,
     expandedSubject: currentRequestTitle,
   } : undefined;
+  if (accessDenied) return <section aria-label="Thread messages"><Alert type="warning" message="History unavailable" description={error} /></section>;
   if (onSnapshot && !page && !error) return <p role="status">Loading history…</p>;
   const selected = occurrence ?? requestId;
   const matches = selected === undefined ? [] : entries.filter(entry => entry.entry_id === selected || (occurrence === undefined && entry.request_id === selected));
   return <section aria-label={folded ? 'Thread messages' : 'Input history'}>
     {error && <Alert type="warning" message="History unavailable" description={error} />}
     {page?.diagnostics?.map((d, i) => <Alert key={i} type="info" message={d.message} />)}
+    {page?.child_activity?.incomplete && <Alert type="info" message="Child activity coverage is incomplete. Only verified children are shown." />}
     {selected !== undefined && (page && 'current_input' in page
       ? matches.length === 1
         ? <RecordedRequest tenant={tenant} job={job} detail={threadReviewDetail(matches[0],page.snapshot_token)} onBack={onBack} onError={recoverDocument} />
@@ -581,7 +649,7 @@ function Conversation({ tenant, job, onInventory, onSnapshot, occurrence, reques
     {page?.next_page_token && <Button disabled={busy || !!error} onClick={() => void load(page.next_page_token)}>Load more events</Button>}
     {!page && !error && <p role="status">Loading history…</p>}
     {!(folded && (current || terminal)) && <CurrentActivity inline={folded} metadata={observed ?? (latest?.status === 'PENDING_JOBS' ? latest : undefined)} freshness={error ? 'failed' : 'loaded'}
-      dependencies={folded && latest?.status === 'PENDING_JOBS' && <ThreadDependencies fromHistory={!!page && 'current_input' in page} tenant={tenant} job={job} details={{...latest,wait_for:latest.wait_for ?? metadata?.wait_for,blocking_wait:latest.blocking_wait ?? metadata?.blocking_wait}} />} />}
+      dependencies={folded && dependencyDetails?.status === 'PENDING_JOBS' && <ThreadDependencies fromHistory={fromHistory} tenant={tenant} job={job} details={dependencyDetails} />} />}
     {!folded && <FinalDocuments tenant={tenant} job={job} terminal={!page?.activity?.value || isFinishedJob(page.activity.value)} manifest={page?.final_documents?.availability === 'available' ? page.final_documents.value : undefined} error={page && page.final_documents?.availability !== 'available' ? 'Returned documents could not be read.' : undefined} stale={!!error} onRetry={()=>void load()}/>}
 
 

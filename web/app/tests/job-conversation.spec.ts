@@ -2,6 +2,107 @@ import { storyAction, originalRequest, expandHistory } from './helpers/inbox';
 import { test, expect, type Locator } from '@playwright/test';
 import { jobIdentity } from './helpers/cells';
 
+for (const width of [1280, 390]) {
+  test(`child submissions, waits, results and revocation at ${width}px`, async ({page}, info) => {
+    await page.setViewportSize({width, height: 900});
+    const child = {job_id:'child', title:'Validate release evidence'};
+    const href = '/project/demo/jobs/child/story';
+    const recorded = 'The release checks passed.\n\n  Keep this exact recorded message.  ';
+    const fallback = 'The child completed successfully.';
+    const submission = {...child, id:'submission', ordinal:2, kind:'submission'};
+    const wait = {...child, id:'wait', ordinal:3, kind:'wait'};
+    const details = {...jobIdentity, tenant_id:'demo', job_id:'job', title:'Coordinate the release', status:'PENDING_JOBS', store:'ACTIVE',
+      blocking_wait: {waitId:'task-join-fixture', state:'PENDING', dependencies:[{state:'PENDING', target:{jobId:'child'}}]}};
+    const independent = {state:'PENDING', target:{jobId:'prerequisite'}};
+    const grouped = {state:'PENDING', target:{jobId:'shared-release-receiver'}};
+    const identity = {tenant_id:'demo', job_id:'job'};
+    let phase: 'waiting' | 'gap' | 'completed' | 'revoked' = 'waiting';
+    const lookups: string[] = [];
+    page.on('request', req => {
+      const path = new URL(req.url()).pathname;
+      if (/\/(tree-node|tree-waits|tree-children|children)$/.test(path)) lookups.push(path);
+    });
+    await page.route(url => url.pathname === '/api/projects/demo/jobs/job', route => route.fulfill({json:details}));
+    await page.route('**/conversation?*', route => {
+      const since = new URL(route.request().url()).searchParams.get('since_snapshot');
+      if (since === phase) return route.fulfill({status:204});
+      if (phase === 'revoked' && since === 'completed') return route.fulfill({json:{...identity, thread_cursor:'revoked', child_activity_only:true, child_activity:{messages:[]}}});
+      const messages = phase === 'waiting' || phase === 'gap' ? [submission, {...wait, state:'PENDING'}] : phase === 'revoked' ? [] : [submission, {...wait, state:'SATISFIED'},
+        {...child, id:'completion', ordinal:4, kind:'result', completion:true, result:{type:'success', message:fallback}},
+        {...child, id:'result', ordinal:5, kind:'result', result:{type:'passed', message:recorded}}];
+      const activity = phase === 'waiting' ? {...details, blocking_wait:{...details.blocking_wait, dependencies:[]}}
+        : phase === 'gap' ? {...details, status:'ACTIVE', blocking_wait:null}
+        : {...details, blocking_wait:{waitId:'task-join-independent', state:'PENDING', dependencies:[independent, grouped]}};
+      return route.fulfill({json:{...identity, thread_cursor:phase, snapshot_token:phase, current_input:null, entries:[],
+        activity:{availability:'available', value:activity}, child_activity:{messages}}});
+    });
+    await page.goto('/project/demo/jobs/job/story');
+    const thread = page.getByRole('region', {name:'Thread messages'});
+    const message = (heading:string) => thread.locator('.inbox-history-message').filter({has:page.locator('.thread-child-heading').filter({hasText:heading})});
+    const launch = thread.locator('.inbox-history-message').filter({has:page.locator('.thread-child-heading').filter({hasText:/^(Started|Awaiting) Child Job:/})});
+    await expect(launch).toHaveCount(1);
+    await expect(launch).toContainText('Awaiting Child Job: Validate release evidence');
+    await expect(launch).toContainText('Awaiting result');
+    await expect(message('Reviewed Child Job Result:')).toHaveCount(0);
+    await expect(thread.getByRole('list', {name:'Jobs this thread is waiting for'})).toHaveCount(0);
+    phase = 'gap';
+    const gap = page.waitForResponse(res => res.status() === 200 && new URL(res.url()).searchParams.get('since_snapshot') === 'waiting');
+    await (await storyAction(page, 'Refresh')).click();
+    await gap;
+    await expect(launch).toHaveCount(1);
+    await expect(launch).toContainText('Awaiting result');
+    await expect(message('Reviewed Child Job Result:')).toHaveCount(0);
+    phase = 'completed';
+    await (await storyAction(page, 'Refresh')).click();
+    await expect(launch).toHaveCount(1);
+    await expect(launch).toContainText('Started Child Job: Validate release evidence');
+    await expect(launch).toContainText('Result received');
+    await expandHistory(page);
+    const reads = message('Reviewed Child Job Result:');
+    await expect(reads).toHaveCount(2);
+    for (const row of [launch, reads.nth(0), reads.nth(1)]) {
+      await expect(row.getByRole('link', {name:child.title})).toHaveAttribute('href', href);
+    }
+    const recordedRead = reads.filter({hasText:'Status: passed'});
+    expect(await recordedRead.locator('.thread-completion-text').textContent()).toBe(recorded);
+    await expect(reads.filter({hasText:'Child completion'})).toContainText(fallback);
+    const dependency = thread.getByRole('list', {name:'Jobs this thread is waiting for'}).getByRole('link', {name:'prerequisite'});
+    await expect(dependency).toHaveAttribute('href', '/project/demo/jobs/prerequisite/story');
+    const receiverLink = thread.getByRole('list', {name:'Jobs this thread is waiting for'}).getByRole('link', {name:'shared-release-receiver'});
+    await expect(receiverLink).toHaveAttribute('href', '/project/demo/jobs/shared-release-receiver/story');
+    await page.screenshot({path:info.outputPath(`child-job-thread-${width === 390 ? 'mobile' : 'desktop'}.png`), fullPage:true, animations:'disabled'});
+    phase = 'revoked';
+    const revoked = page.waitForResponse(res => res.status() === 200 && new URL(res.url()).searchParams.get('since_snapshot') === 'completed');
+    await (await storyAction(page, 'Refresh')).click();
+    await revoked;
+    await expect(thread.getByText(child.title, {exact:true})).toHaveCount(0);
+    await expect(thread.locator(`a[href="${href}"]`)).toHaveCount(0);
+    await expect(thread.getByText('Child completion', {exact:true})).toHaveCount(0);
+    await expect(thread.getByText('The release checks passed.', {exact:false})).toHaveCount(0);
+    await expect(thread.getByText(fallback)).toHaveCount(0);
+    await expect(dependency).toBeVisible();
+    await expect(receiverLink).toBeVisible();
+    expect(lookups).toEqual([]);
+  });
+}
+
+test('a standalone task dependency remains in the thread dependency row', async ({page}) => {
+  const activity = {...jobIdentity, tenant_id:'demo', job_id:'job', status:'PENDING_JOBS', store:'ACTIVE',
+    blocking_wait:{waitId:'task-join-independent', state:'PENDING', dependencies:[{state:'PENDING', target:{jobId:'prerequisite'}}]}};
+  const lookups: string[] = [];
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname;
+    if (/\/(tree-node|tree-waits|tree-children|children)$/.test(path)) lookups.push(path);
+  });
+  await page.route('**/conversation?*', route => route.fulfill({json:{tenant_id:'demo', job_id:'job', thread_cursor:'waiting', snapshot_token:'waiting', current_input:null, entries:[],
+    activity:{availability:'available', value:activity}}}));
+  await page.goto('/project/demo/jobs/job/story');
+  const dependencies = page.getByRole('list', {name:'Jobs this thread is waiting for'});
+  await expect(dependencies.getByRole('link', {name:'prerequisite'})).toHaveAttribute('href', '/project/demo/jobs/prerequisite/story');
+  await expect(page.locator('.thread-child-heading')).toHaveCount(0);
+  expect(lookups).toEqual([]);
+});
+
 test.beforeEach(async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: 'colony2:user:email', value: 'conversation@example.com', url: baseURL! }]);
   await page.addInitScript(() => {

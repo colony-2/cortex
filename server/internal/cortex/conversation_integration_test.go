@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/gorilla/mux"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,12 +17,14 @@ import (
 	"github.com/colony-2/c2j/pkg/input"
 	"github.com/colony-2/c2j/pkg/jobdbschema"
 	"github.com/colony-2/c2j/pkg/story"
+	"github.com/colony-2/c2j/pkg/task"
 	workerops "github.com/colony-2/c2j/pkg/worker/ops"
 	c2workflow "github.com/colony-2/c2j/pkg/worker/workflow"
 	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb"
 	sqliteruntime "github.com/colony-2/jobdb/pkg/jobdb/runtime/sqlite"
 	"github.com/colony-2/jobdb/pkg/workflow"
+	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/require"
 )
 
@@ -175,6 +177,7 @@ func TestConversationSQLiteReopening(t *testing.T) {
 		require.JSONEq(t, string(expectedJSON), string(result.CurrentInput))
 		require.Equal(t, 1, engine.scans)
 		require.Equal(t, 2, engine.lists)
+		require.Zero(t, engine.childLists)
 		require.Equal(t, 2, engine.details)
 		require.Equal(t, count-1, reader.artifactReads-beforeArtifacts, "only the second frozen form needs an artifact read")
 	}
@@ -348,6 +351,347 @@ func TestConversationSQLiteReopening(t *testing.T) {
 	})
 }
 
+func TestConversationChildActivitySQLite(t *testing.T) {
+	ctx := testjobdb.Context(context.Background())
+	rt, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: filepath.Join(t.TempDir(), "history.db"), Projects: testjobdb.Projects("tenant")})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = rt.Close(ctx) })
+	parentCell, err := rt.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: "tenant", Name: "parent", Repo: "example.test/parent"})
+	require.NoError(t, err)
+	_, err = rt.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: "tenant", Name: "private", Repo: "example.test/private"})
+	require.NoError(t, err)
+	policy := jobdb.DefaultRunPolicy()
+	policy.Retry.MaximumAttempts = 1
+	parent, err := rt.SubmitJob(ctx, jobdb.SubmitJobRequest{Job: jobdb.SubmitJob{TenantId: "tenant", JobID: "parent", JobType: "recipe", Cell: "parent", Data: jobdb.NewTaskDataOrPanic(nil), RunPolicy: policy}})
+	require.NoError(t, err)
+	const title = "Private release worker"
+	const recorded = "  Approved as recorded.\n\nSecond line with trailing spaces.  \n"
+	const publicTitle = "Public release worker"
+	worker := workflow.ExecutionWorker{JobType: "recipe", Execute: func(exec workflow.ExecutionContext, _ jobdb.JobData) (jobdb.JobData, error) {
+		for _, kind := range []string{"recipes.run_and_wait:start", "recipes.run_and_wait:await", "recipe.get_result:get", "recipe.await_result_soft:inspect"} {
+			_, err := exec.DoTask(workflow.TaskCall{Site: kind, TaskType: kind, ContractVersion: 1, Command: json.RawMessage(`{}`)}, func(context.Context) (jobdb.TaskData, error) {
+				return workerops.NewInvocationTaskData(workerops.ActivityInvocationRequest{})
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+		return jobdb.NewTaskDataOrPanic(nil), nil
+	}}
+	var tasks []workflow.TaskWorker
+	for _, kind := range []string{"recipes.run_and_wait:start", "recipes.run_and_wait:await", "recipe.get_result:get", "recipe.await_result_soft:inspect"} {
+		tasks = append(tasks, fixtureChildTask{kind, func(tc workflow.TaskContext) (jobdb.TaskData, error) {
+			jobs := map[string]any{"items": []map[string]string{
+				{"job_id": "private-child", "tenant_id": "tenant", "parent_invocation_hash": "fixture"},
+				{"job_id": "fallback-child", "tenant_id": "tenant", "parent_invocation_hash": "fixture"},
+				{"job_id": "unrelated", "tenant_id": "tenant", "parent_invocation_hash": "fixture"},
+			}}
+			var output any = jobs
+			switch kind {
+			case "recipes.run_and_wait:start":
+				for _, child := range []struct{ id, cell, title string }{{"private-child", "private", title}, {"fallback-child", "parent", publicTitle}} {
+					metadata, err := json.Marshal(map[string]string{"title": child.title})
+					if err != nil {
+						return nil, err
+					}
+					_, err = tc.SubmitJob(tc.Context(), jobdb.SubmitJob{TenantId: "tenant", JobID: child.id, JobType: "child", Cell: child.cell, Metadata: metadata, Data: jobdb.NewTaskDataOrPanic(nil)})
+					if err != nil {
+						return nil, err
+					}
+				}
+			case "recipes.run_and_wait:await":
+				_, err := tc.AwaitDependencies(jobdb.Dependency{Target: jobdb.DependencyTarget{JobID: "private-child"}, Condition: jobdb.JobPrereqComplete})
+				if err != nil {
+					return nil, err
+				}
+			case "recipe.get_result:get":
+				output = map[string]any{"result": map[string]string{"job": "private-child"}, "outputs": map[string]any{"status": childResult{Type: "approved", Message: recorded}}}
+			case "recipe.await_result_soft:inspect":
+				output = map[string]any{"result": map[string]string{"job": "private-child"}}
+			}
+			payload := map[string]any{"output": output}
+			if kind == "recipes.run_and_wait:start" {
+				payload["jobs"] = jobs
+			}
+			envelope, err := task.NewOutputEnvelope(task.OutputKindActivityInvocationOutput, payload)
+			if err != nil {
+				return nil, err
+			}
+			return jobdb.NewTaskDataOrPanic(envelope), nil
+		}})
+	}
+	childWorker := workflow.ExecutionWorker{JobType: "child", Execute: func(workflow.ExecutionContext, jobdb.JobData) (jobdb.JobData, error) {
+		return jobdb.NewTaskDataOrPanic(nil), nil
+	}}
+	_, err = rt.SubmitJob(ctx, jobdb.SubmitJobRequest{Job: jobdb.SubmitJob{TenantId: "tenant", JobID: "unrelated", JobType: "child", Cell: "parent", Metadata: json.RawMessage(`{"title":"Unrelated job"}`), Data: jobdb.NewTaskDataOrPanic(nil)}})
+	require.NoError(t, err)
+	run := func(key jobdb.JobKey, jobWorker workflow.JobWorker, taskWorkers []workflow.TaskWorker) {
+		runner, err := workflow.GetJobForRun(ctx, rt, workflow.GetJobForRunRequest{JobKey: key, JobWorker: jobWorker, TaskWorkers: taskWorkers, WorkerID: "fixture", LeaseDuration: time.Minute})
+		require.NoError(t, err)
+		_, err = runner.Run(nil)
+		require.NoError(t, err)
+	}
+	run(parent.JobKey, worker, tasks)
+	engine, err := workflow.NewEngineBuilder().WithRuntime(rt).BuildEngine()
+	require.NoError(t, err)
+	counts := &threadReadCounts{Engine: engine, JobRunReader: rt}
+	history, err := input.NewHistoryService(input.HistoryConfig{Reader: conversationHistoryReader{HistoryReader: &c2workflow.SWFWorkflowControl{Engine: engine}, runtime: counts}})
+	require.NoError(t, err)
+	lookup := &countedChapterLookup{chapterReader: rt, chapterLookup: rt}
+	server := &Server{engine: counts, history: history, chapters: lookup}
+	type response struct {
+		Cursor    string         `json:"thread_cursor"`
+		Child     *childActivity `json:"child_activity"`
+		ChildOnly bool           `json:"child_activity_only"`
+	}
+	poll := func(t *testing.T, token string, code, scans int) (response, string) {
+		counts.scans, counts.lists, counts.details, counts.childLists = 0, 0, 0, 0
+		lookup.ordinals = nil
+		path := "/conversation?thread=true&since_snapshot=" + url.QueryEscape(token)
+		w := httptest.NewRecorder()
+		server.handleThreadConversation(w, withHistoryVars(httptest.NewRequest("GET", path, nil).WithContext(ctx), "tenant", "parent"))
+		require.Equal(t, code, w.Code, w.Body.String())
+		require.Equal(t, 2, counts.lists)
+		require.Equal(t, 1, counts.childLists)
+		require.Equal(t, 1, counts.details)
+		require.Equal(t, scans, counts.scans)
+		if token != "" {
+			require.Len(t, lookup.ordinals, 1)
+		}
+		var result response
+		if code == http.StatusOK {
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+			require.NotEmpty(t, result.Cursor)
+			require.NotNil(t, result.Child)
+		} else {
+			require.Empty(t, w.Body.String())
+		}
+		return result, w.Body.String()
+	}
+	first, body := poll(t, "", http.StatusOK, 1)
+	require.NotContains(t, body, "unrelated")
+	require.Len(t, first.Child.Messages, 3)
+	require.Equal(t, childMessage{ID: first.Child.Messages[2].ID, Ordinal: first.Child.Messages[2].Ordinal, Kind: "wait", JobID: "private-child", Title: title, State: "PENDING"}, first.Child.Messages[2])
+	require.NotContains(t, body, `"target":{"jobId":"private-child"}`)
+	poll(t, first.Cursor, http.StatusNoContent, 0)
+	for _, id := range []string{"private-child", "fallback-child"} {
+		run(jobdb.JobKey{TenantId: "tenant", JobId: id}, childWorker, nil)
+	}
+	var gap response
+	t.Run("archive keeps authorized activity visible before worker binding", func(t *testing.T) {
+		_, err := rt.DeleteJobs(ctx, jobdb.DeleteJobsRequest{TenantID: "tenant", JobIDs: []string{"private-child"}})
+		require.NoError(t, err)
+		archived, err := rt.ListJobs(ctx, jobdb.ListJobsRequest{TenantIds: []string{"tenant"}, Stores: []jobdb.JobStore{jobdb.JobStoreArchived}, ParentJobIDs: []string{"parent"}})
+		require.NoError(t, err)
+		require.Len(t, archived.Jobs, 1, "Cortex archive hides the private child from ordinary lists")
+		require.Equal(t, "fallback-child", archived.Jobs[0].JobKey.JobId)
+		job, err := rt.GetJob(ctx, parent.JobKey)
+		require.NoError(t, err)
+		require.Nil(t, job.BlockingWait)
+		cursor := server.threadCursors.find(parent.JobKey, first.Cursor)
+		_, err = rt.GetChapter(ctx, jobdb.ChapterRef{JobKey: parent.JobKey, Ordinal: cursor.nextOrdinal})
+		require.ErrorIs(t, err, jobdb.ErrChapterNotFound)
+		gap, _ = poll(t, first.Cursor, http.StatusOK, 1)
+		require.Equal(t, first.Child.Messages, gap.Child.Messages, "no result and no wait state change before binding")
+		poll(t, gap.Cursor, http.StatusNoContent, 0)
+	})
+	require.NotEmpty(t, gap.Cursor)
+	run(parent.JobKey, worker, tasks)
+	updated, _ := poll(t, gap.Cursor, http.StatusOK, 1)
+	require.Len(t, updated.Child.Messages, 5, "%+v", updated.Child.Messages)
+	wait, result, fallback := updated.Child.Messages[2], updated.Child.Messages[3], updated.Child.Messages[4]
+	require.Equal(t, first.Child.Messages[2].ID, wait.ID)
+	require.Equal(t, "SATISFIED", wait.State)
+	require.Nil(t, wait.Result)
+	require.Equal(t, &childResult{Type: "approved", Message: recorded}, result.Result)
+	require.False(t, result.Completion)
+	require.Equal(t, first.Child.Messages[2].Ordinal, wait.Ordinal)
+	require.Equal(t, &childResult{Type: "success"}, fallback.Result)
+	require.True(t, fallback.Completion)
+	poll(t, updated.Cursor, http.StatusNoContent, 0)
+	t.Run("access revocation removes archived child activity without a new chapter", func(t *testing.T) {
+		counts.childContext = func(requestContext context.Context) context.Context {
+			authority, _ := jobdb.CellAuthorityFromContext(requestContext)
+			authority.Cells = map[string]bool{parentCell.ID: true}
+			return jobdb.WithCellAuthority(requestContext, authority)
+		}
+		cursor := server.threadCursors.find(parent.JobKey, updated.Cursor)
+		_, err = rt.GetChapter(ctx, jobdb.ChapterRef{JobKey: parent.JobKey, Ordinal: cursor.nextOrdinal})
+		require.ErrorIs(t, err, jobdb.ErrChapterNotFound)
+		revoked, body := poll(t, updated.Cursor, http.StatusOK, 0)
+		require.True(t, revoked.ChildOnly)
+		require.NotEqual(t, updated.Cursor, revoked.Cursor)
+		require.Len(t, revoked.Child.Messages, 1)
+		require.Equal(t, publicTitle, revoked.Child.Messages[0].Title)
+		for _, forbidden := range []string{"private-child", title, "Approved as recorded.", `"completion":true`, `"type":"success"`} {
+			require.NotContains(t, body, forbidden)
+		}
+		poll(t, revoked.Cursor, http.StatusNoContent, 0)
+	})
+	t.Run("browser frames retain the authorized parent on batch failure and reject project denial", func(t *testing.T) {
+		counts.childContext = nil
+		request := func(context context.Context, token string, code, children, scans, probes, details int) *httptest.ResponseRecorder {
+			counts.scans, counts.lists, counts.details, counts.childLists = 0, 0, 0, 0
+			lookup.ordinals = nil
+			path := "/conversation?thread=true&thread_format=ndjson&since_snapshot=" + url.QueryEscape(token)
+			writer := httptest.NewRecorder()
+			server.handleThreadConversation(writer, withHistoryVars(httptest.NewRequest("GET", path, nil).WithContext(context), "tenant", "parent"))
+			require.Equal(t, code, writer.Code, writer.Body.String())
+			require.Equal(t, 1+children, counts.lists)
+			require.Equal(t, children, counts.childLists)
+			require.Equal(t, details, counts.details)
+			require.Equal(t, scans, counts.scans)
+			require.Len(t, lookup.ordinals, probes)
+			return writer
+		}
+		initial := request(ctx, "", http.StatusOK, 1, 1, 0, 1)
+		require.Equal(t, threadStreamType, initial.Header().Get("Content-Type"))
+		require.True(t, initial.Flushed)
+		decoder := json.NewDecoder(initial.Body)
+		var base struct {
+			Phase string          `json:"phase"`
+			Page  json.RawMessage `json:"page"`
+		}
+		require.NoError(t, decoder.Decode(&base))
+		require.Equal(t, "parent", base.Phase)
+		for _, forbidden := range []string{"private-child", "fallback-child", title, publicTitle, "Approved as recorded", "child_activity", "thread_cursor"} {
+			require.NotContains(t, string(base.Page), forbidden)
+		}
+		var enriched threadChildUpdate
+		require.NoError(t, decoder.Decode(&enriched))
+		require.Equal(t, "complete", enriched.Phase)
+		require.Len(t, enriched.ChildActivity.Messages, 5)
+		require.Equal(t, recorded, enriched.ChildActivity.Messages[3].Result.Message)
+		require.ErrorIs(t, decoder.Decode(new(any)), io.EOF)
+		request(ctx, enriched.ThreadCursor, http.StatusNoContent, 1, 0, 1, 1)
+
+		authority, _ := jobdb.CellAuthorityFromContext(ctx)
+		authority.TenantID = "other-project"
+		denied := jobdb.WithCellAuthority(ctx, authority)
+		counts.childContext = func(context.Context) context.Context { return denied }
+		failed := request(ctx, enriched.ThreadCursor, http.StatusOK, 1, 0, 1, 1)
+		var incomplete threadChildUpdate
+		require.NoError(t, json.Unmarshal(failed.Body.Bytes(), &incomplete))
+		require.Equal(t, "complete", incomplete.Phase)
+		require.Equal(t, &childActivity{Messages: []childMessage{}, Incomplete: true}, incomplete.ChildActivity)
+		require.NotEqual(t, enriched.ThreadCursor, incomplete.ThreadCursor)
+		request(ctx, incomplete.ThreadCursor, http.StatusOK, 1, 0, 1, 1) // Failed again; never a stale 204.
+		for _, token := range []string{"", enriched.ThreadCursor} {
+			forbidden := request(denied, token, http.StatusForbidden, 0, 0, 0, 0)
+			require.NotEqual(t, threadStreamType, forbidden.Header().Get("Content-Type"))
+			require.NotContains(t, forbidden.Body.String(), "snapshot")
+		}
+	})
+}
+
+func TestConversationIndependentDependencySQLite(t *testing.T) {
+	ctx := testjobdb.Context(context.Background())
+	rt, err := sqliteruntime.NewFromConfig(ctx, sqliteruntime.Config{DBPath: filepath.Join(t.TempDir(), "dependency.db"), Projects: testjobdb.Projects("tenant")})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = rt.Close(ctx) })
+	_, err = rt.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: "tenant", Name: "cell", Repo: "example.test/cell"})
+	require.NoError(t, err)
+	submit := func(id, kind string) jobdb.JobKey {
+		handle, err := rt.SubmitJob(ctx, jobdb.SubmitJobRequest{Job: jobdb.SubmitJob{TenantId: "tenant", JobID: id, JobType: kind, Cell: "cell", Data: jobdb.NewTaskDataOrPanic(nil)}})
+		require.NoError(t, err)
+		return handle.JobKey
+	}
+	provider := submit("prerequisite", "other")
+	consumer := submit("waiting", "recipe")
+	const taskType = "independent-dependency"
+	worker := workflow.ExecutionWorker{JobType: "recipe", Execute: func(exec workflow.ExecutionContext, _ jobdb.JobData) (jobdb.JobData, error) {
+		return exec.DoTask(workflow.TaskCall{Site: taskType, TaskType: taskType, ContractVersion: 1, Command: json.RawMessage(`{}`)}, func(context.Context) (jobdb.TaskData, error) {
+			return workerops.NewInvocationTaskData(workerops.ActivityInvocationRequest{})
+		})
+	}}
+	tasks := []workflow.TaskWorker{fixtureChildTask{taskType, func(tc workflow.TaskContext) (jobdb.TaskData, error) {
+		_, err := tc.AwaitDependencies(jobdb.Dependency{Target: jobdb.DependencyTarget{JobID: provider.JobId}, Condition: jobdb.JobPrereqComplete})
+		return jobdb.NewTaskDataOrPanic(nil), err
+	}}}
+	runner, err := workflow.GetJobForRun(ctx, rt, workflow.GetJobForRunRequest{JobKey: consumer, JobWorker: worker, TaskWorkers: tasks, WorkerID: "fixture", LeaseDuration: time.Minute})
+	require.NoError(t, err)
+	_, err = runner.Run(nil)
+	require.NoError(t, err)
+	status, err := rt.GetJob(ctx, consumer)
+	require.NoError(t, err)
+	require.NotNil(t, status.BlockingWait)
+	require.True(t, strings.HasPrefix(status.BlockingWait.WaitID, "task-join-"), "real standalone dependency uses the same prefix")
+	engine, err := workflow.NewEngineBuilder().WithRuntime(rt).BuildEngine()
+	require.NoError(t, err)
+	counts := &threadReadCounts{Engine: engine, JobRunReader: rt}
+	history, err := input.NewHistoryService(input.HistoryConfig{Reader: conversationHistoryReader{HistoryReader: &c2workflow.SWFWorkflowControl{Engine: engine}, runtime: counts}})
+	require.NoError(t, err)
+	server := &Server{engine: counts, history: history, chapters: &countedChapterLookup{chapterReader: rt, chapterLookup: rt}}
+	poll := func(cursor string, code, scans int) *httptest.ResponseRecorder {
+		counts.childLists, counts.lists, counts.scans = 0, 0, 0
+		request := httptest.NewRequest("GET", "/conversation?thread=true&thread_format=ndjson&since_snapshot="+url.QueryEscape(cursor), nil).WithContext(ctx)
+		response := httptest.NewRecorder()
+		server.handleThreadConversation(response, withHistoryVars(request, consumer.TenantId, consumer.JobId))
+		require.Equal(t, code, response.Code, response.Body.String())
+		require.Zero(t, counts.childLists)
+		require.Equal(t, 1, counts.lists)
+		require.Equal(t, scans, counts.scans)
+		return response
+	}
+	var page struct {
+		Cursor   string         `json:"thread_cursor"`
+		Child    *childActivity `json:"child_activity"`
+		Activity struct {
+			Value struct {
+				Wait *jobdb.DependencyWaitInfo `json:"blocking_wait"`
+			} `json:"value"`
+		} `json:"activity"`
+	}
+	first := poll("", http.StatusOK, 1)
+	require.NoError(t, json.Unmarshal(first.Body.Bytes(), &page))
+	require.Nil(t, page.Child)
+	require.Equal(t, status.BlockingWait, page.Activity.Value.Wait)
+	require.NotEmpty(t, page.Cursor)
+	poll(page.Cursor, http.StatusNoContent, 0)
+}
+func TestConversationChildActivityOnePage(t *testing.T) {
+	parent := jobdb.JobKey{TenantId: "tenant", JobId: "parent"}
+	verified := jobdb.JobSummary{JobKey: jobdb.JobKey{TenantId: "tenant", JobId: "verified"}, ParentJobID: parent.JobId, Metadata: json.RawMessage(`{"title":"Verified child"}`)}
+	wrongParent := verified
+	wrongParent.JobKey.JobId, wrongParent.ParentJobID = "wrong-parent", "different-parent"
+	wrongTenant := verified
+	wrongTenant.JobKey = jobdb.JobKey{TenantId: "other", JobId: "wrong-tenant"}
+	jobs := make([]jobdb.JobSummary, jobdb.MaxListJobsPageSize)
+	copy(jobs, []jobdb.JobSummary{verified, wrongParent, wrongTenant})
+	for _, token := range []string{"", "another-page"} {
+		calls := 0
+		thread := &threadObservation{key: parent, reader: childPageFixture{list: func(req jobdb.ListJobsRequest) (jobdb.ListJobsResponse, error) {
+			calls++
+			require.Equal(t, jobdb.ListJobsRequest{TenantIds: []string{"tenant"}, ParentJobIDs: []string{"parent"}, Stores: []jobdb.JobStore{jobdb.JobStoreActive, jobdb.JobStoreArchived}, IncludeHidden: true, PageSize: 200}, req)
+			return jobdb.ListJobsResponse{Jobs: jobs, NextPageToken: token}, nil
+		}}}
+		messages := []childMessage{{JobID: "verified"}, {JobID: "wrong-parent"}, {JobID: "wrong-tenant"}, {JobID: "not-on-page", Result: &childResult{Message: "Unverified message"}}}
+		activity := thread.childActivity(context.Background(), messages)
+		require.Equal(t, 1, calls)
+		require.True(t, activity.Incomplete)
+		require.Equal(t, []childMessage{{JobID: "verified", Title: "Verified child"}}, activity.Messages)
+	}
+}
+
+type childPageFixture struct {
+	jobdb.JobRunReader
+	list func(jobdb.ListJobsRequest) (jobdb.ListJobsResponse, error)
+}
+
+func (fixture childPageFixture) ListJobs(_ context.Context, req jobdb.ListJobsRequest) (jobdb.ListJobsResponse, error) {
+	return fixture.list(req)
+}
+
+type fixtureChildTask struct {
+	name string
+	run  func(workflow.TaskContext) (jobdb.TaskData, error)
+}
+
+func (f fixtureChildTask) Name() string { return f.name }
+func (f fixtureChildTask) Run(ctx workflow.TaskContext, _ jobdb.TaskData) (jobdb.TaskData, error) {
+	return f.run(ctx)
+}
+
 type countingHistoryReader struct {
 	input.HistoryReader
 	runReads, artifactReads int
@@ -382,6 +726,8 @@ type threadReadCounts struct {
 	workflow.Engine
 	jobdb.JobRunReader
 	scans, lists, details int
+	childLists            int
+	childContext          func(context.Context) context.Context
 }
 
 func (r *threadReadCounts) GetJobRun(ctx context.Context, req jobdb.GetJobRunRequest) (jobdb.GetJobRunResponse, error) {
@@ -389,6 +735,12 @@ func (r *threadReadCounts) GetJobRun(ctx context.Context, req jobdb.GetJobRunReq
 }
 func (r *threadReadCounts) ListJobs(ctx context.Context, req jobdb.ListJobsRequest) (jobdb.ListJobsResponse, error) {
 	r.lists++
+	if len(req.ParentJobIDs) > 0 {
+		r.childLists++
+		if r.childContext != nil {
+			ctx = r.childContext(ctx)
+		}
+	}
 	return r.JobRunReader.ListJobs(ctx, req)
 }
 func (r *threadReadCounts) GetJob(ctx context.Context, key jobdb.JobKey) (jobdb.JobInfo, error) {

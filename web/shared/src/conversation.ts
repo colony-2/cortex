@@ -16,8 +16,14 @@ export interface HistoryEntry {
   diagnostics?: HistoryDiagnostic[];
 }
 export interface ConversationSection<T> { availability: 'available' | 'unavailable'; value?: T; diagnostic?: string; observed_at?: string; attempt_ordinal?: number }
+export interface ChildMessage {
+  id: string; ordinal: number; at?: string; job_id: string; title: string;
+  kind: 'submission' | 'wait' | 'result'; state?: string;
+  result?: { type?: string; message?: string }; completion?: boolean;
+}
 export interface HistoryPage {
   thread_cursor?: string;
+  child_activity?: { messages: ChildMessage[]; incomplete?: boolean };
   current_input_entry_id?: string;
   current_input?: UserInputDetails | null;
   review_id?: string;
@@ -41,7 +47,9 @@ function base(tenant: string, job: string) {
   return `${API_BASE}/projects/${encodeURIComponent(tenant)}/jobs/${encodeURIComponent(job)}/conversation`;
 }
 async function read<T>(url: string, signal?: AbortSignal, unchanged?: T): Promise<T> {
-  const response = await fetch(url, { signal });
+  return readResponse(await fetch(url, { signal }), unchanged);
+}
+async function readResponse<T>(response: Response, unchanged?: T): Promise<T> {
   if (response.status === 204 && unchanged !== undefined) return unchanged;
   const text = await response.text();
   if (!response.ok) {
@@ -51,7 +59,9 @@ async function read<T>(url: string, signal?: AbortSignal, unchanged?: T): Promis
   }
   return parseJobJSON(text) as T;
 }
-export async function getConversation(tenant: string, job: string, options: { previousThread?: HistoryPage; thread?: boolean; pageToken?: string; pageSize?: number; includeSections?: boolean; includeReviewAttachments?: boolean; reviewId?: string; signal?: AbortSignal } = {}): Promise<HistoryPage> {
+type ConversationWirePage = HistoryPage & { reused_entries?: number; child_activity_only?: boolean };
+
+export async function getConversation(tenant: string, job: string, options: { previousThread?: HistoryPage; thread?: boolean; onParent?: (page: HistoryPage) => void; pageToken?: string; pageSize?: number; includeSections?: boolean; includeReviewAttachments?: boolean; reviewId?: string; signal?: AbortSignal } = {}): Promise<HistoryPage> {
   const query = new URLSearchParams({ page_size: String(options.pageSize ?? 50) });
   if (options.thread) query.set('thread','true');
   if (options.includeSections === false) query.set('include_sections', 'false');
@@ -61,8 +71,24 @@ export async function getConversation(tenant: string, job: string, options: { pr
   const prior = options.previousThread;
   const cached = options.thread && prior?.thread_cursor && prior.tenant_id === tenant && prior.job_id === job ? prior : undefined;
   if (cached) query.set('since_snapshot', cached.thread_cursor!);
-  const page = await read<HistoryPage & { reused_entries?: number }>(`${base(tenant, job)}?${query}`, options.signal, cached);
+  const onParent = options.thread ? options.onParent : undefined;
+  if (onParent) query.set('thread_format', 'ndjson');
+  const response = await fetch(`${base(tenant, job)}?${query}`, { signal: options.signal });
+  if (onParent && response.ok && response.headers.get('Content-Type')?.split(';')[0] === 'application/x-ndjson') {
+    return readThreadFrames(response, tenant, job, cached, onParent, options.signal);
+  }
+  const page = await readResponse<ConversationWirePage>(response, cached);
   if (page === cached) return cached;
+  if (page.child_activity_only) {
+    if (!cached || page.tenant_id !== tenant || page.job_id !== job || !page.thread_cursor || !Array.isArray(page.child_activity?.messages)) {
+      throw new Error('Invalid child activity refresh');
+    }
+    return { ...cached, thread_cursor: page.thread_cursor, child_activity: page.child_activity };
+  }
+  return validatePage(page, tenant, job, cached);
+}
+
+function validatePage(page: ConversationWirePage, tenant: string, job: string, cached?: HistoryPage): HistoryPage {
   if (page.tenant_id !== tenant || page.job_id !== job || !Array.isArray(page.entries)) throw new Error('History response does not match the selected job');
   if (page.activity?.value && (page.activity.value.tenant_id !== tenant || page.activity.value.job_id !== job)) throw new Error('Activity does not match the selected job');
   if (page.final_documents?.value && page.final_documents.value.job_id !== job) throw new Error('Returned documents do not match the selected job');
@@ -74,6 +100,45 @@ export async function getConversation(tenant: string, job: string, options: { pr
     return { ...updated, entries: [...cached.entries.slice(0, count), ...page.entries] };
   }
   return page;
+}
+
+type ThreadFrame = { phase: 'parent'; page: ConversationWirePage }
+  | { phase: 'complete'; tenant_id: string; job_id: string; thread_cursor?: string; child_activity: NonNullable<HistoryPage['child_activity']> };
+
+async function readThreadFrames(response: Response, tenant: string, job: string, cached: HistoryPage | undefined, onParent: (page: HistoryPage) => void, signal?: AbortSignal): Promise<HistoryPage> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Missing thread response body');
+  const decoder = new TextDecoder();
+  let pending = '';
+  let parent: HistoryPage | undefined;
+  let terminal: HistoryPage | undefined;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      signal?.throwIfAborted();
+      if (done) break;
+      pending += decoder.decode(value, { stream: true });
+      let newline: number;
+      while ((newline = pending.indexOf('\n')) !== -1) {
+        const frame = parseJobJSON(pending.slice(0, newline)) as ThreadFrame;
+        pending = pending.slice(newline + 1);
+        if (!terminal && !parent && frame.phase === 'parent' && frame.page && !frame.page.child_activity && !frame.page.child_activity_only && !frame.page.thread_cursor) {
+          parent = validatePage(frame.page, tenant, job, cached);
+          onParent(parent);
+        } else if (!terminal && frame.phase === 'complete' && (parent || cached) && frame.tenant_id === tenant && frame.job_id === job &&
+          (typeof frame.thread_cursor === 'string' || (parent && frame.thread_cursor === undefined)) && Array.isArray(frame.child_activity?.messages)) {
+          terminal = { ...(parent ?? cached!), thread_cursor: frame.thread_cursor, child_activity: frame.child_activity };
+        } else {
+          throw new Error('Invalid thread frame');
+        }
+      }
+    }
+    if (pending || decoder.decode() || !terminal) throw new Error('Incomplete thread response');
+    return terminal;
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
 }
 export function getConversationEntry(tenant: string, job: string, entry: string, options: { snapshotToken?: string; signal?: AbortSignal } = {}): Promise<HistoryDetail> {
   const query = new URLSearchParams({ entry_id: entry });

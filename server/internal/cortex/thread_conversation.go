@@ -23,15 +23,41 @@ import (
 
 type threadObservationKey struct{}
 
-// A cursor is issued only for a complete, job-scoped thread. Keep just the
-// next ordinal and row fingerprints. The browser owns the actual messages.
+const threadStreamType = "application/x-ndjson"
+
+type threadChildUpdate struct {
+	Phase             string         `json:"phase,omitempty"`
+	TenantID          string         `json:"tenant_id"`
+	JobID             string         `json:"job_id"`
+	ThreadCursor      string         `json:"thread_cursor,omitempty"`
+	ChildActivityOnly bool           `json:"child_activity_only,omitempty"`
+	ChildActivity     *childActivity `json:"child_activity"`
+}
+
+func writeThreadFrame(w http.ResponseWriter, frame any) error {
+	if err := json.NewEncoder(w).Encode(frame); err != nil {
+		return err
+	}
+	return http.NewResponseController(w).Flush()
+}
+
+func setThreadStreamHeaders(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", threadStreamType)
+	w.Header().Set("X-Accel-Buffering", "no")
+}
+
+// A cursor retains recorded child events so access can be rechecked without
+// another chapter read. It does not cache child titles or completion fallbacks.
 type threadCursor struct {
 	authority   jobdb.CellAuthority
 	key         jobdb.JobKey
 	token       string
+	parentToken string
 	activity    [sha256.Size]byte
 	nextOrdinal int64
 	rows        [][sha256.Size]byte
+	children    []childMessage
+	childHash   [sha256.Size]byte
 }
 
 type threadCursorCache struct {
@@ -75,6 +101,7 @@ type threadObservation struct {
 	job           recipejob.RecipeJob
 	canEditLabels bool
 	activity      [sha256.Size]byte
+	stream        bool
 }
 
 func (t *threadObservation) ListJobs(ctx context.Context, req jobdb.ListJobsRequest) (jobdb.ListJobsResponse, error) {
@@ -115,7 +142,8 @@ func (s *Server) handleThreadConversation(w http.ResponseWriter, r *http.Request
 	}
 	// The engine implements detail and list reads; the chapter reader is attached
 	// when the history service projects the run.
-	t := &threadObservation{key: key, reader: s.engine, prior: prior}
+	_, flushable := w.(http.Flusher)
+	t := &threadObservation{key: key, reader: s.engine, prior: prior, stream: flushable && r.URL.Query().Get("thread_format") == "ndjson"}
 	job, err := recipejob.GetRecipeJob(r.Context(), t, recipejob.GetRecipeJobRequest{TenantID: key.TenantId, JobID: key.JobId})
 	if err != nil {
 		writeError(w, err)
@@ -133,7 +161,25 @@ func (s *Server) handleThreadConversation(w http.ResponseWriter, r *http.Request
 		_, err := reader.GetChapter(r.Context(), jobdb.ChapterRef{JobKey: key, Ordinal: prior.nextOrdinal})
 		if errors.Is(err, jobdb.ErrChapterNotFound) {
 			if prior.activity == t.activity {
-				w.WriteHeader(http.StatusNoContent)
+				children := t.childActivity(r.Context(), prior.children)
+				childHash := childActivityHash(children)
+				if childHash == prior.childHash && (!t.stream || children == nil || !children.Incomplete) {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				cursor := *prior
+				cursor.childHash = childHash
+				cursor.token = threadToken(cursor.parentToken, childHash)
+				s.threadCursors.remember(&cursor)
+				update := threadChildUpdate{TenantID: key.TenantId, JobID: key.JobId, ThreadCursor: cursor.token, ChildActivity: children}
+				if t.stream {
+					update.Phase = "complete"
+					setThreadStreamHeaders(w)
+					_ = writeThreadFrame(w, update)
+				} else {
+					update.ChildActivityOnly = true
+					writeJSON(w, http.StatusOK, update)
+				}
 				return
 			}
 		} else if err != nil {
@@ -147,6 +193,10 @@ func (s *Server) handleThreadConversation(w http.ResponseWriter, r *http.Request
 	r = r.Clone(r.Context())
 	r.URL = &u
 	s.handleConversation(w, r.WithContext(context.WithValue(r.Context(), threadObservationKey{}, t)))
+}
+
+func threadToken(parentToken string, children [sha256.Size]byte) string {
+	return fmt.Sprintf("%s.%x", parentToken, children)
 }
 
 // Embedded only in the complete thread response. A null input means that this

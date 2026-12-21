@@ -22,3 +22,4 @@
 }
 
 .conversation-question { line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thread-child-heading { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }

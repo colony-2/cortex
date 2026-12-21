@@ -317,7 +317,13 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
     : inputInventory?.owner === artifactIdentity ? inputInventory : undefined;
   const [inventoryObserved, setInventoryObserved] = useState<string>();
   const promptInventory = useMemo(() => inputs?.artifacts?.filter(a => a.inputOrdinal === 0), [inputs?.artifacts]);
-  const receiveInventory = useCallback((rows?: InputArtifact[]) => {
+  const receiveInventory = useCallback((rows?: InputArtifact[], denied?: boolean) => {
+    if (denied) {
+      setOpenedOriginal(undefined);
+      setInventoryObserved(undefined);
+      setInputInventory(undefined);
+      return;
+    }
     setInventoryObserved(artifactIdentity);
     if (rows) setInputInventory({ owner: artifactIdentity, artifacts: sortInputArtifacts(rows) });
   }, [artifactIdentity]);

@@ -9,6 +9,10 @@ const colors = {
   Completion: 'green',
   Failure: 'red',
   Cancellation: 'default',
+  'Child submitted': 'blue',
+  'Child wait': 'gold',
+  'Child result': 'cyan',
+  'Child completion': 'cyan',
 };
 
 export type MessageLabel = keyof typeof colors;

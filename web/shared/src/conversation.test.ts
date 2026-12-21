@@ -31,6 +31,19 @@ describe('CT-032 conversation transport', () => {
     expect(changed.entries.slice(1)).toEqual([{entry_id:'pending',state:'answered'}, {entry_id:'new'}]);
     expect(changed.thread_cursor).toBe('two');
   });
+  it('replaces child activity without dropping the retained parent snapshot', async () => {
+    const original = {tenant_id:'t', job_id:'j', thread_cursor:'with-child', snapshot_token:'same-snapshot', entries:[{entry_id:'keep'}],
+      child_activity:{messages:[{id:'child', title:'Private title', result:{message:'Private detail'}}]}};
+    const delta = {tenant_id:'t', job_id:'j', thread_cursor:'child-revoked', child_activity_only:true, child_activity:{messages:[]}};
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(original)).mockResolvedValueOnce(Response.json(delta));
+    vi.stubGlobal('fetch', fetch);
+    const first = await getConversation('t','j',{thread:true});
+    const changed = await getConversation('t','j',{thread:true,previousThread:first});
+    expect(changed.entries).toBe(first.entries);
+    expect(changed.snapshot_token).toBe(first.snapshot_token);
+    expect(changed.child_activity).toEqual({messages:[]});
+    expect(changed.thread_cursor).toBe('child-revoked');
+  });
   it('CT-033 retains typed expiry errors', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"error":"refresh snapshot","code":"history_snapshot_expired"}', {status:410})));
     await expect(getConversation('t','j')).rejects.toMatchObject({status:410,code:'history_snapshot_expired'});
@@ -38,6 +51,61 @@ describe('CT-032 conversation transport', () => {
   it('CT-022 rejects a detail for another occurrence', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"entry_id":"other"}')));
     await expect(getConversationEntry('t','j','selected')).rejects.toThrow('selected occurrence');
+  });
+});
+
+describe('phased browser thread conversations', () => {
+  const identity = {tenant_id:'t', job_id:'j'};
+  const parent = {phase:'parent', page:{...identity, entries:[], snapshot_token:'parent-snapshot'}};
+  const terminal = {phase:'complete', ...identity, thread_cursor:'final', child_activity:{messages:[]}};
+  const line = (frame: unknown) => JSON.stringify(frame) + '\n';
+  const headers = {'Content-Type':'application/x-ndjson'};
+
+  it('delivers the parent before resolving the same fetch with verified child activity', async () => {
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({start(controller) { body = controller; }});
+    const fetch = vi.fn().mockResolvedValue(new Response(stream, {headers}));
+    vi.stubGlobal('fetch', fetch);
+    const encode = new TextEncoder();
+    let sawParent!: () => void;
+    const parentPainted = new Promise<void>(resolve => { sawParent = resolve; });
+    const onParent = vi.fn(sawParent);
+    const response = getConversation('t','j',{thread:true,onParent});
+    body.enqueue(encode.encode(line(parent)));
+    await parentPainted;
+    expect(onParent).toHaveBeenCalledExactlyOnceWith(parent.page);
+    const message = '  Résultat\n preserved.  \n';
+    const end = encode.encode(line({...terminal, child_activity:{messages:[{result:{message}}]}}));
+    const split = end.indexOf(0xc3) + 1;
+    body.enqueue(end.slice(0, split));
+    body.enqueue(end.slice(split));
+    body.close();
+    expect((await response).child_activity?.messages[0].result?.message).toBe(message);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toContain('thread_format=ndjson');
+  });
+
+  it.each([
+    ['missing terminal', [parent]],
+    ['wrong job', [parent, {...terminal, job_id:'different'}]],
+    ['late base', [parent, terminal, parent]],
+    ['unmatched delta', [terminal]],
+    ['child data in base', [{...parent, page:{...parent.page, child_activity:{messages:[]}}}, terminal]],
+  ])('rejects %s', async (_name, frames) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(frames.map(line).join(''), {headers})));
+    await expect(getConversation('t','j',{thread:true,onParent:vi.fn()})).rejects.toThrow(/thread (frame|response)/);
+  });
+
+  it('does not apply a cached parent on denial or an aborted response', async () => {
+    const cached = {...parent.page, thread_cursor:'cached'} as Awaited<ReturnType<typeof getConversation>>;
+    const onParent = vi.fn();
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response('{"error":"forbidden"}', {status:403}))
+      .mockResolvedValueOnce(new Response(line(parent) + line(terminal), {headers}));
+    vi.stubGlobal('fetch', fetch);
+    await expect(getConversation('t','j',{thread:true,previousThread:cached,onParent})).rejects.toMatchObject({status:403});
+    await expect(getConversation('t','j',{thread:true,onParent,signal:AbortSignal.abort()})).rejects.toMatchObject({name:'AbortError'});
+    expect(onParent).not.toHaveBeenCalled();
   });
 });
 

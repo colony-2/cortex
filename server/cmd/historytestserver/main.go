@@ -40,6 +40,7 @@ type fixture struct {
 	runtime *sqliteruntime.Runtime
 	server  atomic.Pointer[cortex.Server]
 	forms   []input.InputForm
+	release releaseFixture
 }
 
 func (f *fixture) open(ctx context.Context) error {
@@ -48,7 +49,7 @@ func (f *fixture) open(ctx context.Context) error {
 		return err
 	}
 	f.runtime = rt
-	engine, err := workflow.NewEngineBuilder().WithRuntime(rt).WithWorkerTenantId(tenant).BuildEngine()
+	engine, err := workflow.NewEngineBuilder().WithRuntime(releaseRuntime{Runtime: rt, fixture: &f.release}).WithWorkerTenantId(tenant).BuildEngine()
 	if err != nil {
 		return err
 	}
@@ -60,8 +61,12 @@ func (f *fixture) open(ctx context.Context) error {
 	return nil
 }
 func (f *fixture) seed(ctx context.Context) error {
-	_, err := f.runtime.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: tenant, Name: "history-fixture", Repo: "example.test/history"})
+	cell, err := f.runtime.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: tenant, Name: "history-fixture", Repo: "example.test/history"})
 	if err != nil {
+		return err
+	}
+	f.release.parentCellID = cell.ID
+	if _, err := f.runtime.CreateCell(ctx, jobdb.CreateCellRequest{TenantID: tenant, Name: "history-private", Repo: "example.test/private"}); err != nil {
 		return err
 	}
 	doc := jobdb.NewArtifactFromBytes("original.md", []byte("Original first review document, retained in SQLite.\n"))
@@ -184,6 +189,14 @@ func main() {
 		if r.URL.Path == "/api/__test/history/advance" || r.URL.Path == "/api/__test/history/reopen" || r.URL.Path == "/api/__test/history/hide" {
 			f.control(w, r)
 			return
+		}
+		if f.handleRelease(w, r) {
+			return
+		}
+		if f.release.denied.Load() {
+			authority, _ := jobdb.CellAuthorityFromContext(r.Context())
+			authority.TenantID = "other-project"
+			r = r.WithContext(jobdb.WithCellAuthority(r.Context(), authority))
 		}
 		f.server.Load().ServeHTTP(w, r)
 	}))
