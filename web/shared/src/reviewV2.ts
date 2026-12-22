@@ -20,6 +20,7 @@ export interface ReviewV2Turn {
   settings?: Record<string, ReviewScalar>; receipt?: Record<string, unknown>;
 }
 export interface ReviewV2Request {
+  question_dependencies?: Record<string, {id:string; value:string}[]>;
   review_id: string; title: string; question: string; documents: Record<string, ReviewDocument>;
   document_metadata?: Record<string, ReviewDocumentMetadata>; overview_document_id?: string;
   directions: ReviewV2Direction[]; feedback: { label: string; allow_attachments?: boolean };

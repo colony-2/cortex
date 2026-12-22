@@ -862,7 +862,8 @@ for (const width of [1440, 390]) test(`JS-001,002,026–028 visible thread actio
   await page.setViewportSize({width,height:900});
   const prompt='# Release plan\n\n'+('A complete paragraph explaining the requested work. '.repeat(20))+'\n\n- Preserve history\n- Keep retries\n\n```text\n'+('long-token-'.repeat(80))+'\n```\n\n<img src="https://bad.example/raw.png">\n\n![remote](https://bad.example/remote.png) [unsafe](javascript:alert(1))\n\n## Ending content';
   const remote:string[]=[]; page.on('request',request=>{if(request.url().includes('bad.example'))remote.push(request.url());});
-  await page.route(url => url.pathname === '/api/projects/demo/jobs/job',route=>route.fulfill({json:{...jobIdentity,tenant_id:'demo',job_id:'job',goal_id:'goal',title:'Review a complete saved prompt '+ 'long-title-'.repeat(12),prompt,status:'RUNNING',store:'ACTIVE',submitted_at:'2026-11-28T10:00:00Z',metadata:{cortex_submitted_by:'Taylor'}}}));
+  const title = 'Review a complete saved prompt ' + 'long-title-'.repeat(12);
+  await page.route(url => url.pathname === '/api/projects/demo/jobs/job',route=>route.fulfill({json:{...jobIdentity,tenant_id:'demo',job_id:'job',goal_id:'goal',title,prompt,status:'RUNNING',store:'ACTIVE',submitted_at:'2026-11-28T10:00:00Z',metadata:{cortex_submitted_by:'Taylor'}}}));
   await page.goto('/project/demo/jobs/job/story');
   const actions=page.getByRole('group',{name:'Job actions'});
   await expect(page.getByLabel('More actions',{exact:true})).toHaveCount(0);
@@ -877,12 +878,17 @@ for (const width of [1440, 390]) test(`JS-001,002,026–028 visible thread actio
   const message=page.locator('.inbox-original');
   const summary=message.locator(':scope > summary');
   const metadata=summary.locator('.thread-message-meta');
+  const sender=summary.locator('.thread-message-sender');
+  const subject=summary.locator('.thread-message-subject');
   const promptBody=await originalRequest(page);
+  await expect(sender).toHaveText('Taylor');
+  await expect(subject).toHaveText(title);
+  await expect(subject).toBeVisible();
   await expect(promptBody.getByRole('heading',{name:'Ending content'})).toBeVisible();
   const firstLine=(await promptBody.getByRole('heading',{name:'Release plan',exact:true}).boundingBox())!;
-  const openOffset=firstLine.y-(await message.boundingBox())!.y;
-  const metaBox=(await metadata.boundingBox())!;
-  const openGap=firstLine.y-(metaBox.y+metaBox.height);
+  const expandedSubject=(await subject.boundingBox())!;
+  const openOffset=expandedSubject.y-(await message.boundingBox())!.y;
+  const openGap=firstLine.y-(expandedSubject.y+expandedSubject.height);
   expect(openGap).toBeGreaterThanOrEqual(12);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
   await expect(promptBody.locator('img,script')).toHaveCount(0);
@@ -894,10 +900,11 @@ for (const width of [1440, 390]) test(`JS-001,002,026–028 visible thread actio
   if (captures) await page.screenshot({path:`${captures}/thread-expanded-${width === 390 ? 'phone' : 'desktop'}.png`,animations:'disabled'});
   await summary.click();
   await expect(promptBody).toBeHidden();
-  const preview=summary.locator('.thread-message-subject');
-  await expect(preview).toBeVisible();
+  await expect(sender).toHaveText('Taylor');
+  await expect(subject).toHaveText(title);
+  await expect(subject).toBeVisible();
   const collapsedMeta=(await metadata.boundingBox())!;
-  const previewBox=(await preview.boundingBox())!;
+  const previewBox=(await subject.boundingBox())!;
   const collapsedOffset=previewBox.y-(await message.boundingBox())!.y;
   const collapsedGap=previewBox.y-(collapsedMeta.y+collapsedMeta.height);
   expect(collapsedGap).toBeLessThanOrEqual(4);
@@ -926,9 +933,11 @@ for (const width of [1440, 390]) test(`untitled thread keeps the original first 
   const body = page.getByRole('region', { name: 'Job prompt', exact: true });
   const firstParagraph = body.getByText(prompt, { exact: true });
   await expect(firstParagraph).toBeVisible();
+  await expect(preview).toHaveCount(0);
   await summary.click();
   await expect(fallbackTitle).toBeVisible();
   await expect(preview).toBeVisible();
+  await expect(preview).toHaveText(/^Review the release plan.+…$/);
   await expect(body).toBeHidden();
 
   const linePageTop = (element: Element) => element.getBoundingClientRect().top + window.scrollY;
@@ -938,6 +947,7 @@ for (const width of [1440, 390]) test(`untitled thread keeps the original first 
   await summary.click();
   await expect(fallbackTitle).toBeHidden();
   await expect(firstParagraph).toBeVisible();
+  await expect(preview).toHaveCount(0);
   const expandedTop = await firstParagraph.evaluate(linePageTop);
   await page.mouse.move(0, 0);
   await page.screenshot({ path: info.outputPath('untitled-expanded.png'), animations: 'disabled' });

@@ -1,0 +1,40 @@
+{
+  "historical": {
+    "job_id": "REFvStFmPBXudyzwRROQF2H8n1E",
+    "git_ref": "main",
+    "cell_name": "jobdb",
+    "title": "JobDB bridge offer: portable configuration and Comments V2 helpers [281a88f1d60e43ae9aa6e1b8482bf49c]",
+    "prompt": "The client owner lands the ten named portable configuration helpers in `jobdb-client/pkg/jobdb/configuration` for root `v0.1.0-rc.1`, using the portable configuration types, error sentinels, and `clientpayload`. The same RC owns `MaxCommentArtifactBytes` (32 MiB) and `MaxCommentArtifacts` (32) in `jobdb-client/pkg/jobdb` and a private in-memory reader in the outbound transport.\n\nJobDB reviews, verifies, and lands its bridge pinned to that client RC. Existing configuration helper exports forward with unchanged signatures and sentinel identity; `ErrorStatus`, `WriteError`, services, stores, and other existing configuration exports stay in JobDB. The core attachment constants remain aliases. `CommentFile.Reader`, storage, and inbound handling stay in JobDB. Neither cell needs a new runtime interface.\n\nRequire tests for strong ETags and invalid forms, status/code-to-sentinel mapping, bounded strict JSON and redaction, exact and over-limit attachment sizes and counts, and upload/download open, read, and close semantics. JobDB and the client owner run the existing configuration CLI/HTTP and Comments V2 cases against the exact paired revisions, using the new client, SDK, and combined CLI against actual JobDB handlers. Include recovery and split ingress. Separately, prove the standalone client root—not the nested combined CLI—has no JobDB module, packages, or backend drivers using `GOWORK=off`, no replacements, read-only module and package/test graphs, and a clean remote-only consumer build. Keep the existing release hold, Root authorization, and cleanup gates.",
+    "parent": {
+      "tenant_id": "c2",
+      "job_id": "C23NlrBjleivoeBN1WlX0PR4LXmvO",
+      "job_type": "recipe",
+      "op_type": "recipes.run",
+      "op_step": "start",
+      "op_task_type": "recipes.run:start",
+      "cell_name": "root",
+      "repo": "https://github.com/colony-2/recipes.git",
+      "git_ref": "b09047508788162dfce47cc4bea39ca394a9fe4a",
+      "invocation_path": "build/workflow/adaptive4/work/work/adaptive4-loop/dispatch/dispatch/adaptive4-dispatch/delegate/delegate/adaptive4-delegate/run/adaptive4-exchange/exchange/adaptive4-coordination/delivery/delivery/adaptive4-deliver/submit",
+      "invocation_seq": 1,
+      "invocation_hash": "8c49aa50587cfdafe30e4454245b47489538c58d27dc7f2fab1d5ffc8df081be"
+    }
+  },
+  "current": {
+    "job_id": "delegated-trace-subject",
+    "git_ref": "main",
+    "cell_name": "storage",
+    "title": "Check import trace [43a805367f694150a997885b8c6a0a83]",
+    "prompt": "Save the first note.",
+    "parent": {
+      "job_id": "current-delegator",
+      "cell_name": "root",
+      "repo": "https://github.com/colony-2/recipes.git",
+      "git_ref": "f7b10b9dd654ac33ecabf63704dbc9c78a48344d",
+      "op_type": "recipes.run",
+      "op_step": "start",
+      "op_task_type": "recipes.run:start",
+      "invocation_path": "delegation/first/adaptive4-dispatch/delegate/delegate/adaptive4-delegate/run/adaptive4-exchange/exchange/adaptive4-coordination/delivery/delivery/adaptive4-deliver/submit"
+    }
+  }
+}

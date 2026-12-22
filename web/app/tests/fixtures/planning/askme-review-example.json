@@ -1,0 +1,245 @@
+{
+  "conversation": [],
+  "directions": [
+    {
+      "allow_attachments": false,
+      "continues_review": false,
+      "feedback_mode": "optional",
+      "id": "send",
+      "label": "Share feedback"
+    }
+  ],
+  "document_metadata": {},
+  "documents": {
+    "review/alerts.md": {
+      "kind": "stored",
+      "name": "review/alerts.md",
+      "stored": {
+        "key": {
+          "jobId": "C23No7FpqBPtVLOXmTethHuMud3el",
+          "name": "review/alerts.md",
+          "sizeBytes": 47,
+          "taskOrdinal": 9
+        }
+      }
+    },
+    "review/history.md": {
+      "kind": "stored",
+      "name": "review/history.md",
+      "stored": {
+        "key": {
+          "jobId": "C23No7FpqBPtVLOXmTethHuMud3el",
+          "name": "review/history.md",
+          "sizeBytes": 35,
+          "taskOrdinal": 9
+        }
+      }
+    }
+  },
+  "feedback": {
+    "label": "Comment"
+  },
+  "overview_document_id": "review/alerts.md",
+  "question": "A daily digest reduces interruptions. A longer history helps readers retrieve older alerts.",
+  "question_dependencies": {
+    "q0": [],
+    "q1": [
+      {
+        "id": "q0",
+        "value": "0"
+      }
+    ],
+    "q2": [
+      {
+        "id": "q0",
+        "value": "1"
+      }
+    ],
+    "q3": []
+  },
+  "review_id": "dfe7f60a-2494-41bd-a39d-ec6354b407fd",
+  "revision": 1,
+  "settings": [
+    {
+      "applies_to": [
+        "send"
+      ],
+      "choices": [
+        {
+          "label": "Skip",
+          "value": "skip"
+        },
+        {
+          "label": "Right away",
+          "value": "0"
+        },
+        {
+          "label": "Daily digest",
+          "value": "1"
+        },
+        {
+          "label": "End of week",
+          "value": "2"
+        },
+        {
+          "label": "Other",
+          "value": "other"
+        }
+      ],
+      "control": "choice",
+      "effect": "Preference for this assignment",
+      "id": "q0",
+      "label": "How soon should alerts arrive?",
+      "schema": {
+        "type": "string"
+      },
+      "value": "skip"
+    },
+    {
+      "applies_to": [
+        "send"
+      ],
+      "control": "text",
+      "effect": "Your answer in your own words",
+      "id": "other0",
+      "label": "Other — How soon should alerts arrive?",
+      "schema": {
+        "type": "string"
+      },
+      "value": ""
+    },
+    {
+      "applies_to": [
+        "send"
+      ],
+      "choices": [
+        {
+          "label": "Skip",
+          "value": "skip"
+        },
+        {
+          "label": "Push notification",
+          "value": "0"
+        },
+        {
+          "label": "Email",
+          "value": "1"
+        },
+        {
+          "label": "Other",
+          "value": "other"
+        }
+      ],
+      "control": "choice",
+      "effect": "Preference for this assignment",
+      "id": "q1",
+      "label": "Where should immediate alerts appear?",
+      "schema": {
+        "type": "string"
+      },
+      "value": "skip"
+    },
+    {
+      "applies_to": [
+        "send"
+      ],
+      "control": "text",
+      "effect": "Your answer in your own words",
+      "id": "other1",
+      "label": "Other — Where should immediate alerts appear?",
+      "schema": {
+        "type": "string"
+      },
+      "value": ""
+    },
+    {
+      "applies_to": [
+        "send"
+      ],
+      "choices": [
+        {
+          "label": "Skip",
+          "value": "skip"
+        },
+        {
+          "label": "Morning",
+          "value": "0"
+        },
+        {
+          "label": "Evening",
+          "value": "1"
+        },
+        {
+          "label": "Other",
+          "value": "other"
+        }
+      ],
+      "control": "choice",
+      "effect": "Preference for this assignment",
+      "id": "q2",
+      "label": "When should the daily digest arrive?",
+      "schema": {
+        "type": "string"
+      },
+      "value": "skip"
+    },
+    {
+      "applies_to": [
+        "send"
+      ],
+      "control": "text",
+      "effect": "Your answer in your own words",
+      "id": "other2",
+      "label": "Other — When should the daily digest arrive?",
+      "schema": {
+        "type": "string"
+      },
+      "value": ""
+    },
+    {
+      "applies_to": [
+        "send"
+      ],
+      "choices": [
+        {
+          "label": "Skip",
+          "value": "skip"
+        },
+        {
+          "label": "One month",
+          "value": "0"
+        },
+        {
+          "label": "One year",
+          "value": "1"
+        },
+        {
+          "label": "Other",
+          "value": "other"
+        }
+      ],
+      "control": "choice",
+      "effect": "Preference for this assignment",
+      "id": "q3",
+      "label": "How long should readers be able to find old alerts?",
+      "schema": {
+        "type": "string"
+      },
+      "value": "skip"
+    },
+    {
+      "applies_to": [
+        "send"
+      ],
+      "control": "text",
+      "effect": "Your answer in your own words",
+      "id": "other3",
+      "label": "Other — How long should readers be able to find old alerts?",
+      "schema": {
+        "type": "string"
+      },
+      "value": ""
+    }
+  ],
+  "title": "How should we send notifications?"
+}

@@ -615,6 +615,42 @@ describe('job story context', () => {
     expect(screen.getByLabelText('Job cell')).toHaveTextContent(`${jobIdentity.cell_name}`); // JC-002
     expect(await screen.findByRole('region', { name: 'Job prompt' })).toHaveTextContent('No prompt recorded for this job.');
   });
+  const deliveryParent = {
+    job_id: 'root-job', cell_name: 'root', op_type: 'recipes.run', op_step: 'start', op_task_type: 'recipes.run:start',
+    repo: 'https://github.com/colony-2/recipes.git', git_ref: 'b09047508788162dfce47cc4bea39ca394a9fe4a',
+    invocation_path: 'build/workflow/adaptive4/work/work/adaptive4-loop/dispatch/dispatch/adaptive4-dispatch/delegate/delegate/adaptive4-delegate/run/adaptive4-exchange/exchange/adaptive4-coordination/delivery/delivery/adaptive4-deliver/submit',
+  };
+  it.each([
+    ['verified historical delivery', {parent: deliveryParent}, 'From Root', false],
+    ['unconfirmed historical tuple', {parent: deliveryParent, native_parent_confirmed: false}, 'From Root', true],
+    ['current delivery at the same step', {parent: {...deliveryParent, git_ref:'f7b10b9dd654ac33ecabf63704dbc9c78a48344d'}}, 'From Root', true],
+    ['missing parent revision', {parent: {...deliveryParent, git_ref:undefined}, git_ref:deliveryParent.git_ref}, 'From Root', true],
+    ['mutable parent revision', {parent: {...deliveryParent, git_ref:'main'}}, 'From Root', true],
+    ['other producer', {parent: {...deliveryParent, repo:'https://example.test/recipes.git'}}, 'From Root', true],
+    ['other operation', {parent: {...deliveryParent, op_type:'command_execution'}}, 'From Root', true],
+    ['conflicting operation step', {parent: {...deliveryParent, op_step:'finish'}}, 'From Root', true],
+    ['missing task type', {parent: {...deliveryParent, op_task_type:undefined}}, 'From Root', true],
+    ['ordinary child', {parent: {...deliveryParent, invocation_path:'work/implement/submit'}}, 'From Root', true],
+    ['lookalike step', {parent: {...deliveryParent, invocation_path:'other/adaptive4-deliver/submit'}}, 'From Root', true],
+    ['direct human request', {metadata: {cortex_submitted_by:'Pat'}}, 'Pat', true],
+    ['recorded human request with parent', {parent: deliveryParent, metadata: {cortex_submitted_by:'Pat'}}, 'From Root', true],
+  ] as const)('keeps the request subject beside its sender in both states: %s', async (_kind, identity, sender, keepSuffix) => {
+    const subject = 'Check import trace [43a805367f694150a997885b8c6a0a83]';
+    const recordedTitle = `${subject} [281a88f1d60e43ae9aa6e1b8482bf49c]`;
+    const expectedTitle = keepSuffix ? recordedTitle : subject;
+    vi.mocked(getJob).mockResolvedValue(metadata({
+      native_parent_confirmed: 'parent' in identity, ...identity, title: recordedTitle, prompt: 'Verify the client against the server.',
+    }));
+    mount('?input=true');
+    const original = (await screen.findByRole('region', { name:'Job prompt' })).closest('details')!;
+    const heading = original.querySelector('summary')!;
+    for (const open of [false, true]) {
+      original.open = open; fireEvent(original, new Event('toggle'));
+      expect(heading).toHaveTextContent(sender);
+      expect(heading.querySelector('.thread-message-subject')?.textContent).toBe(expectedTitle);
+      expect(screen.getByRole('heading', { name: expectedTitle, exact: true })).toBeVisible();
+    }
+  });
   it('does not manufacture a prompt from other context', async () => {
     vi.mocked(getJob).mockResolvedValue(metadata({ title: 'Title is not a prompt', parent: { job_id: 'parent' }, metadata: { prompt: 'Wrong nested prompt' } }));
     mount('?input=true');
@@ -701,7 +737,7 @@ describe('job story context', () => {
     vi.mocked(getJob).mockResolvedValue(metadata({ title: 'Recovered', prompt: 'New prompt', completion_status: 'failed_system', completion_detail: 'New detail' }));
     fireEvent.click(screen.getByRole('button', { name: /Refresh$/ }));
     await screen.findByRole('heading', { name: 'Recovered' });
-    expect(screen.getByText('New prompt', { selector: '.inbox-original .thread-message-subject, .inbox-original .job-prompt-markdown p' })).toBeVisible();
+    expect(screen.getByText('Recovered', { selector: '.inbox-original .thread-message-subject' })).toBeVisible();
     expect(screen.getByText('New detail')).toBeVisible();
     expect(screen.queryByText('Job details unavailable')).toBeNull();
   });

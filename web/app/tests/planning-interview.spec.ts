@@ -5,6 +5,7 @@ import { authorizeV2, reviewV2BrowserFixture, v2Path } from './helpers/reviewV2'
 import { jobIdentity } from './helpers/cells';
 
 const presenter = JSON.parse(readFileSync(new URL('./fixtures/planning/presenter-form.json', import.meta.url), 'utf8'));
+const deliveredSubjects = JSON.parse(readFileSync(new URL('./fixtures/planning/delivered-subjects.json', import.meta.url), 'utf8'));
 
 const first = 'Who should see a routine retry?';
 const second = 'Where should we put the retry details?';
@@ -446,3 +447,171 @@ test('a concurrent answer wins and the late submit cannot answer its replacement
   await expect(action(page, 'Send my answers')).toHaveCount(0);
   expect(state.submits.map(submit => submit.request_id)).toEqual(['native-one']);
 });
+
+const askMeExample = parseReviewV2(JSON.parse(readFileSync(new URL('./fixtures/planning/askme-review-example.json', import.meta.url), 'utf8')));
+const alertsQuestion = 'How soon should alerts arrive?';
+const immediateQuestion = 'Where should immediate alerts appear?';
+const digestQuestion = 'When should the daily digest arrive?';
+const retentionQuestion = 'How long should readers be able to find old alerts?';
+
+for (const { size, width, height } of [{ size: 'desktop', width: 1280, height: 1024 }, { size: 'mobile', width: 390, height: 844 }]) {
+  test(`${size}: AskMe opens inline, drops abandoned branches, and sends one reply`, async ({ page, baseURL }) => {
+    const { state } = await setup(page, baseURL!, width, 'ordinary');
+    await page.setViewportSize({ width, height });
+    state.request = structuredClone(askMeExample);
+    const localDocs = {
+      'review/alerts.md': '# Alert delivery\n\nCompare immediate alerts and a daily digest.',
+      'review/history.md': '# Alert history\n\nCompare one month and one year of searchable alerts.',
+    };
+    const producer = askMeExample.documents['review/alerts.md'].stored.key.jobId;
+    await page.route(`**/jobs/${producer}/stored-document?*`, route => {
+      const name = new URL(route.request().url()).searchParams.get('name') as keyof typeof localDocs;
+      return route.fulfill({ contentType: 'text/markdown; charset=utf-8', body: localDocs[name] });
+    });
+    const thread = `/project/v2/jobs/one/story?input=1&review_id=${askMeExample.review_id}`;
+    const supporting = page.locator('.review-evidence');
+    const toggle = supporting.locator('summary');
+    const overview = heading(page, 'Alert delivery');
+    const history = page.getByRole('dialog').getByRole('heading', { name: 'Alert history' });
+    await page.goto(thread);
+    await expect(page.getByText(askMeExample.question, { exact: true })).toBeVisible();
+    await expect(heading(page, alertsQuestion)).toBeInViewport();
+    await expect(launch(page)).toHaveCount(0);
+    await expect(toggle).toHaveText('Supporting documents (2)');
+    await expect(overview).toBeHidden();
+    expect(new URL(page.url()).searchParams.has('document_id')).toBe(false);
+    await capture(page, `askme-${size}-first-question.png`);
+    await toggle.click();
+    await expect(overview).toBeVisible();
+    await page.getByRole('navigation', { name: 'Review attachments' }).getByRole('button', { name: /history\.md/ }).click();
+    await expect(history).toBeVisible();
+    const documentLink = page.url();
+    expect(new URL(documentLink).searchParams.get('document_id')).toBe('review/history.md');
+    await page.goto(documentLink);
+    await expect(supporting).toHaveJSProperty('open', true);
+    await expect(history).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+    await toggle.click();
+    await expect(overview).toBeHidden();
+
+    await choice(page, 'Right away').click();
+    await expect(heading(page, immediateQuestion)).toBeFocused();
+    await choice(page, 'Other').click();
+    const branchNote = page.getByRole('textbox', { name: `Other — ${immediateQuestion} (optional)` });
+    await branchNote.fill('Do not send this old branch answer.');
+    await action(page, 'Use Other').click();
+    await expect(heading(page, retentionQuestion)).toBeFocused();
+    await action(page, 'Back').click();
+    await action(page, 'Back').click();
+    await choice(page, 'Daily digest').click();
+    await expect(heading(page, digestQuestion)).toBeFocused();
+    await action(page, 'Back').click();
+    await choice(page, 'Right away').click();
+    await expect(heading(page, immediateQuestion)).toBeFocused();
+    await expect(action(page, 'Next')).toBeDisabled();
+    await choice(page, 'Other').click();
+    await expect(branchNote).toHaveValue('');
+    await action(page, 'Back').click();
+    await choice(page, 'Daily digest').click();
+    await expect(heading(page, digestQuestion)).toBeFocused();
+    await choice(page, 'Morning').click();
+    await expect(heading(page, retentionQuestion)).toBeFocused();
+    await choice(page, 'One year').click();
+    await expect(heading(page, 'Review your answers')).toBeFocused();
+    await expect(page.locator('.planning-interview-summary')).not.toContainText(immediateQuestion);
+    await page.getByRole('textbox', { name: 'Comment (optional)' }).fill('Use local time for the digest.');
+    expect(state.submits).toHaveLength(0);
+    await action(page, 'Send my answers').scrollIntoViewIfNeeded();
+    await expect(action(page, 'Send my answers')).toBeInViewport();
+    await capture(page, `askme-${size}-ready-to-send.png`);
+    await action(page, 'Send my answers').click();
+    await expect.poll(() => state.submits.length).toBe(1);
+    expect(state.submits[0]).toMatchObject({ request_id: 'native-one' });
+    expect(state.submits[0].response).toEqual({ direction: 'send', feedback: 'Use local time for the digest.', attachments: [], settings: { q0: '1', q2: '0', q3: '1' } });
+    await expect(action(page, 'Send my answers')).toHaveCount(0);
+    expect(state.submits).toHaveLength(1);
+  });
+
+  test(`${size}: AskMe fallback discards abandoned answers and sends one reply`, async ({ page, baseURL }) => {
+    const { state } = await setup(page, baseURL!, width, 'ordinary');
+    state.request = structuredClone(askMeExample);
+    await page.route(/\/src\/components\/PlanningInterview\.tsx(?:\?.*)?$/, route => route.abort());
+    await page.goto(`/project/v2/jobs/one/story?input=1&review_id=${askMeExample.review_id}`);
+    await expect(page.getByText(/Question card unavailable/)).toBeVisible();
+    await action(page, 'Review settings').click();
+    const settings = page.getByRole('dialog', { name: 'Review settings' });
+    const timing = settings.getByLabel(alertsQuestion, { exact: true });
+    const immediate = settings.getByLabel(immediateQuestion, { exact: true });
+    const immediateOther = settings.getByRole('textbox', { name: `Other — ${immediateQuestion}`, exact: true });
+    const digest = settings.getByLabel(digestQuestion, { exact: true });
+
+    await timing.selectOption({ label: 'Right away' });
+    await immediate.selectOption({ label: 'Other' });
+    await immediateOther.fill('Do not send this old branch answer.');
+    await timing.selectOption({ label: 'Daily digest' });
+    await expect(digest).toBeVisible();
+    await expect(immediate).toHaveCount(0);
+    await expect(immediateOther).toHaveCount(0);
+    await timing.selectOption({ label: 'Right away' });
+    await expect(immediate.locator('option:checked')).toHaveText('Skip');
+    await immediate.selectOption({ label: 'Other' });
+    await expect(immediateOther).toHaveValue('');
+    await timing.selectOption({ label: 'Daily digest' });
+    await digest.selectOption({ label: 'Morning' });
+    await settings.getByLabel(retentionQuestion, { exact: true }).selectOption({ label: 'One year' });
+    await settings.getByRole('button', { name: 'Done' }).click();
+    const directionLabel = askMeExample.directions[0].label;
+    await action(page, directionLabel).click();
+    await page.getByRole('textbox', { name: 'Comment (optional)' }).fill('Use local time for the digest.');
+    await action(page, `Send · ${directionLabel}`).click();
+    await expect.poll(() => state.submits.length).toBe(1);
+    expect(state.submits[0]).toMatchObject({ request_id: 'native-one' });
+    expect(state.submits[0].response).toEqual({ direction: 'send', feedback: 'Use local time for the digest.', attachments: [], settings: { q0: '1', q2: '0', q3: '1' } });
+    await expect(action(page, `Send · ${directionLabel}`)).toHaveCount(0);
+    expect(state.submits).toHaveLength(1);
+  });
+
+  for (const { kind, delivery, subject } of [
+    { kind: 'historical JobDB', delivery: deliveredSubjects.historical, subject: 'JobDB bridge offer: portable configuration and Comments V2 helpers' },
+    { kind: 'current Recipes', delivery: deliveredSubjects.current, subject: 'Check import trace [43a805367f694150a997885b8c6a0a83]' },
+  ]) {
+    test(`${size}: ${kind} delivery subject survives toggling with both metadata sources`, async ({ page, baseURL }, testInfo) => {
+      await setup(page, baseURL!, width, 'ordinary');
+      await page.setViewportSize({ width, height });
+      const { job_id: jobId, prompt } = delivery;
+      const apiPath = `/api/projects/v2/jobs/${jobId}`;
+      const record = { ...jobIdentity, tenant_id: 'v2', status: 'ACTIVE', store: 'ACTIVE', ...delivery, native_parent_confirmed: true };
+      let unified = true;
+      await page.route(new RegExp(`${apiPath}(?:\\?.*)?$`), route => route.fulfill({ json: record }));
+      await page.route(`**${apiPath}/input-artifacts*`, route => route.fulfill({ json: { artifacts: [] } }));
+      await page.route(`**${apiPath}/conversation?*`, route => route.fulfill({ json: {
+        tenant_id: 'v2', job_id: jobId, snapshot_token: 'snapshot', snapshot_revision: 1, entries: [], completeness: 'complete',
+        ...(unified ? { current_input: null, activity: { availability: 'available', value: record }, input_artifacts: [] } : {}),
+      } }));
+      for (const source of ['activity', 'detail']) {
+        unified = source === 'activity';
+        const loaded = page.waitForResponse(response => new URL(response.url()).pathname === (unified ? `${apiPath}/conversation` : apiPath));
+        await page.goto(`/project/v2/jobs/${jobId}/story`);
+        expect((await loaded).ok()).toBeTruthy();
+        const original = page.locator('.inbox-original');
+        const summary = original.locator(':scope > summary');
+        await expect(summary.locator('.thread-message-subject')).toHaveText(subject);
+        for (const expanded of [false, true]) {
+          if (await original.evaluate(node => (node as HTMLDetailsElement).open) !== expanded) await summary.click();
+          await expect(original).toHaveJSProperty('open', expanded);
+          await expect(summary.locator('.thread-message-subject')).toHaveText(subject);
+          await expect(summary.locator('.thread-message-sender')).toHaveText('From Root');
+          await expect(heading(page, subject)).toBeVisible();
+          const body = original.getByRole('region', { name: 'Job prompt', includeHidden: true });
+          if (expanded) {
+            await expect(body).toBeVisible();
+            await expect(body.locator('p')).toHaveText(prompt.replaceAll('`', '').split('\n\n'));
+          } else await expect(body).toBeHidden();
+          if (unified && expanded && kind === 'current Recipes') {
+            await original.screenshot({ path: testInfo.outputPath(`current-delivery-${size}-expanded.png`), animations: 'disabled' });
+          }
+        }
+      }
+    });
+  }
+}

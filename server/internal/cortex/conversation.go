@@ -484,12 +484,14 @@ func (s *Server) conversationSections(r *http.Request, inventory *conversationIn
 		return unavailable, unavailable
 	}
 	canEditLabels := false
+	var observedJob jobWithExecutionRequirements
 	if inventory.thread != nil {
-		canEditLabels = inventory.thread.canEditLabels
-	} else if before.TenantID == key.TenantId && before.JobID == key.JobId {
-		canEditLabels = s.labelEditAllowed(r, key)
+		observedJob = inventory.thread.jobActivity
+	} else {
+		canEditLabels = before.TenantID == key.TenantId && before.JobID == key.JobId && s.labelEditAllowed(r, key)
+		observedJob = jobActivity(before, canEditLabels)
 	}
-	activity := conversationSection{Availability: "available", Value: jobActivity(before, canEditLabels), ObservedAt: time.Now().UTC()}
+	activity := conversationSection{Availability: "available", Value: observedJob, ObservedAt: time.Now().UTC()}
 	if before.Status != jobdb.JobStatusCompleted && before.Store != jobdb.JobStoreArchived {
 		return activity, conversationSection{Availability: "available", Value: map[string]string{"job_id": key.JobId, "state": "pending"}, ObservedAt: time.Now().UTC()}
 	}

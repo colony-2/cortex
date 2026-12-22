@@ -4,6 +4,7 @@ import type { PracticeBoardProps } from '@askme/practice-board';
 export type PlanningQuestion = {
   id: string;
   prompt: string;
+  requires?: {id:string; value:string}[];
   choices: PracticeBoardProps['choices'];
   other: { id: string; label: string };
   skipLabel: string;
@@ -21,7 +22,7 @@ export function planningInterview(request: ReviewV2Request): PlanningQuestion[] 
   const settings = request.settings ?? [];
   if (request.directions.length !== 1 || direction.id !== 'send' || direction.continues_review ||
       'feedback_required' in direction || 'allow_attachments' in request.feedback ||
-      settings.length < 2 || settings.length > 16 || settings.length % 2) return;
+      settings.length < 2 || settings.length > (request.question_dependencies ? 32 : 16) || settings.length % 2) return;
   const policy = reviewV2DirectionPolicy(request, direction);
   if (policy.mode !== 'optional' || policy.allowAttachments) return;
   const questions: PlanningQuestion[] = [];
@@ -36,16 +37,41 @@ export function planningInterview(request: ReviewV2Request): PlanningQuestion[] 
     const substantive = choices.slice(1, -1);
     if (new Set(substantive.map(option => option.label.trim())).size !== substantive.length) return;
     const [left, right, up] = substantive.map(option => ({ id: String(option.value), label: option.label }));
+    const requires = request.question_dependencies?.[choice.id];
+    if (requires !== undefined && (!Array.isArray(requires) || !requires.every(rule =>
+      rule && questions.some(prior => prior.id === rule.id && prior.choices.some(o => o && o.id === rule.value))))) return;
     questions.push({
+      ...(requires?.length ? {requires} : {}),
       id: choice.id, prompt: choice.label, choices: up ? [left, right, up] : [left, right],
       other: { id: other.id, label: other.label }, skipLabel: choices[0].label, otherLabel: choices[choices.length - 1].label,
     });
   }
+  if (request.question_dependencies && Object.keys(request.question_dependencies).some(id => !questions.some(q => q.id === id))) return;
   return questions;
 }
 
+// Requirements always point backwards, so a single pass also removes hidden descendants.
+export function reachableQuestions(questions: PlanningQuestion[], drafts: Record<string, unknown>) {
+  const active = new Set<string>();
+  return questions.filter(q => {
+    if (q.requires?.some(r => !active.has(r.id) || drafts[r.id] !== r.value)) return false;
+    active.add(q.id);
+    return true;
+  });
+}
+
+export function updateAnswers(questions: PlanningQuestion[], previous: Record<string, unknown>, changes: Record<string, unknown>) {
+  const next = {...previous, ...changes};
+  const active = new Set(reachableQuestions(questions, next));
+  for (const q of questions) if (!active.has(q)) {
+    delete next[q.id];
+    delete next[q.other.id];
+  }
+  return next;
+}
+
 export function planningAnswerDraft(questions: PlanningQuestion[], drafts: Record<string, unknown>) {
-  return Object.fromEntries(questions.flatMap(({ id, other }) => {
+  return Object.fromEntries(reachableQuestions(questions, drafts).flatMap(({ id, other }) => {
     const choice = drafts[id];
     const fields: [string, unknown][] = [[id, choice ?? 'skip']];
     if (choice === 'other') fields.push([other.id, drafts[other.id] ?? '']);

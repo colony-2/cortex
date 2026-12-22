@@ -10,7 +10,7 @@ import { useCompact } from '../hooks/useCompact';
 import { reviewReplyKey, type ReviewReplyTarget } from '../hooks/useReviewReplyDock';
 import { reviewInboxPath, reviewThreadPath } from '../utils/reviewDocumentLocation';
 import { fileDropHandlers } from '../utils/fileDrop';
-import { planningAnswerDraft, planningInterview, planningQuestionsPath, type PlanningQuestion } from '../utils/planningInterview';
+import { planningAnswerDraft, planningInterview, planningQuestionsPath, reachableQuestions, updateAnswers, type PlanningQuestion } from '../utils/planningInterview';
 import QuickReviewAction from './QuickReviewAction';
 import ComposerWindow from './ComposerWindow';
 import ReviewV2Settings from './ReviewV2Settings';
@@ -78,7 +78,7 @@ type ReplyProps = {
 export default function ReviewReply({ questions, ...props }: ReplyProps) {
   const { view, error, refresh } = props.controller;
   const currentId = view?.current?.form.request_id;
-  const matched = questions && view && planningInterview(view.request);
+  const matched = view && (questions || view.request.question_dependencies) && planningInterview(view.request);
   const last = useRef<Interview>();
   const expected = typeof questions === 'object' ? questions.requestId : undefined;
   if (currentId) last.current = matched && (!expected || currentId === expected)
@@ -89,7 +89,7 @@ export default function ReviewReply({ questions, ...props }: ReplyProps) {
       view ? 'These questions are no longer open.' : 'Checking whether these questions are open…';
     return <><p role="status">{status}</p>{error && <Button onClick={() => void refresh()}>Refresh</Button>}</>;
   }
-  const interview = questions ? last.current : undefined;
+  const interview = last.current;
   return <ReviewReplyForm key={JSON.stringify([getUserEmail(), interview?.requestId])} {...props} interview={interview} />;
 }
 
@@ -216,6 +216,15 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
   },[view?.request]);
   if(!view) return <div className="review-v2-response" role="status">{error || 'Loading review reply…'}</div>;
   const {request,phase}=view;
+  const branchQuestions = request.question_dependencies ? interview?.questions : undefined;
+  const branchSettings = branchQuestions && planningAnswerDraft(branchQuestions, drafts);
+  const settingsRequest = branchSettings ? {
+    ...request, settings: request.settings?.filter(setting => Object.prototype.hasOwnProperty.call(branchSettings, setting.id)),
+  } : request;
+  const updateInterviewDraft = (changes: Record<string, unknown>) => {
+    setDrafts(previous => interview ? updateAnswers(interview.questions, previous, changes) : {...previous, ...changes});
+    setSubmitError('');
+  };
   const allowUploads=policy?.allowAttachments??request.directions.some(d=>reviewV2DirectionPolicy(request,d).allowAttachments);
   const contributionError=selected?reviewV2ContributionError(request,selected,feedback,files.length):undefined;
   const draftConflict=(policy?.mode==='forbidden'&&feedback!=='')||(!allowUploads&&files.length>0)?contributionError:undefined;
@@ -235,10 +244,11 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
     return true;
   };
   const submit=async(id:string,note=feedback,uploads=files,settings=drafts)=>{
-    if(!current?.form.request_id || (interview && current.form.request_id !== interview.requestId) ||
-        submitBusy.current||!check(id,note,uploads,settings))return;
+    if(!current?.form.request_id || (interview && current.form.request_id !== interview.requestId) || submitBusy.current)return;
+    const applicable = branchQuestions ? planningAnswerDraft(branchQuestions, settings) : settings;
+    if(!check(id,note,uploads,applicable))return;
     const sourcePath = window.location.pathname;
-    const changed=changedReviewSettings(request,id,settings);
+    const changed=changedReviewSettings(request,id,applicable);
     submitBusy.current=true;setSubmitError('');sending();
     let contribution:typeof pendingContribution.current;
     try{
@@ -280,7 +290,7 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
         </QuickReviewAction>)}
         {!composing && settingsButton}
       </div>
-      {Object.entries(drafts).filter(([id,value])=>request.settings?.find(s=>s.id===id)?.value!==value).map(([id,value])=>{
+      {Object.entries(branchSettings ?? drafts).filter(([id,value])=>request.settings?.find(s=>s.id===id)?.value!==value).map(([id,value])=>{
         const setting=request.settings?.find(s=>s.id===id);
         return <div key={id}>{setting?.label??id}: <code>{JSON.stringify(value)}</code> · {direction&&setting?.applies_to.includes(direction)?'Will be sent with this action':`Retained locally; applies to ${setting?.applies_to.map(id=>request.directions.find(d=>d.id===id)?.label??id).join(', ')}`}</div>;
       })}
@@ -329,19 +339,25 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
         </div>
       </section>}
     </fieldset>
-    <ReviewV2Settings request={request} drafts={drafts} setDraft={(id,value)=>{setDrafts(p=>({...p,[id]:value}));}} open={settingsOpen} direction={direction} onClose={()=>{setSettingsOpen(false);gear.current?.focus();}}/>
+    <ReviewV2Settings request={settingsRequest} drafts={drafts} setDraft={(id,value)=>{
+      if (branchQuestions) updateInterviewDraft({[id]: value});
+      else setDrafts(previous => ({...previous, [id]: value}));
+    }} open={settingsOpen} direction={direction} onClose={()=>{setSettingsOpen(false);gear.current?.focus();}}/>
   </>;
   let editor = interview ? null : standardForm;
   if (interview && ready && current?.form.request_id === interview.requestId) {
-    editor = compact && !interview.focused
+    const visible = reachableQuestions(interview.questions, drafts);
+    const currentStep = Math.min(step, visible.length);
+    const branching = !!request.question_dependencies;
+    editor = compact && !interview.focused && !branching
       ? <Link className="planning-interview-launch" ref={launchLink} onClick={() => { returnFocus.current = true; }}
           to={planningQuestionsPath(tenant,job,reviewId,interview.requestId)}>Open questions</Link>
       : <PlanningCardBoundary fallback={<><Alert type="warning" message="Question card unavailable. Use the standard response form below." />{standardForm}</>}>
           <Suspense fallback={<p role="status">Loading questions…</p>}>
-            <PlanningInterview draftIdentity={draftIdentity} questions={interview.questions} step={step} setStep={setStep} drafts={drafts}
-              updateDraft={answers => {setDrafts(previous=>({...previous,...answers}));setSubmitError('');}}
-              feedbackLabel={request.feedback.label} feedback={feedback} setFeedback={setFeedback} focusOnMount={interview.focused}
-              submit={() => { if (step === interview.questions.length) void submit('send',feedback,[],planningAnswerDraft(interview.questions,drafts)); }} />
+            <PlanningInterview draftIdentity={draftIdentity} questions={visible} step={currentStep} setStep={setStep} drafts={drafts}
+              updateDraft={updateInterviewDraft}
+              feedbackLabel={request.feedback.label} feedback={feedback} setFeedback={setFeedback} focusOnMount={interview.focused} branching={branching}
+              submit={() => { if (currentStep === visible.length) void submit('send',feedback,[],planningAnswerDraft(interview.questions,drafts)); }} />
           </Suspense>
         </PlanningCardBoundary>;
   }

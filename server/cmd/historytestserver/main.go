@@ -185,6 +185,9 @@ func main() {
 	if err = f.seed(ctx); err != nil {
 		log.Fatal(err)
 	}
+	if err = f.seedRequestParents(ctx); err != nil {
+		log.Fatal(err)
+	}
 	handler := testjobdb.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/__test/history/advance" || r.URL.Path == "/api/__test/history/reopen" || r.URL.Path == "/api/__test/history/hide" {
 			f.control(w, r)

@@ -1,11 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { changedReviewSettings, parseReviewV2, type ReviewV2Request } from '@colony2/shared';
 import presenter from '../../tests/fixtures/planning/presenter-form.json';
-import { planningAnswerDraft, planningInterview } from './planningInterview';
+import { planningAnswerDraft, planningInterview, reachableQuestions, updateAnswers } from './planningInterview';
 
 const request = () => parseReviewV2(structuredClone(presenter.request));
 
 describe('planning interview compatibility', () => {
+  it('follows the selected branch and clears an obsolete answer on backtracking', () => {
+    const form = request();
+    form.question_dependencies = { q1: [{ id:'q0', value:'1' }] };
+    const questions = planningInterview(form)!;
+    expect(reachableQuestions(questions, {})).toHaveLength(1);
+    const previous = {q0:'1', q1:'other', other1:'old branch', unrelated:'kept'};
+    expect(reachableQuestions(questions, previous)).toHaveLength(2);
+    const changed = updateAnswers(questions, previous, {q0:'0'});
+    expect(changed).toEqual({q0:'0', unrelated:'kept'});
+    expect(planningAnswerDraft(questions, {...previous, q0:'skip'})).toEqual({q0:'skip'});
+    expect(reachableQuestions(questions, {...previous, q0:'other'})).toHaveLength(1);
+    form.question_dependencies = { q0: [{ id:'q1', value:'1' }] };
+    expect(planningInterview(form)).toBeUndefined();
+  });
+
   it('preserves producer order and exact labels without relying on titles or localization', () => {
     const review = request();
     review.title = 'Not the planning title';

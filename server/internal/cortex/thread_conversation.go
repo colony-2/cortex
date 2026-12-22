@@ -94,14 +94,14 @@ type threadObservation struct {
 		recipejob.Lister
 		GetJob(context.Context, jobdb.JobKey) (jobdb.JobInfo, error)
 	}
-	prior         *threadCursor
-	key           jobdb.JobKey
-	summary       *jobdb.ListJobsResponse
-	info          *jobdb.JobInfo
-	job           recipejob.RecipeJob
-	canEditLabels bool
-	activity      [sha256.Size]byte
-	stream        bool
+	prior       *threadCursor
+	key         jobdb.JobKey
+	summary     *jobdb.ListJobsResponse
+	info        *jobdb.JobInfo
+	job         recipejob.RecipeJob
+	jobActivity jobWithExecutionRequirements
+	activity    [sha256.Size]byte
+	stream      bool
 }
 
 func (t *threadObservation) ListJobs(ctx context.Context, req jobdb.ListJobsRequest) (jobdb.ListJobsResponse, error) {
@@ -132,6 +132,35 @@ func (t *threadObservation) GetJob(ctx context.Context, key jobdb.JobKey) (jobdb
 	return *t.info, nil
 }
 
+func (t *threadObservation) confirmNativeParent(ctx context.Context, job *recipejob.RecipeJob) bool {
+	parent := job.Parent
+	if parent == nil || parent.JobID == "" || parent.JobID == t.key.JobId ||
+		(parent.TenantID != "" && parent.TenantID != t.key.TenantId) || t.summary == nil ||
+		job.TenantID != t.key.TenantId || job.JobID != t.key.JobId {
+		return false
+	}
+	for _, child := range t.summary.Jobs {
+		if child.JobKey != t.key || child.ParentJobID != parent.JobID {
+			continue
+		}
+		parentKey := jobdb.JobKey{TenantId: t.key.TenantId, JobId: parent.JobID}
+		query := treeQuery(parentKey.TenantId)
+		query.JobKeys, query.PageSize = []jobdb.JobKey{parentKey}, 1
+		page, err := t.reader.ListJobs(ctx, query)
+		if err != nil {
+			return false
+		}
+		for _, candidate := range page.Jobs {
+			if candidate.JobKey == parentKey {
+				parent.CellName = candidate.Cell
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
 func (s *Server) handleThreadConversation(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	key := jobdb.JobKey{TenantId: s.tenantID(r), JobId: mux.Vars(r)["jobId"]}
@@ -149,9 +178,11 @@ func (s *Server) handleThreadConversation(w http.ResponseWriter, r *http.Request
 		writeError(w, err)
 		return
 	}
+	nativeParentConfirmed := t.confirmNativeParent(r.Context(), &job)
 	t.job = job
-	t.canEditLabels = job.TenantID == key.TenantId && job.JobID == key.JobId && s.labelEditAllowed(r, key)
-	activity, err := json.Marshal(jobActivity(job, t.canEditLabels))
+	t.jobActivity = jobActivity(job, job.TenantID == key.TenantId && job.JobID == key.JobId && s.labelEditAllowed(r, key))
+	t.jobActivity.NativeParentConfirmed = nativeParentConfirmed
+	activity, err := json.Marshal(t.jobActivity)
 	if err != nil {
 		writeError(w, err)
 		return

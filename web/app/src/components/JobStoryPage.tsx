@@ -465,7 +465,19 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
   const prompt = job?.prompt?.trim() ? job.prompt : undefined;
   const hasDraft = useSavedReviewDrafts(projectId).some(draft=>draft.job===jobId);
   const submittedBy = job?.metadata?.cortex_submitted_by;
-  const sender = typeof submittedBy === 'string' && submittedBy.trim() ? submittedBy : 'Unknown';
+  const humanSender = typeof submittedBy === 'string' ? submittedBy.trim() : '';
+  const parent = job?.parent;
+  const parentCell = parent?.cell_name?.trim();
+  const hasGeneratedNegotiationSuffix = !humanSender && job?.native_parent_confirmed === true && parent?.job_id &&
+    parent.repo === 'https://github.com/colony-2/recipes.git' &&
+    parent.git_ref === 'b09047508788162dfce47cc4bea39ca394a9fe4a' &&
+    parent.op_type === 'recipes.run' && parent.op_step === 'start' && parent.op_task_type === 'recipes.run:start' &&
+    parent.invocation_path === 'build/workflow/adaptive4/work/work/adaptive4-loop/dispatch/dispatch/adaptive4-dispatch/delegate/delegate/adaptive4-delegate/run/adaptive4-exchange/exchange/adaptive4-coordination/delivery/delivery/adaptive4-deliver/submit';
+  const recordedTitle = job?.title?.trim() ? job.title : undefined;
+  const requestTitle = hasGeneratedNegotiationSuffix ? recordedTitle?.replace(/ \[[a-f0-9]{32}\]$/, '') : recordedTitle;
+  const title = job ? requestTitle || threadTitle({ prompt }) : 'Thread';
+  const sender = parentCell ? 'From ' + parentCell[0].toUpperCase() + parentCell.slice(1)
+    : humanSender || (parent?.job_id ? 'Parent job' : 'Requester');
   const terminalStatus = job ? jobStatusValue(job) : undefined;
   const pendingReview = isPendingInput || (currentProjectId === projectId && pendingInputs.some(input => input.id === jobId));
   const displayStatus = job && jobStatus(job, pendingReview);
@@ -837,8 +849,8 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
   });
 
   const initialMessage = job ? {
-    sender, subject: messagePreview(prompt) || 'Original message', onExpand: openOriginal, showAttachments: threadParams.get('tab') === 'input-artifacts',
-    subjectIsBodyPreview: !!prompt,
+    sender, subject: requestTitle || messagePreview(prompt) || 'Original request', onExpand: openOriginal, showAttachments: threadParams.get('tab') === 'input-artifacts',
+    subjectIsBodyPreview: !requestTitle && !!prompt,
     time: { value: job.submitted_at || job.created_at },
     node: <>
       <section aria-label="Job prompt">
@@ -864,7 +876,7 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
             <div className="inbox-story-heading">
               <div className="inbox-story-title">
                 {job && <span className="inbox-story-cell" aria-label="Job cell" title={cellLabel(job.cell_name)}>{cellLabel(job.cell_name)}</span>}
-                <Title level={3} className={prompt && !job?.title?.trim() ? 'inbox-prompt-title' : undefined} title={job && threadTitle(job)} style={{ margin: 0 }}>{job ? threadTitle(job) : 'Thread'}</Title>
+                <Title level={3} className={prompt && !requestTitle ? 'inbox-prompt-title' : undefined} title={job && title} style={{ margin: 0 }}>{title}</Title>
               </div>
               {job && <ThreadJobLabels key={dagIdentity} projectId={projectId} jobId={jobId} job={job}
                 statusTag={displayStatus && <Tag color={displayStatus.color} aria-label="Job status">{displayStatus.label}</Tag>}

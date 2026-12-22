@@ -164,7 +164,8 @@
 }
 .thread-message-sender { color:#526174; font-size:12px; font-weight:600; }
 .thread-message-subject { margin-top:3px; font-size:14px; }
-.thread-message[open] > summary > .thread-message-subject { white-space:normal; overflow-wrap:anywhere; }
+.thread-message[open] > summary > .thread-message-subject,
+.thread-message.inbox-original:not(.has-body-preview) > summary > .thread-message-subject { white-space:normal; overflow-wrap:anywhere; }
 .inbox-story:has(#job-panel-conversation:not([hidden]) .inbox-original[open]) .inbox-prompt-title { visibility:hidden; }
 .thread-message.has-body-preview[open] > summary { min-height:0; padding-bottom:3px; }
 .thread-message.has-body-preview .job-prompt-markdown > :first-child { margin-block-start:0; }

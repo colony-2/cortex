@@ -1,9 +1,116 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { storyAction } from './helpers/inbox';
+import { openCompose, storyAction } from './helpers/inbox';
 
 // CV-025 uses controlled retained publication output and native artifact bytes.
 const job = '/api/projects/history-browser/jobs/reviews';
+
+for (const { width, height } of [{ width: 1280, height: 1024 }, { width: 390, height: 844 }]) {
+  test(`direct human request retains the full recorded subject at ${width}px`, async ({ page, request, context, baseURL }, testInfo) => {
+    const sender = 'browser@example.com';
+    const subject = 'Check import trace [43a805367f694150a997885b8c6a0a83]';
+    const prompt = 'Look up the import trace identified in the subject.';
+    const jobsAPI = '/api/projects/history-browser/jobs';
+    await context.addCookies([{ name: 'colony2:user:email', value: sender, url: baseURL! }]);
+    await page.setViewportSize({ width, height });
+    await page.goto('/project/history-browser/jobs');
+    const composer = await openCompose(page, 'history-fixture');
+    await composer.getByLabel('Subject', { exact: true }).fill(subject);
+    await composer.getByLabel('Message', { exact: true }).fill(prompt);
+    const submitted = page.waitForResponse(response => response.url().endsWith(jobsAPI) && response.request().method() === 'POST');
+    await composer.getByRole('button', { name: 'Send', exact: true }).click();
+    const response = await submitted;
+    expect(response.status(), await response.text()).toBe(201);
+    const { job_id: jobId } = await response.json();
+    const detail = await request.get(`${jobsAPI}/${jobId}`);
+    expect(detail.status()).toBe(200);
+    const record = await detail.json();
+    expect(record).toMatchObject({ title: subject, metadata: { cortex_submitted_by: sender } });
+    expect(record.parent?.job_id).toBeFalsy();
+
+    for (const source of ['activity', 'detail']) {
+      if (source === 'detail') {
+        await page.route(`**${jobsAPI}/${jobId}/conversation?*`, async route => {
+          const response = await route.fetch();
+          const history = await response.json();
+          delete history.current_input;
+          delete history.activity;
+          await route.fulfill({ response, json: history });
+        });
+      }
+      const path = `${jobsAPI}/${jobId}${source === 'activity' ? '/conversation' : ''}`;
+      const loaded = page.waitForResponse(response => new URL(response.url()).pathname === path);
+      await page.goto(`/project/history-browser/jobs/${jobId}/story`);
+      const metadata = await (await loaded).json();
+      const observed = source === 'activity' ? metadata.activity.value : metadata;
+      expect(observed).toMatchObject({ title: subject, metadata: { cortex_submitted_by: sender } });
+      expect(observed.parent?.job_id).toBeFalsy();
+      const original = page.locator('.inbox-original');
+      const summary = original.locator(':scope > summary');
+      const body = original.getByText(prompt, { exact: true });
+      await expect(summary.locator('.thread-message-subject')).toHaveText(subject);
+      for (const open of [false, true]) {
+        if (await original.evaluate(element => (element as HTMLDetailsElement).open) !== open) await summary.click();
+        await expect(original).toHaveJSProperty('open', open);
+        await expect(summary.locator('.thread-message-subject')).toHaveText(subject);
+        await expect(summary.locator('.thread-message-sender')).toHaveText(sender);
+        await expect(page.getByRole('heading', { name: subject, exact: true })).toBeVisible();
+        if (open) await expect(body).toBeVisible();
+        else await expect(body).toBeHidden();
+        if (source === 'activity') {
+          await original.screenshot({ path: testInfo.outputPath(`direct-subject-${width}-${open ? 'expanded' : 'collapsed'}.png`), animations: 'disabled' });
+        }
+      }
+    }
+  });
+
+  test(`native parent evidence controls subject cleanup at ${width}px`, async ({ page, context, baseURL }, testInfo) => {
+    await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
+    await page.setViewportSize({ width, height });
+    const recordedTitle = 'Check import trace [43a805367f694150a997885b8c6a0a83]';
+    for (const confirmed of [false, true]) {
+      const jobId = confirmed ? 'confirmed-parent' : 'conflicting-parent';
+      const endpoint = `/api/projects/history-browser/jobs/${jobId}`;
+      const subject = confirmed ? 'Check import trace' : recordedTitle;
+      for (const source of ['activity', 'detail']) {
+        const unified = source === 'activity';
+        if (!unified) {
+          await page.route(`**${endpoint}/conversation?*`, async route => {
+            const response = await route.fetch();
+            const history = await response.json();
+            delete history.current_input;
+            delete history.activity;
+            await route.fulfill({ response, json: history });
+          });
+        }
+        const loaded = page.waitForResponse(response => new URL(response.url()).pathname === `${endpoint}${unified ? '/conversation' : ''}`);
+        await page.goto(`/project/history-browser/jobs/${jobId}/story`);
+        const response = await loaded;
+        expect(response.ok()).toBeTruthy();
+        const payload = await response.json();
+        const record = unified ? payload.activity.value : payload;
+        expect(record).toMatchObject({ title: recordedTitle, parent: { job_id: confirmed ? 'actual-parent' : 'metadata-parent' } });
+        const original = page.locator('.inbox-original');
+        const summary = original.locator(':scope > summary');
+        const body = original.getByText('Look up the trace named in this subject.', { exact: true });
+        await expect(summary.locator('.thread-message-subject')).toHaveText(subject);
+        for (const expanded of [false, true]) {
+          if (await original.evaluate(element => (element as HTMLDetailsElement).open) !== expanded) await summary.click();
+          await expect(original).toHaveJSProperty('open', expanded);
+          await expect(summary.locator('.thread-message-subject')).toHaveText(subject);
+          await expect(page.getByRole('heading', { name: subject, exact: true })).toBeVisible();
+          await expect(summary.locator('.thread-message-sender')).toHaveText(confirmed ? 'From History-fixture' : 'Parent job');
+          if (expanded) await expect(body).toBeVisible();
+          else await expect(body).toBeHidden();
+          if (!confirmed && unified && expanded) {
+            await original.screenshot({ path: testInfo.outputPath(`conflicting-parent-${width}-expanded.png`), animations: 'disabled' });
+          }
+        }
+        expect(record.native_parent_confirmed).toBe(confirmed ? true : undefined);
+      }
+    }
+  });
+}
 
 test('CC-022 CT-014,015,028–031 real SQLite reviews survive restart, archive and hiding in the browser', async ({ page, context, request, baseURL }, info) => {
   await context.addCookies([{ name: 'colony2:user:email', value: 'retained@example.test', url: baseURL! }]);
@@ -203,7 +310,7 @@ test('conditional Refresh hides child details until the SQLite access check comp
     return url.pathname === conversationPath && url.searchParams.get('thread_format') === 'ndjson';
   };
   const thread = page.getByRole('region', {name:'Thread messages'});
-  const parent = thread.getByText('Prepare the production rollout with the release team.', {exact:true}).first();
+  const parent = thread.locator('.inbox-original > summary').getByText('Coordinate production release', {exact:true});
   const title = 'Run deployment smoke tests';
   const smokeLinks = thread.locator(`a[href="/project/history-browser/jobs/${key}-smoke/story"]`);
   const recorded = thread.locator('.thread-message').filter({hasText:`Reviewed Child Job Result: ${title}`});
@@ -242,6 +349,11 @@ test('conditional Refresh hides child details until the SQLite access check comp
     await expect.poll(batchCount).toBe(expectedBatchCount);
     await expectWithheld();
     await expect(otherChild).toHaveCount(0);
+    if (!publicOnly) {
+      await checkOriginalStates(thread);
+      await expectWithheld();
+      expect(await batchCount()).toBe(expectedBatchCount);
+    }
     const response = page.waitForResponse(observed => isThread(observed.url()));
     await control('flush');
     return {response:await response, cursor};
@@ -287,7 +399,7 @@ for (const [device, width] of [['desktop', 1280], ['mobile', 390]] as const) {
       if (url.pathname.includes(`/jobs/release-${device}-`) || /\/(children|tree-children)$/.test(url.pathname)) childReads.push(observed.url());
     });
     const thread = page.getByRole('region', {name:'Thread messages'});
-    const original = thread.getByText('Prepare the production rollout with the release team.', {exact:true}).first();
+    const original = thread.locator('.inbox-original > summary').getByText('Coordinate production release', {exact:true});
     const childHeadings = thread.locator('.thread-child-heading');
     const bundle = thread.locator('.thread-message').filter({has:page.getByRole('link', {name:'Build release bundle', exact:true})});
     const revealEarlier = async () => {
@@ -306,6 +418,10 @@ for (const [device, width] of [['desktop', 1280], ['mobile', 390]] as const) {
       await expect(thread).not.toContainText('Smoke tests passed');
       expect(loads).toHaveLength(1);
       expect(new URL(loads[0]).searchParams.get('thread_format')).toBe('ndjson');
+      await checkOriginalStates(thread);
+      await expect(childHeadings).toHaveCount(0);
+      expect(loads).toHaveLength(1);
+      expect(await batchCount()).toBe(1);
       if (device === 'desktop') await page.screenshot({path:info.outputPath('desktop-thread-before-child-details.png'), fullPage:true, animations:'disabled'});
       await control('flush');
       await expect(childHeadings.first()).toBeVisible();
@@ -378,4 +494,24 @@ for (const [device, width] of [['desktop', 1280], ['mobile', 390]] as const) {
       await control('restore');
     }
   });
+}
+
+async function checkOriginalStates(thread: Locator) {
+  const request = thread.locator('.inbox-original');
+  const summary = request.locator('summary');
+  const subject = summary.getByText('Coordinate production release', {exact:true});
+  const prompt = request.locator('.thread-message-body').getByText('Prepare the production rollout with the release team.', {exact:true});
+  const startedOpen = (await request.getAttribute('open')) !== null;
+  await expect(subject).toBeVisible();
+  if (startedOpen) await summary.click();
+  await expect(subject).toBeVisible();
+  await expect(prompt).toBeHidden();
+  await summary.click();
+  await expect(subject).toBeVisible();
+  await expect(prompt).toBeVisible();
+  if (!startedOpen) {
+    await summary.click();
+    await expect(subject).toBeVisible();
+    await expect(prompt).toBeHidden();
+  }
 }

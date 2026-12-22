@@ -3,6 +3,7 @@ import { Alert, Button, Typography } from 'antd';
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { storedDocumentURL, stringifyJobJSON, type RecipeJob, type UserInputDetails } from '@colony2/shared';
+import { planningInterview } from '../utils/planningInterview';
 import { reviewV2AnswerPending } from '../utils/reviewV2State';
 import { useReviewV2 } from '../hooks/useReviewV2';
 import ReviewDocuments from './ReviewDocuments';
@@ -32,11 +33,19 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
   const [unavailableDocument,setUnavailableDocument]=useState(false);
   const requestDocuments=view?.request.documents;
   const selection=view&&requestDocuments?resolveReviewDocumentLocation(location.search,reviewId,requestDocuments,view.request.document_metadata,view.request.overview_document_id,'review_id'):undefined;
+  const branching = !!(view?.request.question_dependencies && planningInterview(view.request));
+  const explicitDocument = new URLSearchParams(location.search).get('document_id');
+  const evidenceRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (explicitDocument && evidenceRef.current) evidenceRef.current.open = true;
+  }, [explicitDocument, branching, reviewId, selection?.kind]);
   useEffect(()=>{
     if(selection?.kind!=='selected')return;
     if(selection.unavailable)setUnavailableDocument(true);
-    if(selection.search!==location.search)navigate({pathname:location.pathname,search:selection.search,hash:location.hash},{replace:true,state:location.state});
-  },[selection?.kind,selection?.kind==='selected'?selection.search:undefined,location,navigate]);
+    const search = branching && explicitDocument === null
+      ? reviewDocumentSearch(location.search, reviewId, undefined, 'review_id') : selection.search;
+    if(search!==location.search)navigate({pathname:location.pathname,search,hash:location.hash},{replace:true,state:location.state});
+  },[selection?.kind,selection?.kind==='selected'?selection.search:undefined,branching,explicitDocument,reviewId,location,navigate]);
   const validSelection=selection?.kind==='selected';
   if(!view)return <div className={`review-page review-v2${embedded?' embedded-review':''}`}>{!embedded&&<Button onClick={()=>navigate(reviewsPath)}>Back to Reviews</Button>}{error?<Alert type="error" message="Review unavailable" description={error} action={<Button loading={busy} onClick={()=>void refresh()}>Refresh</Button>}/>:<p role="status">Loading review…</p>}</div>;
   const {request}=view;
@@ -47,6 +56,11 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
     contentIdentity: (id: string) => stringifyJobJSON(documents[id]?.stored) ?? id,
     url: (id: string) => documents[id]?.stored ? storedDocumentURL(tenant, documents[id].stored.key) : '',
   };
+  const evidence = selection?.kind === 'selected' && <ReviewDocuments attachmentLayout="primary" changes={<ReviewChanges projectId={tenant} jobId={job} selection={view.diffSelection}/>} projectId={tenant} jobId={job} requestId={reviewId}
+        source={source} documents={documents} documentMetadata={request.document_metadata} overviewDocumentId={request.overview_document_id}
+        selection={{ documentId: selection.documentId, onSelect: (id, options) => navigate({
+          pathname: location.pathname, search: reviewDocumentSearch(location.search, reviewId, id, 'review_id'), hash: location.hash,
+        }, { ...options, state: location.state }) }} />;
   return <div className={`review-page review-v2${embedded?' embedded-review':''}`}>
     {!embedded && <header className="review-v2-heading">
       <div className="review-v2-heading-links">
@@ -59,12 +73,10 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
     {unavailableDocument&&<Alert type="warning" message="The linked document is unavailable. Showing the starting document."/>}
     {!validSelection?<Alert type="warning" message={selection?.kind==='invalid'?'This review link is malformed':'This linked review is unavailable'} action={<Button onClick={()=>navigate({pathname:location.pathname,search:reviewDocumentSearch(location.search,reviewId,undefined,'review_id'),hash:location.hash})}>Open selected review</Button>}/>:<>
     <div className="review-v2-layout">
-      <ReviewMessageBody request={request} tenant={tenant} hasDocument={hasDocuments} />
-      {hasDocuments&&<ReviewDocuments attachmentLayout="primary" changes={<ReviewChanges projectId={tenant} jobId={job} selection={view.diffSelection}/>} projectId={tenant} jobId={job} requestId={reviewId}
-        source={source} documents={documents} documentMetadata={request.document_metadata} overviewDocumentId={request.overview_document_id}
-        selection={{ documentId: selection.documentId, onSelect: (id, options) => navigate({
-          pathname: location.pathname, search: reviewDocumentSearch(location.search, reviewId, id, 'review_id'), hash: location.hash,
-        }, { ...options, state: location.state }) }} />}
+      <ReviewMessageBody request={request} tenant={tenant} hasDocument={hasDocuments && !branching} />
+      {hasDocuments && (branching
+        ? <details className="review-evidence" ref={evidenceRef}><summary>Supporting documents ({Object.keys(documents).length})</summary>{evidence}</details>
+        : evidence)}
     </div>
     {!error && reviewV2AnswerPending(view) && <p role="status" className="review-v2-pending">Response pending</p>}
     {dock?.has(replyKey) ? <Button type="text" onClick={()=>dock.activate(replyKey)}>Show popped-out reply</Button>

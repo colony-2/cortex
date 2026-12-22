@@ -264,16 +264,19 @@ func (e archivedJobReader) ListJobs(ctx context.Context, req jobdb.ListJobsReque
 }
 
 func (s *Server) handleGetJob(w http.ResponseWriter, r *http.Request) {
-	job, err := recipejob.GetRecipeJob(r.Context(), archivedJobReader{s.engine}, recipejob.GetRecipeJobRequest{
-		TenantID: s.tenantID(r),
-		JobID:    mux.Vars(r)["jobId"],
+	key := jobdb.JobKey{TenantId: s.tenantID(r), JobId: mux.Vars(r)["jobId"]}
+	observation := &threadObservation{key: key, reader: s.engine}
+	job, err := recipejob.GetRecipeJob(r.Context(), observation, recipejob.GetRecipeJobRequest{
+		TenantID: key.TenantId,
+		JobID:    key.JobId,
 	})
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	key := jobdb.JobKey{TenantId: s.tenantID(r), JobId: mux.Vars(r)["jobId"]}
+	nativeParentConfirmed := observation.confirmNativeParent(r.Context(), &job)
 	result := jobActivity(job, job.TenantID == key.TenantId && job.JobID == key.JobId && s.labelEditAllowed(r, key))
+	result.NativeParentConfirmed = nativeParentConfirmed
 	w.Header().Set("Cache-Control", "no-store")
 	if r.URL.Query().Get("includeLaunch") == "true" && s.leaseEvents != nil {
 		page, err := s.leaseEvents.ListLeaseEvents(r.Context(), jobdb.ListLeaseEventsRequest{

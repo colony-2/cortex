@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Input } from 'antd';
 import { PracticeBoard, type PracticeBoardProps } from '@askme/practice-board';
 import '@askme/practice-board/style.css';
@@ -17,12 +17,13 @@ type Props = {
   setFeedback: (value: string) => void;
   submit: () => void;
   focusOnMount: boolean;
+  branching: boolean;
 };
 
 type Intent = Pick<Parameters<PracticeBoardProps['onSelect']>[0], 'questionId' | 'presentationKey'>;
 
-function Question({ question, draftIdentity, step, total, go, drafts, updateDraft }:
-  Pick<Props, 'step' | 'draftIdentity' | 'drafts' | 'updateDraft'> & {
+function Question({ question, draftIdentity, step, total, go, drafts, updateDraft, branching }:
+  Pick<Props, 'step' | 'draftIdentity' | 'drafts' | 'updateDraft' | 'branching'> & {
     question: PlanningQuestion;
     total: number;
     go: (step: number) => void;
@@ -35,7 +36,9 @@ function Question({ question, draftIdentity, step, total, go, drafts, updateDraf
   const live = useRef(false);
   const selected = typeof drafts[id] === 'string' ? drafts[id] : null;
   const text = typeof drafts[other.id] === 'string' ? drafts[other.id] as string : '';
-  const [pendingOther, setPendingOther] = useReviewDraft(draftIdentity, `planning-other:${id}`, false);
+  const [savedOther, setSavedOther] = useReviewDraft(branching ? undefined : draftIdentity, `planning-other:${id}`, false);
+  const [localOther, setLocalOther] = useState(false);
+  const [pendingOther, setPendingOther] = branching ? [localOther, setLocalOther] : [savedOther, setSavedOther];
   const editingOther = pendingOther || selected === 'other';
   const current = useRef({ id, presentationKey, choices });
   useLayoutEffect(() => { current.current = { id, presentationKey, choices }; }, [id, presentationKey, choices]);
@@ -63,7 +66,7 @@ function Question({ question, draftIdentity, step, total, go, drafts, updateDraf
   const confirmOther = () => move(step + 1, { [id]: 'other', [other.id]: text });
 
   return <>
-    <p className="planning-interview-progress">Question {step + 1} of {total}</p>
+    <p className="planning-interview-progress">Question {step + 1}{!branching && ` of ${total}`}</p>
     <PracticeBoard questionId={id} prompt={prompt} choices={choices} presentationKey={presentationKey}
       disabled={false} selectedOptionId={editingOther ? 'other' : selected}
       onSelect={intent => {
@@ -105,7 +108,7 @@ function Question({ question, draftIdentity, step, total, go, drafts, updateDraf
 }
 
 export default function PlanningInterview({ draftIdentity, questions, step, setStep, drafts, updateDraft, feedbackLabel,
-  feedback, setFeedback, submit, focusOnMount }: Props) {
+  feedback, setFeedback, submit, focusOnMount, branching }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(focusOnMount);
   const inputID = useId();
@@ -128,7 +131,7 @@ export default function PlanningInterview({ draftIdentity, questions, step, setS
   const answer = (id: string) => typeof drafts[id] === 'string' ? drafts[id] as string : '';
   return <div className="planning-interview" ref={root}>
     {question ? <Question key={JSON.stringify([draftIdentity, step, question.id])} question={question}
-      draftIdentity={draftIdentity} step={step} total={questions.length} go={go} drafts={drafts} updateDraft={updateDraft} /> : <>
+      draftIdentity={draftIdentity} step={step} total={questions.length} go={go} drafts={drafts} updateDraft={updateDraft} branching={branching} /> : <>
       <h2 tabIndex={-1}>Review your answers</h2>
       <dl className="planning-interview-summary">
         {questions.map(({ id, prompt, choices, other, skipLabel, otherLabel }) => {
