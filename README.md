@@ -345,6 +345,14 @@ selectors, and reserved control keys or references are not accepted here.
 Remote sends with overrides use the caller's JobDB credential for cell lookup
 and submission. Sends without overrides use the existing submission path.
 
+### Job results
+
+When a job finishes, its **Thread** shows the final Markdown answer, including
+copyable code blocks. Recipes can return `result/v1` to choose which exported
+documents appear below the answer and in what order. Older outcomes can use a
+top-level `summary` and keep their existing returned documents. A result is
+read-only; it doesn't open a review or ask for a reply.
+
 ### Job labels
 
 Threads and Reviews show labels beside the job status, using the existing JobDB

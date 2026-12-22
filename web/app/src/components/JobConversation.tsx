@@ -10,6 +10,7 @@ import type { RecipeJob } from '@colony2/shared/types';
 import { isFinishedJob, jobStatusPresentation, jobStatusValue } from '../utils/jobStatus';
 import ReviewDocuments, { type ReaderDocument } from './ReviewDocuments';
 import FinalDocuments from './FinalDocuments';
+import SafeMessageMarkdown from './SafeMessageMarkdown';
 import { historicalDocuments, referenceIdentity } from './historicalDocuments';
 import { object, valueText, recordedTime, savedAnswers, reviewer } from './conversationPresentation';
 import './conversation.css';
@@ -468,6 +469,7 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
   const [accessDenied, setAccessDenied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activity, setActivity] = useState(false);
+  const [sectionRefreshKey, setSectionRefreshKey] = useState(refreshKey);
   const generation = useRef(0);
   const pageRef = useRef<HistoryPage>();
   const completedThread = useRef<HistoryPage>();
@@ -478,6 +480,7 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
   const previousRefreshKey = useRef(refreshKey);
   const load = useCallback(async (token?: string, background = false, checkForChanges = false): Promise<void> => {
     const current = ++generation.current;
+    const requestedRefreshKey = previousRefreshKey.current;
     controller.current?.abort();
     const abort = new AbortController(); controller.current = abort;
     const cached = checkForChanges && onSnapshot ? completedThread.current ?? recentThreads.get(identity) : undefined;
@@ -502,6 +505,7 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
       if (abort.signal.aborted || current !== generation.current) return;
       if (next === cached && next === pageRef.current) {
         setError('');
+        setSectionRefreshKey(requestedRefreshKey);
         if (failedRefresh.current) onSnapshot?.({page:cached, refresh: () => load(undefined, true)});
         failedRefresh.current = false;
         setAccessDenied(false);
@@ -534,6 +538,7 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
         if (recentThreads.size > 8) recentThreads.delete(recentThreads.keys().next().value!);
       }
       pageRef.current = merged; setPage(merged); setError('');
+      if (!token) setSectionRefreshKey(requestedRefreshKey);
       onSnapshot?.({page: merged, refresh: () => load(undefined, true)});
       setEntries(previous => {
         if (!token) {
@@ -591,19 +596,25 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
   const fromHistory = !!page && 'current_input' in page;
   const dependencyDetails = onSnapshot || fromHistory ? observed : latest && {...latest, wait_for:latest.wait_for ?? metadata?.wait_for, blocking_wait:latest.blocking_wait ?? metadata?.blocking_wait};
   const terminal = !!latest && isFinishedJob(latest);
+  const availableManifest = page?.final_documents?.availability === 'available' ? page.final_documents.value : undefined;
+  const watchesResult = !!availableManifest?.result;
   useEffect(() => {
-    if (!autoRefresh || terminal) return;
+    if (!autoRefresh || (terminal && !watchesResult)) return;
     const timer = window.setInterval(() => {
       if (onSnapshot && controller.current && (!pageRef.current || 'current_input' in pageRef.current)) return;
       void load(undefined, true, true);
     }, refreshIntervalMs);
     return () => window.clearInterval(timer);
-  }, [autoRefresh, refreshIntervalMs, terminal, load, onSnapshot]);
+  }, [autoRefresh, terminal, watchesResult, refreshIntervalMs, load, onSnapshot]);
   const outcome = terminal && latest ? jobStatusValue(latest) : undefined;
-  const manifest = page?.final_documents?.availability === 'available' ? page.final_documents.value : undefined;
+  const manifest = observed && isFinishedJob(observed) && !error && refreshKey === sectionRefreshKey
+    && availableManifest?.attempt_ordinal === page?.activity?.attempt_ordinal ? availableManifest : undefined;
+  const result = manifest?.result;
   const failed = outcome === 'failed_app' || outcome === 'failed_system' || outcome === 'failed_timeout';
   const outcomeLabel = failed ? (outcome === 'failed_timeout' ? 'Job timed out' : 'Job failed') : outcome && jobStatusPresentation(outcome).label;
-  const completionText = latest?.completion_detail?.trim() ? latest.completion_detail : failed ? 'No failure details recorded for this job.' : undefined;
+  const detail = latest?.completion_detail;
+  const completionText = detail?.trim() && (!result || ((failed || outcome === 'CANCELLED') && detail.trim() !== result.summary.trim()))
+    ? detail : failed && !detail?.trim() ? 'No failure details recorded for this job.' : undefined;
   const activeRequest = page?.current_input_entry_id && (!currentReviewId || object(page.current_input?.form.request).review_id === currentReviewId)
     ? entries.find(entry => entry.entry_id === page.current_input_entry_id)
     : currentRequestId ? entries.find(entry => entry.request_id === currentRequestId) : undefined;
@@ -616,7 +627,8 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
       <div role={failed ? 'alert' : undefined}>
         {completionText && <p className="thread-completion-text">{completionText}</p>}
       </div>
-      <FinalDocuments inline tenant={tenant} job={job} terminal={terminal || !!manifest?.documents?.length} manifest={manifest} onRetry={()=>void load()} />
+      {result && <SafeMessageMarkdown key={manifest?.manifest_id} copyable>{result.summary}</SafeMessageMarkdown>}
+      <FinalDocuments inline tenant={tenant} job={job} terminal={terminal} manifest={manifest} selection={result?.type === 'result/v1' ? result.documents : undefined} onRetry={()=>void load()} />
     </div>,
   } : undefined;
   const current: ThreadItem | undefined = children ? {

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import JobConversation, { HistoryPair, CurrentActivity, FoldedConversationTimeline, MergeCard } from './JobConversation';
-import { APIError, getConversation, getConversationEntry, type HistoryEntry } from '@colony2/shared';
+import { APIError, getConversation, getConversationEntry, type HistoryEntry, type HistoryPage, type FinalDocuments, type RecipeJob } from '@colony2/shared';
 import { reviewV2Fixture } from '../../../shared/src/test/reviewV2Fixture';
 vi.mock('@colony2/shared', async () => ({ ...await vi.importActual('@colony2/shared'), getConversation: vi.fn(), getConversationEntry: vi.fn() }));
 const entry = (id = 'one'): HistoryEntry => ({entry_id:id,kind:'review',title:{present:true,raw:'Original review'},summary:{present:false},state:'answered',requested_at:{present:false},locator:{invocation_id:'invoke'},form_fields:{question:'Proceed?'},accepted_response:{present:true,raw:{decision:'approve',feedback:'Keep original'}},response_source:'autofill',actor:{provenance:'reported_receipt',receipt:{actor:{kind:'human',id:'caller'}},legacy_user_id:{present:false}}});
@@ -10,6 +10,97 @@ const page = (entries = [entry()], next?: string) => ({tenant_id:'tenant',job_id
 const occurrence = (id: string) => document.querySelector(`[data-occurrence="${id}"]`);
 const findOccurrence = (id: string) => waitFor(() => { const node = occurrence(id); expect(node).not.toBeNull(); return node!; });
 beforeEach(() => vi.clearAllMocks());
+
+const completedPage = (fields: Partial<FinalDocuments> = {}, jobFields: Partial<RecipeJob> = {}, entries: HistoryEntry[] = []): HistoryPage => ({
+  ...page(entries), current_input:null,
+  activity:{availability:'available',attempt_ordinal:5,value:{tenant_id:'tenant',job_id:'job',status:'COMPLETED',completion_status:'success',store:'ARCHIVED',...jobFields} as RecipeJob},
+  final_documents:{availability:'available',value:{job_id:'job',state:'present',manifest_id:'attempt-five',attempt_ordinal:5,documents:[],...fields}},
+});
+const resultFile = (alias: string) => ({alias, resolution:'stored', ref:{}, producer:{jobId:'job',taskOrdinal:6,name:alias}});
+
+it('shows one safe Markdown result while an earlier review and attachment diagnostics stay readable', async () => {
+  const summary = 'Here is the **answer**.\n\n- First item\n- Second item\n\n```sh\necho one\necho two\n```\n\n<script>injected()</script>\n\n[unsafe](javascript:alert%281%29)';
+  vi.mocked(getConversation).mockResolvedValue(completedPage({
+    result:{type:'result/v1',summary,documents:[
+      {document_id:'z.md',title:'<b>Report</b>',description:'Report description'},
+      {document_id:'missing.md',diagnostic:'Document not declared'},
+      {document_id:'a.txt',diagnostic:'Duplicate document selection ignored.'},
+    ]},
+    documents:[resultFile('a.txt'),resultFile('unlisted.md'),resultFile('z.md')],
+  },{completion_detail:summary},[entry()]));
+  const fetchFile = vi.spyOn(globalThis,'fetch').mockImplementation(async input => String(input).includes('alias=z.md')
+    ? new Response('Gone', {status:410}) : new Response('Healthy attachment bytes'));
+  try {
+    render(<JobConversation folded tenant="tenant" job="job" onOpen={vi.fn()}/>);
+    const completion = within(await screen.findByRole('region',{name:'Job completion'}));
+    expect(completion.getAllByText('answer',{selector:'strong'})).toHaveLength(1);
+    expect(completion.getByText('First item',{selector:'li'})).toBeVisible();
+    expect(completion.getByText(/echo one/).textContent).toBe('echo one\necho two\n');
+    expect(completion.getByText('unsafe (link unavailable)')).not.toHaveAttribute('href');
+    expect(completion.queryByText(/injected/)).not.toBeInTheDocument();
+    const attachments = within(completion.getByRole('region',{name:'Attachments'}));
+    expect(attachments.getAllByRole('link').map(link=>link.textContent)).toEqual(['<b>Report</b>','a.txt']);
+    expect(attachments.getByText('Report description')).toBeVisible();
+    expect(attachments.getByText('Document not declared')).toBeVisible();
+    expect(attachments.getByText('Duplicate document selection ignored.')).toBeVisible();
+    expect(screen.queryByText('unlisted.md')).not.toBeInTheDocument();
+    fireEvent.click(attachments.getByRole('link',{name:'<b>Report</b>'}));
+    const viewer = within(await screen.findByRole('dialog'));
+    await viewer.findByText(/Gone|unavailable|could not/i);
+    fireEvent.click(viewer.getByRole('button',{name:'Close'}));
+    await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(attachments.getByRole('link',{name:'a.txt'}));
+    expect(await within(await screen.findByRole('dialog')).findByText('Healthy attachment bytes')).toBeVisible();
+    expect(screen.getByText('Original review')).toBeInTheDocument();
+    expect(completion.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(completion.queryByRole('button',{name:/submit|approve|acknowledge/i})).not.toBeInTheDocument();
+  } finally { fetchFile.mockRestore(); }
+});
+
+it.each(['failed_app','cancelled'])('keeps the %s diagnostic alongside a legacy answer and documents', async completion_status => {
+  vi.mocked(getConversation).mockResolvedValue(completedPage({result:{summary:'Legacy answer'},documents:[resultFile('legacy.txt')]},{completion_status,completion_detail:'Recorded outcome detail'}));
+  render(<JobConversation folded tenant="tenant" job="job" onOpen={vi.fn()}/>);
+  expect(await screen.findByText('Legacy answer')).toBeVisible();
+  expect(screen.getByText('Recorded outcome detail')).toBeVisible();
+  expect(screen.getByRole('link',{name:'legacy.txt'})).toBeVisible();
+});
+
+it('does not display a result or attachment from a different attempt or previously selected job', async () => {
+  const previous = completedPage({result:{summary:'Previous result'},documents:[resultFile('previous.txt')]});
+  const pending: HistoryPage = {...page([]),activity:{availability:'available',attempt_ordinal:8,value:{tenant_id:'tenant',job_id:'job',status:'READY',store:'ACTIVE'} as RecipeJob}};
+  let resolveRestart!: (value: HistoryPage) => void;
+  vi.mocked(getConversation).mockResolvedValueOnce(previous).mockImplementationOnce(()=>new Promise(resolve=>{resolveRestart = resolve;}))
+    .mockResolvedValueOnce({...previous,activity:{...previous.activity!,attempt_ordinal:9}})
+    .mockResolvedValueOnce({...completedPage({job_id:'other',result:{summary:'Other result'}},{job_id:'other'}),job_id:'other'});
+  const onOpen = vi.fn();
+  const view = render(<JobConversation folded tenant="tenant" job="job" refreshKey={0} onOpen={onOpen}/>);
+  expect(await screen.findByText('Previous result')).toBeVisible();
+  view.rerender(<JobConversation folded tenant="tenant" job="job" refreshKey={1} onOpen={onOpen}/>);
+  expect(screen.queryByText('Previous result')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link',{name:'previous.txt'})).not.toBeInTheDocument();
+  await act(async()=>resolveRestart(pending));
+  expect(screen.queryByRole('region',{name:'Job completion'})).not.toBeInTheDocument();
+  view.rerender(<JobConversation folded tenant="tenant" job="job" refreshKey={2} onOpen={onOpen}/>);
+  await screen.findByRole('region',{name:'Job completion'});
+  expect(screen.queryByText('Previous result')).not.toBeInTheDocument();
+  view.rerender(<JobConversation folded tenant="tenant" job="other" refreshKey={2} onOpen={onOpen}/>);
+  expect(await screen.findByText('Other result')).toBeVisible();
+  expect(screen.queryByRole('link',{name:'previous.txt'})).not.toBeInTheDocument();
+});
+
+it('clears an open result when polling observes that the job is running again', async () => {
+  const closed = completedPage({result:{type:'result/v1',summary:'Final answer',documents:[]},documents:[resultFile('not-selected.txt')]});
+  const running: HistoryPage = {...page([]),activity:{availability:'available',attempt_ordinal:8,value:{tenant_id:'tenant',job_id:'job',status:'READY',store:'ACTIVE'} as RecipeJob}};
+  vi.mocked(getConversation).mockResolvedValueOnce(closed).mockResolvedValue(running);
+  vi.useFakeTimers({toFake:['setInterval','clearInterval']});
+  try {
+    render(<JobConversation folded autoRefresh tenant="tenant" job="job" onOpen={vi.fn()}/>);
+    expect(await screen.findByText('Final answer')).toBeVisible();
+    expect(screen.queryByRole('link',{name:'not-selected.txt'})).not.toBeInTheDocument();
+    await act(async()=>{await vi.advanceTimersByTimeAsync(5000);});
+    expect(screen.queryByText('Final answer')).not.toBeInTheDocument();
+  } finally { vi.useRealTimers(); }
+});
 describe('conversation retained evidence', () => {
  it('validates a cached thread when it is revisited and restores its messages after an idle response', async () => {
   const original = {...page(), job_id:'revisited', thread_cursor:'cached', current_input:null};

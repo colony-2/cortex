@@ -1,0 +1,4 @@
+{
+  "summary": "From the Cortex checkout, run:\n\n```sh\nbash scripts/install-web-deps.sh && make web-embed && bash scripts/go.sh install ./server/cmd/cortex\n```\n\nCommit `cb78fc93` added the pinned Ask practice board as a local dependency. On a fresh checkout, that directory doesn’t exist yet, so running pnpm directly fails with `ENOENT`. The helper fetches and builds the board before running `pnpm install --frozen-lockfile`.\n\nI reproduced the original error and verified that the updated command builds and installs Cortex from a clean checkout. No repository changes were needed.",
+  "artifact_refs": {}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -151,10 +152,37 @@ func TestConversationTerminalSections(t *testing.T) {
 			require.NoError(t, e)
 			require.NotContains(t, string(encoded), "previous.md")
 			require.NotContains(t, string(encoded), "intermediate.md")
+			require.NotContains(t, string(encoded), "Previous attempt answer")
 			server.engine = oldEngine
 			server.story = original
 		})
 	}
+	t.Run("archived legacy output", func(t *testing.T) {
+		const job = "archived-legacy"
+		base := api.URL + "/api/projects/tenant/jobs"
+		postJSON[recipejob.RecipeJob](t, base, map[string]any{"job_id": job, "cell": "alpha", "recipe": "smoke"})
+		key := jobdb.JobKey{TenantId: "tenant", JobId: job}
+		lease, err := server.engine.GetJobLease(ctx, jobdb.GetJobLeaseRequest{JobKey: key, WorkerID: "sections", Routes: []jobdb.Route{{JobType: "recipe"}}, LeaseDuration: time.Minute})
+		require.NoError(t, err)
+		require.NotNil(t, lease)
+		defer lease.StopKeepAlive()
+		raw, err := os.ReadFile("testdata/archived-legacy-result.json")
+		require.NoError(t, err)
+		require.NoError(t, lease.Complete(ctx, jobdb.CompleteExecutionRequest{Status: "success", Chapter: &jobdb.Chapter{
+			Ordinal: 1, TaskType: "recipe", CreatedAt: time.Now().UTC(),
+			Body: jobdb.JobAttemptOutcomeChapter{Outcome: jobdb.ApplicationOutputOutcome{Output: jobdb.ApplicationOutputBytes{Data: raw}}},
+		}}))
+		page := getJSON[map[string]any](t, base+"/"+job+"/conversation?thread=true")
+		require.Empty(t, page["entries"])
+		require.Nil(t, page["current_input"])
+		activity := page["activity"].(map[string]any)
+		manifest := page["final_documents"].(map[string]any)["value"].(map[string]any)
+		require.Equal(t, activity["attempt_ordinal"], manifest["attempt_ordinal"])
+		require.Empty(t, manifest["documents"])
+		result := manifest["result"].(map[string]any)
+		require.NotContains(t, result, "type")
+		require.Contains(t, result["summary"], "bash scripts/install-web-deps.sh && make web-embed && bash scripts/go.sh install ./server/cmd/cortex")
+	})
 }
 
 type priorAttemptEngine struct{ workflow.Engine }
@@ -164,7 +192,7 @@ func (e *priorAttemptEngine) GetJobRun(ctx context.Context, r jobdb.GetJobRunReq
 	if err != nil {
 		return run, err
 	}
-	previous := jobdb.JobAttempt{Ordinal: 0, Output: &jobdb.TaskIO{Data: json.RawMessage(`{"artifact_refs":{"previous.md":{"kind":"external","url":"https://example.invalid/previous"}}}`)}}
+	previous := jobdb.JobAttempt{Ordinal: 0, Output: &jobdb.TaskIO{Data: json.RawMessage(`{"summary":"Previous attempt answer","artifact_refs":{"previous.md":{"kind":"external","url":"https://example.invalid/previous"}}}`)}}
 	run.Attempts = append([]jobdb.JobAttempt{previous}, run.Attempts...)
 	if len(run.Attempts) > 1 {
 		last := run.Attempts[len(run.Attempts)-1]

@@ -115,14 +115,16 @@ export default function PlanningInterview({ draftIdentity, questions, step, setS
   const question = questions[step];
   useLayoutEffect(() => {
     if (!moveFocus.current) return;
-    const frame = requestAnimationFrame(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
       moveFocus.current = false;
       const heading = root.current?.querySelector('h2');
       if (!heading) return;
       heading.tabIndex = -1;
       heading.focus();
     });
-    return () => cancelAnimationFrame(frame);
+    return () => { cancelled = true; };
   }, [step]);
   const go = (next: number) => {
     moveFocus.current = true;

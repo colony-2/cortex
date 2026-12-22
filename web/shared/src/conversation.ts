@@ -179,9 +179,15 @@ export interface FinalDocument {
   alias: string; resolution: string; diagnostic?: string; ref: unknown; raw?: unknown;
   producer?: { jobId: string; taskOrdinal: number; name: string; sizeBytes?: number };
 }
+export interface ResultDocument {
+  document_id: string; title?: string; description?: string; diagnostic?: string;
+}
+export type ConversationResult = {summary: string} & (
+  {type: 'result/v1'; documents: ResultDocument[]} | {type?: undefined}
+);
 export interface FinalDocuments {
   job_id: string; attempt_ordinal?: number; manifest_id?: string; state: string;
-  documents?: FinalDocument[]; diagnostic?: string;
+  documents?: FinalDocument[]; diagnostic?: string; result?: ConversationResult;
 }
 export async function getFinalDocuments(tenant: string, job: string, signal?: AbortSignal): Promise<FinalDocuments | {status: 'pending'}> {
   const result = await read<FinalDocuments | {status:'pending'}>(`${base(tenant,job).replace(/\/conversation$/, '')}/final-documents`, signal);

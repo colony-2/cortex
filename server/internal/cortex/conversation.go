@@ -50,6 +50,7 @@ type conversationInventory struct {
 	jobdb.JobRunReader
 	key         jobdb.JobKey
 	run         *jobdb.GetJobRunResponse
+	runRequest  jobdb.GetJobRunRequest
 	rows        *[]inputDocument
 	launches    map[int64]string
 	taskTimes   map[int64]taskTimes
@@ -122,6 +123,7 @@ func (capture *conversationInventory) readRun(ctx context.Context, runtime jobdb
 	run, err := jobdb.GetJobRun(ctx, capture, req)
 	if err == nil {
 		capture.run = &run
+		capture.runRequest = req
 	}
 	return run, err
 }
@@ -496,15 +498,17 @@ func (s *Server) conversationSections(r *http.Request, inventory *conversationIn
 		return activity, conversationSection{Availability: "available", Value: map[string]string{"job_id": key.JobId, "state": "pending"}, ObservedAt: time.Now().UTC()}
 	}
 	var run jobdb.GetJobRunResponse
+	runRequest := jobdb.GetJobRunRequest{JobKey: key, IncludeOutputs: true, IncludeArtifacts: true}
 	if inventory.run != nil {
 		run = *inventory.run
-		ctx = context.WithValue(ctx, storyRunKey{}, inventory.run)
+		runRequest = inventory.runRequest
 	} else {
-		run, err = s.engine.GetJobRun(ctx, jobdb.GetJobRunRequest{JobKey: key})
+		run, err = s.engine.GetJobRun(ctx, runRequest)
 		if err != nil {
 			return activity, unavailable
 		}
 	}
+	ctx = context.WithValue(ctx, storyRunKey{}, &run)
 	if len(run.Attempts) > 0 {
 		ordinal := run.Attempts[len(run.Attempts)-1].Ordinal
 		activity.AttemptOrdinal = &ordinal
@@ -535,7 +539,7 @@ func (s *Server) conversationSections(r *http.Request, inventory *conversationIn
 				return activity, unavailable
 			}
 		} else {
-			later, err = s.engine.GetJobRun(ctx, jobdb.GetJobRunRequest{JobKey: key})
+			later, err = s.engine.GetJobRun(ctx, runRequest)
 		}
 		if err == nil && len(later.Attempts) > 0 {
 			ordinal := later.Attempts[len(later.Attempts)-1].Ordinal
@@ -554,8 +558,16 @@ func (s *Server) conversationSections(r *http.Request, inventory *conversationIn
 		}
 	}
 	identity := finalManifestID(manifest)
+	var result *conversationResult
+	if len(run.Attempts) > 0 {
+		attempt := run.Attempts[len(run.Attempts)-1]
+		if attempt.Output != nil {
+			result = projectConversationResult(attempt.Output.Data, manifest)
+		}
+	}
 	return activity, conversationSection{Availability: "available", Value: struct {
 		*story.FinalDocuments
-		ManifestID string `json:"manifest_id"`
-	}{manifest, identity}, ObservedAt: time.Now().UTC()}
+		ManifestID string              `json:"manifest_id"`
+		Result     *conversationResult `json:"result,omitempty"`
+	}{manifest, identity, result}, ObservedAt: time.Now().UTC()}
 }

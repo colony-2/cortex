@@ -1,6 +1,11 @@
 import { storyAction, originalRequest, expandHistory } from './helpers/inbox';
 import { test, expect, type Locator } from '@playwright/test';
 import { jobIdentity } from './helpers/cells';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const archivedResult = JSON.parse(readFileSync(new URL('../../../server/internal/cortex/testdata/archived-legacy-result.json', import.meta.url), 'utf8')) as {summary:string};
+const workaround = 'bash scripts/install-web-deps.sh && make web-embed && bash scripts/go.sh install ./server/cmd/cortex';
 
 for (const width of [1280, 390]) {
   test(`child submissions, waits, results and revocation at ${width}px`, async ({page}, info) => {
@@ -133,6 +138,47 @@ test.beforeEach(async ({ page, context, baseURL }) => {
     return route.fulfill({ json: {} });
   });
 });
+
+for (const layout of ['desktop', 'mobile'] as const) {
+  test.describe(`${layout} job result`, () => {
+    if (layout === 'mobile') test.use({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:1 });
+    else test.use({ viewport:{width:1280,height:900} });
+
+    for (const version of ['legacy', 'v1'] as const) {
+      test(`reads and copies the ${version} answer from the default Thread`, async ({page,context}) => {
+        await context.grantPermissions(['clipboard-read','clipboard-write']);
+        const result = version === 'legacy' ? {summary:archivedResult.summary} : {type:'result/v1', summary:archivedResult.summary, documents:[]};
+        await page.route('**/conversation?*', route => route.fulfill({json:{
+          tenant_id:'demo',job_id:'job',entries:[],snapshot_token:'s',input_artifacts:[],current_input:null,
+          activity:{availability:'available',attempt_ordinal:57,value:{...jobIdentity,tenant_id:'demo',job_id:'job',status:'COMPLETED',store:'ARCHIVED',completion_status:'success',prompt:'Why does the Cortex install command fail on a clean checkout?',completion_detail:version === 'v1' ? archivedResult.summary : undefined}},
+          final_documents:{availability:'available',value:{job_id:'job',attempt_ordinal:57,state:'empty',manifest_id:'attempt-57',documents:[],result}},
+        }}));
+        await page.goto('/project/demo/jobs/job/story');
+        const completion = page.getByRole('region',{name:'Job completion'});
+        await expect(completion.getByText('From the Cortex checkout, run:')).toBeVisible();
+        await expect(completion.locator('pre code')).toHaveCount(1);
+        await expect(completion.locator('pre code')).toHaveJSProperty('textContent',`${workaround}\n`);
+        await expect(completion.getByRole('textbox')).toHaveCount(0);
+        await expect(completion.getByRole('button',{name:/submit|approve|acknowledge/i})).toHaveCount(0);
+        if (layout === 'mobile') {
+          const widths = await completion.locator('pre').evaluate(code => [code.clientWidth,code.scrollWidth,window.innerWidth]);
+          expect(widths[0]).toBeLessThan(widths[2]);
+          expect(widths[1]).toBeLessThanOrEqual(widths[0] + 1);
+        }
+        await completion.getByRole('button',{name:'Copy code'}).click();
+        await expect(completion.getByRole('status')).toHaveText('Copied');
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${workaround}\n`);
+        await page.reload();
+        await expect(completion.locator('pre code')).toHaveCount(1);
+        const evidence = process.env.CORTEX_RESULT_EVIDENCE_DIR;
+        if (evidence && version === (layout === 'desktop' ? 'legacy' : 'v1')) {
+          await expect(completion.getByText(/I reproduced the original error/)).toBeVisible();
+          await page.screenshot({ path:join(evidence,`thread-result-${layout}.png`),fullPage:true });
+        }
+      });
+    }
+  });
+}
 
 test('prompt-only messages show their preview when collapsed and their full text when expanded', async ({page}) => {
   const prompt = 'Please review the release plan. '.repeat(6).trim();
@@ -728,7 +774,11 @@ for(const width of [1280,390]) test(`CV-002 CV-020 CV-022 terminal publications 
  const entry={entry_id:'one',kind:'review',state:'answered',title:{present:true,raw:'Review changes'},summary:{present:false},requested_at:{present:false},locator:{invocation_id:'input'},form_fields:{},accepted_response:{present:true,raw:'Approved'},actor:{provenance:'automation_receipt',legacy_user_id:{present:false}}};
  const merges=[{entry_id:'merge',tenant_id:'demo',job_id:'job',invocation_id:'merge-invocation',job_attempt:1,task_attempt:1,result_ordinal:2,candidate_sha:'abc123',candidate_subject:'Add conversation publication cards',publication_branch:'refs/heads/main',publication_disposition:'published',evidence_availability:'recorded'}];
  const files=[{alias:'report.md',resolution:'stored',producer:{jobId:'grandchild',taskOrdinal:4,name:'original.md'}},{alias:'data.json',resolution:'stored',producer:{jobId:'child',taskOrdinal:8,name:'original.json'}},{alias:'outside',resolution:'external'}];
- await page.route('**/conversation?*',r=>r.fulfill({json:{tenant_id:'demo',job_id:'job',entries:[entry],merges,events:[{entry_id:'one',kind:'request_generation',ordinal:1},{entry_id:'merge',kind:'merge_completion',ordinal:2},{entry_id:'one',kind:'response_acceptance',ordinal:3}],snapshot_token:'frozen',completeness:'complete',publication_coverage:'recorded',activity:{availability:'available',value:{...jobIdentity,tenant_id:'demo',job_id:'job',status:'COMPLETED',store:'ARCHIVED',completion_status:'success'}},final_documents:{availability:'available',value:{job_id:'job',attempt_ordinal:9,state:'present',manifest_id:'manifest-one',documents:files}}}}));
+ const result = {type:'result/v1',summary:'The report and supporting data are ready.',documents:[{document_id:'report.md',title:'Verification report'},{document_id:'data.json'}]};
+ await page.route('**/conversation?*',route=>route.fulfill({json:{
+   ...terminalConversation({job_id:'job',attempt_ordinal:9,state:'present',manifest_id:'manifest-one',documents:files,result}),
+   entries:[entry],merges,events:[{entry_id:'one',kind:'request_generation',ordinal:1},{entry_id:'merge',kind:'merge_completion',ordinal:2},{entry_id:'one',kind:'response_acceptance',ordinal:3}],snapshot_token:'frozen',publication_coverage:'recorded',
+ }}));
  const forbidden:string[]=[];
  page.on('request',request=>{if(request.url().includes('/conversation/final-documents'))forbidden.push(request.url());});
  const reads:string[]=[];
@@ -737,7 +787,11 @@ for(const width of [1280,390]) test(`CV-002 CV-020 CV-022 terminal publications 
  await expect(page.locator('.inbox-history-message > summary').filter({has:page.locator('.thread-message-sender').getByText('Publication', { exact:true })})).toHaveCount(1);
  await expandHistory(page);
  await expect(page.getByLabel('Verified publication')).toContainText('Add conversation publication cards');
- const link=page.getByRole('link',{name:'report.md',exact:true});await link.click();
+ const completion=page.getByRole('region',{name:'Job completion'});
+ await expect(completion.getByText(result.summary)).toBeVisible();
+ await expect(completion.getByRole('link')).toHaveText(['Verification report','data.json']);
+ await expect(completion.getByText('outside',{exact:false})).toHaveCount(0);
+ const link=completion.getByRole('link',{name:'Verification report',exact:true});await link.click();
  const dialog=page.getByRole('dialog');await expect(dialog.getByRole('heading',{name:'Returned report'})).toBeVisible();
  await dialog.getByRole('link',{name:'Data',exact:true}).click();
  await expect(dialog.getByLabel('Formatted JSON')).toContainText('"retained": true');
@@ -751,7 +805,7 @@ for(const width of [1280,390]) test(`CV-002 CV-020 CV-022 terminal publications 
 
 function terminalConversation(manifest:any) {
  return {tenant_id:'demo',job_id:'job',entries:[],snapshot_token:'s',completeness:'complete',
- activity:{availability:'available',value:{...jobIdentity,tenant_id:'demo',job_id:'job',status:'COMPLETED',store:'ARCHIVED',completion_status:'success'}},
+ activity:{availability:'available',attempt_ordinal:manifest.attempt_ordinal,value:{...jobIdentity,tenant_id:'demo',job_id:'job',status:'COMPLETED',store:'ARCHIVED',completion_status:'success'}},
  final_documents:{availability:'available',value:manifest}};
 }
 for(const status of [403,404,410,413]) test(`CV-021 CV-023 returned member ${status} leaves siblings usable`,async({page})=>{

@@ -69,7 +69,19 @@ func TestConversationSQLiteReopening(t *testing.T) {
 				return nil, e
 			}
 		}
-		return jobdb.NewTaskDataOrPanic(nil), nil
+		output := map[string]any{
+			"summary": "Legacy summary must not take precedence",
+			"result": conversationResult{Type: "result/v1", Summary: "The terminal report.", Documents: []resultDocument{
+				{DocumentID: "review/options.md", Title: "Installation options"},
+				{DocumentID: "checks/clean-install.txt"},
+			}},
+			"artifact_refs": map[string]artifacts.Ref{
+				"review/options.md":        {Kind: artifacts.RefKindAttached, Name: "options.md"},
+				"checks/clean-install.txt": {Kind: artifacts.RefKindAttached, Name: "install.txt"},
+				"unlisted.txt":             {Kind: artifacts.RefKindAttached, Name: "unlisted.txt"},
+			},
+		}
+		return jobdb.NewTaskData(output, jobdb.NewArtifactFromBytes("options.md", []byte("# Options\n\nWorking recipe.")), jobdb.NewArtifactFromBytes("install.txt", []byte("clean install log")), jobdb.NewArtifactFromBytes("unlisted.txt", []byte("unlisted export")))
 	}}
 	policy := jobdb.DefaultRunPolicy()
 	policy.Retry.MaximumAttempts = 1
@@ -285,6 +297,39 @@ func TestConversationSQLiteReopening(t *testing.T) {
 	require.NoError(t, err)
 	run(handle.JobKey)
 	checkThread(nil, 2)
+	threadServer, _, _, _ := newThreadServer()
+	terminal := httptest.NewRecorder()
+	threadServer.handleThreadConversation(terminal, withHistoryVars(httptest.NewRequest("GET", "/conversation?thread=true", nil).WithContext(ctx), "tenant", "job"))
+	require.Equal(t, http.StatusOK, terminal.Code, terminal.Body.String())
+	var completed struct {
+		Entries        []conversationEntry
+		CurrentInput   *input.UserInputDetails `json:"current_input"`
+		Activity       conversationSection
+		FinalDocuments struct {
+			Value struct {
+				story.FinalDocuments
+				ManifestID string `json:"manifest_id"`
+				Result     conversationResult
+			}
+		} `json:"final_documents"`
+	}
+	require.NoError(t, json.Unmarshal(terminal.Body.Bytes(), &completed))
+	require.Nil(t, completed.CurrentInput)
+	require.Len(t, completed.Entries, 2)
+	require.Equal(t, "answered", completed.Entries[0].State)
+	final := completed.FinalDocuments.Value
+	require.NotNil(t, final.AttemptOrdinal)
+	require.Equal(t, final.AttemptOrdinal, completed.Activity.AttemptOrdinal)
+	require.Equal(t, "The terminal report.", final.Result.Summary)
+	require.Equal(t, []resultDocument{{DocumentID: "review/options.md", Title: "Installation options"}, {DocumentID: "checks/clean-install.txt"}}, final.Result.Documents)
+	require.Len(t, final.Documents, 3)
+	for _, file := range []struct{ alias, body string }{{"review/options.md", "# Options\n\nWorking recipe."}, {"checks/clean-install.txt", "clean install log"}} {
+		response := httptest.NewRecorder()
+		query := url.Values{"manifest_id": {final.ManifestID}, "alias": {file.alias}}
+		threadServer.handleFinalDocument(response, withHistoryVars(httptest.NewRequest("GET", "/final-documents/document?"+query.Encode(), nil).WithContext(ctx), "tenant", "job"))
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		require.Equal(t, file.body, response.Body.String())
+	}
 	require.Equal(t, "first original document", read("tenant", memberQuery, 200))
 	var continued input.JobInputStoryPage
 	require.NoError(t, json.Unmarshal([]byte(read("tenant", "?page_size=1&page_token="+url.QueryEscape(paged.NextPageToken), 200)), &continued))
