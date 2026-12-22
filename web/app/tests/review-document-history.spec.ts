@@ -206,7 +206,7 @@ test('H34 missing document corrects once and stale or duplicate links require de
     await page.goto(invalid);
     await expect(page.getByRole('button', { name: 'Open current review' })).toBeVisible();
     const selectedURL = new URL(page.url());
-    expect(selectedURL.pathname).toBe('/project/history/jobs/one/story');
+    expect(selectedURL.pathname).toBe('/project/history/jobs/one');
     expect(selectedURL.searchParams.get('input')).toBe('1');
     selectedURL.searchParams.delete('input');
     expect(selectedURL.search).toBe(new URL(invalid, page.url()).search);

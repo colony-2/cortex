@@ -44,7 +44,7 @@ async function fixtures(page: Page) {
   return { requests, mutations, setJob: (status:string) => { currentJob={...currentJob,status}; }, setClear: (fn:typeof clearRespond) => {clearRespond=fn;}, setDetail: (fn:typeof detailRespond) => {detailRespond=fn;}, resetDetail: () => {detailRespond=defaultDetail;}, setResponder: (fn:typeof respond) => { respond=fn; } };
 }
 async function surface(page:Page, which:'story'|'detail') {
-  await page.goto(which==='story' ? '/project/tenant/jobs/job/story' : '/project/tenant/jobs');
+  await page.goto(which==='story' ? '/project/tenant/jobs/job' : '/project/tenant/jobs');
   if(which==='detail') {
     await page.getByRole('link',{name:'platform: Inspect lease history',exact:true}).click();
   }
@@ -52,7 +52,7 @@ async function surface(page:Page, which:'story'|'detail') {
 }
 test('automatic status checks keep the lease timeline heading in place', async ({page}) => {
   const fixture = await fixtures(page);
-  await page.goto('/project/tenant/jobs/job/story?tab=runtime');
+  await page.goto('/project/tenant/jobs/job?tab=runtime');
   await expect(page.getByRole('heading',{name:job.title})).toBeVisible();
   const heading = pane(page).getByRole('heading',{name:'Lease timeline'});
   await expect(heading).toBeVisible();
@@ -187,7 +187,7 @@ test('navigation cancels the pending read and the destination starts closed',asy
   await timeline(page).click(); await expect(pane(page).getByRole('status')).toBeVisible();
   const canceled=page.waitForEvent('requestfailed',req=>req.url().includes('/events'));
   await page.getByRole('link',{name:'Back to inbox',exact:true}).click(); await canceled; release();
-  await page.goto('/project/tenant/jobs/job/story'); await expect(timeline(page)).toHaveAttribute('aria-selected','false');
+  await page.goto('/project/tenant/jobs/job'); await expect(timeline(page)).toHaveAttribute('aria-selected','false');
   expect(fixture.requests).toHaveLength(1);
 });
 
@@ -273,7 +273,7 @@ test('follows a lease to its Pulse provider, log and job-filtered launches', asy
   });
   await page.route('**/api/projects/tenant/runner-launches?**', route =>
     route.fulfill({json: {events: [leaseEvent('2', {workerId: 'old-launch', eventType: 'lease_acquired'})]}}));
-  await page.goto('/project/tenant/jobs/job/story?tab=leases');
+  await page.goto('/project/tenant/jobs/job?tab=leases');
   const execution = page.getByRole('tabpanel', {name: 'Execution'});
   await expect(execution.getByText('Last recorded launch ID')).toHaveCount(0);
   await expect(execution.getByRole('link', {name: 'launch-1'})).toHaveAttribute('href', /\/runners\/launches\/launch-1/);
@@ -292,11 +292,11 @@ test('follows a lease to its Pulse provider, log and job-filtered launches', asy
   await expect(page.getByRole('article')).toContainText('metal');
   await page.getByRole('navigation', {name: 'Runner navigation'}).getByRole('link', {name: 'Instances', exact: true}).click();
   await expect(page.getByRole('columnheader',{name:/Status/}).locator('.ant-table-filter-trigger')).toHaveClass(/active/);
-  await expect(page.getByRole('link',{name:'job',exact:true})).toHaveAttribute('href','/project/tenant/jobs/job/story');
+  await expect(page.getByRole('link',{name:'job',exact:true})).toHaveAttribute('href','/project/tenant/jobs/job');
   await page.getByRole('link',{name:'View log for launch-1'}).click();
   await expect(page).toHaveURL(/launches\/launch-1\/logs\?provider=mac$/);
   await expect(page.locator('pre.runner-log')).toHaveText('ready');
-  await page.goto('/project/tenant/jobs/job/story?tab=leases');
+  await page.goto('/project/tenant/jobs/job?tab=leases');
   await pane(page).getByRole('link', {name: 'All launches for this job'}).click();
   await expect(page.getByRole('columnheader',{name:/Job ID/}).locator('.ant-table-filter-trigger')).toHaveClass(/active/);
   await expect(page.getByRole('table')).toContainText('old-launch');
@@ -322,7 +322,7 @@ test('instance column controls sort, filter and restore the list from the URL', 
   const launch = table.getByRole('link',{name:'launch-a-0123456789',exact:true});
   await expect(launch).toHaveText('launch-a-0…');
   await expect(launch).toHaveAttribute('href', /launches\/launch-a-0123456789\?provider=linux$/);
-  await expect(table.getByRole('link',{name:'job-b',exact:true})).toHaveAttribute('href','/project/other/jobs/job-b/story');
+  await expect(table.getByRole('link',{name:'job-b',exact:true})).toHaveAttribute('href','/project/other/jobs/job-b');
   await table.getByRole('columnheader',{name:/Launch ID/}).getByText('Launch ID',{exact:true}).click();
   await expect(rows.first()).toContainText('launch-a');
   await table.getByRole('columnheader',{name:/Provider/}).getByRole('button').click();
@@ -365,7 +365,7 @@ test('lease count filters and acquisition-time sorting operate on grouped leases
     leaseEvent('r1',{leaseId:'beta',workerId:'beta'}),
     acquired('beta','2026-11-08T00:00:00Z'),acquired('alpha','2026-11-07T00:00:00Z'),
   ]}}));
-  await page.goto('/project/tenant/jobs/job/story?tab=leases');
+  await page.goto('/project/tenant/jobs/job?tab=leases');
   const table=pane(page).getByRole('table',{name:'Recorded leases'});
   const rows=table.locator('tr.ant-table-row');
   await expect(rows).toHaveCount(2);

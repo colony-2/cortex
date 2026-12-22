@@ -83,7 +83,6 @@ const related=(page:Page)=>page.getByRole('region',{name:'Related jobs'});
 const disclosure=(page:Page)=>related(page).locator('details');
 async function selectStoryTab(page: Page, name: string) {
   const location = new URL(page.url());
-  if (!location.pathname.endsWith('/story')) return;
   const tab = page.getByRole('tab', { name, exact: true });
   const dialog = page.getByRole('dialog', { name: 'Job relationships', exact: true });
   if (name !== 'Graph' && await dialog.isVisible()) {
@@ -128,10 +127,10 @@ test.beforeEach(async({page,baseURL})=>fixtures(page,baseURL!));
 
 test('REL-001,010,011,012,030,033,038 story links navigate to correct identities and preserve story inspection',async({page})=>{
   await page.setViewportSize({width:1440,height:1000});
-  await page.goto('/project/demo/jobs/evidence-105/story');
+  await page.goto('/project/demo/jobs/evidence-105');
   await initiallyVisible(page);
   await capture(page,'story-desktop-direct.png');
-  await expect(related(page).getByRole('link',{name:'Job · release-104',exact:true})).toHaveAttribute('href','/project/other/jobs/release-104/story');
+  await expect(related(page).getByRole('link',{name:'Job · release-104',exact:true})).toHaveAttribute('href','/project/other/jobs/release-104');
   await expect(related(page).locator('a[href*="/goals/"]')).toHaveCount(0);
   await expect(related(page).getByRole('link',{name:'Job · Check API compatibility'})).toBeVisible();
   expect(inspections).toEqual(['evidence-105']);
@@ -144,7 +143,7 @@ test('REL-001,010,011,012,030,033,038 story links navigate to correct identities
   expect(inspections).toEqual(['evidence-105']);
   await capture(page,'story-desktop-restored.png');
   await related(page).getByRole('link',{name:'Job · Check API compatibility'}).click();
-  await expect(page).toHaveURL(/\/jobs\/check-api-106\/story/);
+  await expect(page).toHaveURL(/\/jobs\/check-api-106(?:[?#]|$)/);
   await expect(page.getByRole('heading',{name:'Check API compatibility'})).toBeVisible();
   await expect(page.getByRole('link',{name:'Back to inbox',exact:true})).toHaveAttribute('href','/project/demo/jobs');
   await openFresh(page);
@@ -153,7 +152,7 @@ test('REL-001,010,011,012,030,033,038 story links navigate to correct identities
   await page.goBack(); // Return to the parent job.
   await openFresh(page);
   await related(page).getByRole('link',{name:'Job · release-104',exact:true}).click();
-  await expect(page).toHaveURL(/\/project\/other\/jobs\/release-104\/story/);
+  await expect(page).toHaveURL(/\/other\/jobs\/release-104(?:[?#]|$)/);
   await expect(page.getByText(/Job not found/).first()).toBeVisible();
 });
 
@@ -161,7 +160,7 @@ test('REL-001,030,031,032,033,038 thread review remains usable through child fai
   pendingReview = true;
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/project/demo/reviews/evidence-105');
-  await expect(page).toHaveURL(/\/jobs\/evidence-105\/story\?/);
+  await expect(page).toHaveURL(/\/jobs\/evidence-105\?/);
   const document = page.getByText('API checks passed. Navigation evidence is ready.', { exact: true }).first();
   await expect(document).toBeVisible();
   await initiallyVisible(page);
@@ -186,7 +185,7 @@ for (const width of [1440, 390, 320]) test(`REL-034/D3,035,036,040,041,042 relat
   long = true;
   await page.setViewportSize({ width, height: 1000 });
   await page.goto('/project/demo/reviews/evidence-105');
-  await expect(page).toHaveURL(/\/jobs\/evidence-105\/story\?/);
+  await expect(page).toHaveURL(/\/jobs\/evidence-105\?/);
   await initiallyVisible(page);
   const link = related(page).getByRole('link', { name: 'Job · release-104', exact: true });
   await expect(link).toBeVisible();
@@ -211,7 +210,7 @@ for (const width of [1440, 390, 320]) test(`REL-034/D3,035,036,040,041,042 relat
 
 for(const width of [1440,390,320]) test(`REL-040,041,042 story direct content and reload ${width}`,async({page})=>{
   await page.setViewportSize({width,height:1000});
-  await page.goto('/project/demo/jobs/evidence-105/story');
+  await page.goto('/project/demo/jobs/evidence-105');
   await initiallyVisible(page);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
   const requests=childRequests;
@@ -231,7 +230,7 @@ test('opening and refreshing related jobs only fetches child relationships', asy
     const url = new URL(request.url());
     if (url.pathname.endsWith('/jobs') && url.searchParams.has('goal')) goalReads.push(url.href);
   });
-  await page.goto('/project/demo/jobs/evidence-105/story?tab=dag');
+  await page.goto('/project/demo/jobs/evidence-105?tab=dag');
   await initiallyVisible(page);
   await related(page).getByRole('button', {name:'Refresh relationships'}).click();
   await expect(related(page).getByText('3 child jobs shown')).toBeVisible();

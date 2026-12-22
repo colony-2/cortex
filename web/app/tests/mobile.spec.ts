@@ -120,7 +120,7 @@ test.describe('native browser zoom',()=>{
       const confirm=dialog.getByRole('button',{name:'Send',exact:true});await confirm.scrollIntoViewIfNeeded();await expect(confirm).toBeInViewport({ratio:1});await noOverflow(page);
       await dialog.getByRole('button',{name:'Close composer'}).click();await expect(trigger).toBeFocused();
     }
-    await page.goto('/project/phone/jobs/one/story');
+    await page.goto('/project/phone/jobs/one');
     const restart=await storyAction(page,'Restart');await restart.click();
     const dialog=page.getByRole('dialog');await expect(dialog.getByRole('combobox',{name:'Restart point'})).toBeVisible();
     await captureNativeZoom(page,info.outputPath('native-200-restart.png'));
@@ -131,7 +131,7 @@ test.describe('native browser zoom',()=>{
 
 for(const width of [320,390,768,1440]) test(`ENV exact-job tab retains full requirements through failed Trace at ${width}px`,async({page},info)=>{
   await page.setViewportSize({width,height:1000});const reads=await routeEnvironment(page);
-  await page.goto('/project/env/jobs/long/story?tab=env');
+  await page.goto('/project/env/jobs/long?tab=env');
   await expect(page).toHaveTitle('cortex: Environment');
   await expect(page.getByRole('tab',{name:'Execution',exact:true})).toHaveAttribute('aria-selected','true');
   await expect(page.getByText(longBase,{exact:true})).toBeVisible();
@@ -145,7 +145,7 @@ for(const width of [320,390,768,1440]) test(`ENV exact-job tab retains full requ
 });
 test('phone story stacks panels, provides selected details access, and preserves node selection on resize', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/project/phone/jobs/one/story');
+  await page.goto('/project/phone/jobs/one');
   await page.getByRole('tab', { name: 'Trace', exact: true }).click();
   const tree = page.getByRole('region', { name: 'Execution story tree' });
   await expect(tree).toBeVisible();
@@ -184,7 +184,7 @@ for (const width of [320, 390]) {
     await page.route('**/jobs/one/tasks/1/artifacts/a', route => {
       return route.fulfill({ contentType: 'text/plain', body: 'Artifact body' });
     });
-    await page.goto('/project/phone/jobs/one/story');
+    await page.goto('/project/phone/jobs/one');
   await page.getByRole('tab', { name: 'Trace', exact: true }).click();
     // Select by accessible action names, independently of their CSS treatment.
     const overview = page.getByRole('link', { name: 'Back to inbox', exact: true });

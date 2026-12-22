@@ -1,9 +1,8 @@
+import { jobThreadPath } from '../utils/jobThreadPath';
 import { Link } from 'react-router-dom';
 import { Space, Typography } from 'antd';
 import type { RecipeJob, RecipeJobSummary } from '@colony2/shared/types';
 import { reviewThreadPath } from '../utils/reviewDocumentLocation';
-
-export const jobPath = (tenant: string, job: string) => `/project/${encodeURIComponent(tenant)}/jobs/${encodeURIComponent(job)}/story`;
 
 export default function JobWaitLinks({ job, projectId, details }: { job: RecipeJobSummary; projectId: string; details?: RecipeJob }) {
   if (job.store !== 'ACTIVE') return null;
@@ -14,11 +13,11 @@ export default function JobWaitLinks({ job, projectId, details }: { job: RecipeJ
     ? details.blocking_wait.dependencies.flatMap(({state, target}) => state === 'PENDING' && target.jobId && !target.goalId ? [target.jobId] : []) : [];
   if (dependencies.length) return <Space wrap size="small">
     <Typography.Text type="secondary">Waiting for</Typography.Text>
-    {dependencies.map((id, index) => <Link className="compact-touch-link" key={`${index}:${id}`} to={jobPath(projectId, id)}>Execution{dependencies.length > 1 ? ` ${index + 1}` : ''}</Link>)}
+    {dependencies.map((id, index) => <Link className="compact-touch-link" key={`${index}:${id}`} to={jobThreadPath(projectId, id)}>Execution{dependencies.length > 1 ? ` ${index + 1}` : ''}</Link>)}
   </Space>;
   if (!details?.blocking_wait && job.status === 'PENDING_JOBS' && job.wait_for?.length) return <Space wrap>
     <Typography.Text type="secondary">Waiting for</Typography.Text>
-    {job.wait_for.map((id, index) => <Link className="compact-touch-link" key={`${index}:${id}`} to={jobPath(projectId, id)}>Execution{job.wait_for!.length > 1 ? ` ${index + 1}` : ''}</Link>)}
+    {job.wait_for.map((id, index) => <Link className="compact-touch-link" key={`${index}:${id}`} to={jobThreadPath(projectId, id)}>Execution{job.wait_for!.length > 1 ? ` ${index + 1}` : ''}</Link>)}
   </Space>;
   if (details?.blocking_wait?.dependencies.some(item => item.target.goalId)) return null;
   if (job.blocking_wait_summary || job.status === 'PENDING_JOBS') {

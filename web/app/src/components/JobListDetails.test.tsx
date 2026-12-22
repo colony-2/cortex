@@ -35,7 +35,7 @@ it.each([
   expect(raw).not.toMatch(/other_goal_ids|summary-stale|inspection-stale/);
   expect(JSON.parse(raw).goal_id).toBe('primary-H');
   expect(JSON.stringify({ summary, inspection })).toBe(before);
-  expect(new URL(screen.getByRole('link', { name: 'View parent execution' }).getAttribute('href')!, 'http://localhost').pathname).toBe('/project/tenant/jobs/recorded-parent/story');
+  expect(new URL(screen.getByRole('link', { name: 'View parent execution' }).getAttribute('href')!, 'http://localhost').pathname).toBe('/project/tenant/jobs/recorded-parent');
   if (inspection) {
     expect(raw).not.toContain('historical-G');
     expect(screen.queryByRole('link', { name: 'View goal' })).toBeNull();
@@ -47,7 +47,7 @@ it('keeps job dependencies visible in a mixed wait', () => {
   const jobDependency = { target: { jobId: 'producer' }, condition: 'success', state: 'PENDING' };
   const inspection = { ...job, blocking_wait: { ...wait, state: 'PENDING', dependencies: [...wait.dependencies, jobDependency] } };
   render(<MemoryRouter><JobListDetails job={job} inspection={inspection} projectId="tenant" /></MemoryRouter>);
-  expect(screen.getByRole('link', { name: 'Execution', exact: true })).toHaveAttribute('href', '/project/tenant/jobs/producer/story');
+  expect(screen.getByRole('link', { name: 'Execution', exact: true })).toHaveAttribute('href', '/project/tenant/jobs/producer');
   const raw = screen.getByText('All job data').closest('details')!.querySelector('pre')!.textContent!;
   expect(JSON.parse(raw).blocking_wait.dependencies).toEqual([jobDependency]);
 });
@@ -60,8 +60,8 @@ it('ENV-18 keeps each attempt’s requirements and encoded Execution link separa
   </MemoryRouter>);
   const first = new URL(screen.getByRole('link', { name: 'req: macOS' }).getAttribute('href')!, 'http://localhost');
   const second = new URL(screen.getByRole('link', { name: 'req: linux' }).getAttribute('href')!, 'http://localhost');
-  expect(first.pathname).toBe('/project/tenant%2F%E9%9B%AA/jobs/one%2F%E9%9B%AA/story');
-  expect(second.pathname).toBe('/project/tenant%2F%E9%9B%AA/jobs/two/story');
+  expect(first.pathname).toBe('/project/tenant%2F%E9%9B%AA/jobs/one%2F%E9%9B%AA');
+  expect(second.pathname).toBe('/project/tenant%2F%E9%9B%AA/jobs/two');
   expect(first.searchParams.get('tab')).toBe('runtime'); expect(first.searchParams.get('status')).toBe('READY');
   expect(first.searchParams.get('cellId')).toBe('cell-platform');
   expect(first.searchParams.has('requestId')).toBe(false); expect(first.searchParams.has('occurrenceId')).toBe(false);

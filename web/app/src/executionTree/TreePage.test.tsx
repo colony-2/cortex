@@ -289,7 +289,7 @@ it.each(['recipe','generic'])('DU01–07 complete %s wait target cards and detai
  fireEvent.click(within(screen.getByRole('region',{name:'Waits for'})).getAllByRole('button',{name:'Select target'})[0]);expect(screen.getByRole('button',{name:'Prepare dependency 雪 · worker'})).toBeInTheDocument();
  const pane=screen.getByRole('complementary',{name:'Selected job details'});
  expect(pane).toHaveTextContent('Waiting job: consumer');expect(pane).toHaveTextContent('Full prompt');expect(pane).toHaveTextContent('<script>literal</script>');expect(pane).toHaveTextContent('attribution');expect(pane).toHaveTextContent('outside');expect(pane).toHaveTextContent('No unresolved job waits');
- expect(within(pane).getByRole('button',{name:'Cancel job'})).toBeEnabled();expect(within(pane).getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/t/jobs/independent/story');
+ expect(within(pane).getByRole('button',{name:'Cancel job'})).toBeEnabled();expect(within(pane).getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/t/jobs/independent');
  expect(within(pane).queryByRole('link',{name:'Goal overview'})).toBeNull();
  expect(document.querySelectorAll('aside script')).toHaveLength(0);expect(document.querySelectorAll('.tree-card')).toHaveLength(2);
  await act(async()=>{});expect(vi.mocked(getTreeNode).mock.calls.length).toBe(reads);expect(vi.mocked(getTreeWaits).mock.calls.length).toBe(waitReads);

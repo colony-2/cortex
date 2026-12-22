@@ -1,3 +1,4 @@
+import { jobThreadPath } from '../utils/jobThreadPath';
 import { Alert, Button, Descriptions, Table, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { dateColumn, textColumn } from '../components/tableColumns';
@@ -12,7 +13,7 @@ import {
   type JobLeaseEvent,
 } from '@colony2/shared';
 import { displayTime, duration, elapsedMinutes, providerNames, usePages, useRead } from './data';
-import { jobStoryPath, launchPath, providerPath } from './paths';
+import { launchPath, providerPath } from './paths';
 import LaunchLog from './LaunchLog';
 import { PartialErrors, ReadState } from './ReadState';
 
@@ -110,7 +111,7 @@ function Details({ instance, tenant }: { instance: NamedInstance; tenant: string
         {
           label: 'Job ID',
           children: (
-            <Link to={jobStoryPath(instance.job.tenant_id, instance.job.job_id)}>{instance.job.job_id}</Link>
+            <Link to={jobThreadPath(instance.job.tenant_id, instance.job.job_id)}>{instance.job.job_id}</Link>
           ),
         },
         { label: 'Tenant', children: instance.job.tenant_id },
@@ -134,7 +135,7 @@ function RecordedLeases({ tenant, launch, jobId }: { tenant: string; launch: str
     {
       ...textColumn<JobLeaseEvent>('Job ID', 'job', (r) => r.jobKey.jobId),
       render: (_, r) => (
-        <Link to={jobStoryPath(r.jobKey.tenantId, r.jobKey.jobId) + '?tab=runtime'}>{r.jobKey.jobId}</Link>
+        <Link to={jobThreadPath(r.jobKey.tenantId, r.jobKey.jobId) + '?tab=runtime'}>{r.jobKey.jobId}</Link>
       ),
     },
     textColumn<JobLeaseEvent>('Cell', 'cell', (r) => r.cell),

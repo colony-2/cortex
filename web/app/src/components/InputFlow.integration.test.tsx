@@ -194,11 +194,11 @@ describe('Input Flow - Complete E2E Integration', () => {
 
     // Step 5-6: Render story page with form
     const { container } = render(
-      <MemoryRouter initialEntries={[`/project/${projectId}/jobs/${jobId}/story?input=1`]}>
+      <MemoryRouter initialEntries={[`/project/${projectId}/jobs/${jobId}?input=1`]}>
         <InputActivityProvider>
           <Routes>
             <Route
-              path="/project/:projectId/jobs/:jobId/story"
+              path="/project/:projectId/jobs/:jobId"
               element={<JobStoryPage projectId={projectId} />}
             />
           </Routes>

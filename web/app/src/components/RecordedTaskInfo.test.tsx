@@ -84,8 +84,8 @@ it('shows launched child links and the requested recipe', () => {
   expect(screen.getByText('Start child jobs')).toBeVisible();
   expect(fact('Recipe')).toHaveTextContent('build');
   expect(fact('Child jobs')).toHaveTextContent('child-1 — test');
-  expect(screen.getByRole('link', { name: 'child-1' })).toHaveAttribute('href', '/project/my%20project/jobs/child-1/story');
-  expect(screen.getByRole('link', { name: 'child-2' })).toHaveAttribute('href', '/project/other%20project/jobs/child-2/story');
+  expect(screen.getByRole('link', { name: 'child-1' })).toHaveAttribute('href', '/project/my%20project/jobs/child-1');
+  expect(screen.getByRole('link', { name: 'child-2' })).toHaveAttribute('href', '/project/other%20project/jobs/child-2');
 });
 
 it('distinguishes the requested child and the child that returned a wait result', () => {
@@ -102,14 +102,14 @@ it('distinguishes the requested child and the child that returned a wait result'
 it('shows the recorded wait target when the child result is not yet available', () => {
   info({ title: 'recipe.await_result_soft:inspect', status: 'running', input: { target: { job: 'pending-child' }, wait: { condition: 'complete' } } });
   expect(fact('Task status')).toHaveTextContent('Running');
-  expect(screen.getByRole('link', { name: 'pending-child' })).toHaveAttribute('href', '/project/my%20project/jobs/pending-child/story');
+  expect(screen.getByRole('link', { name: 'pending-child' })).toHaveAttribute('href', '/project/my%20project/jobs/pending-child');
   expect(screen.queryByRole('columnheader', { name: 'Child status' })).not.toBeInTheDocument();
 });
 
 it('shows the child result link without dumping the result payload', () => {
   info({ title: 'recipe.get_result:get', output: { result: { job: 'child' }, outputs: { arbitrary: 'raw result' } } });
   expect(screen.getByText('Read child results')).toBeVisible();
-  expect(screen.getByRole('link', { name: 'child' })).toHaveAttribute('href', '/project/my%20project/jobs/child/story');
+  expect(screen.getByRole('link', { name: 'child' })).toHaveAttribute('href', '/project/my%20project/jobs/child');
   expect(screen.queryByText('raw result')).not.toBeInTheDocument();
 });
 
@@ -119,7 +119,7 @@ it('shows the native launch branch, job link, and recorded launch status', () =>
   expect(fact('Branch')).toHaveTextContent('ubuntu-amd64');
   expect(fact('Task status')).toHaveTextContent('Succeeded');
   expect(fact('Launch status')).toHaveTextContent('started');
-  expect(screen.getByRole('link', { name: 'ubuntu-child' })).toHaveAttribute('href', '/project/my%20project/jobs/ubuntu-child/story');
+  expect(screen.getByRole('link', { name: 'ubuntu-child' })).toHaveAttribute('href', '/project/my%20project/jobs/ubuntu-child');
 });
 
 it('does not guess a missing branch or job ID for a rejected launch', () => {
@@ -143,8 +143,8 @@ it('shows collected links and branch outcomes independently of the collect task 
   expect(fact('Branches')).toHaveTextContent('ubuntu-amd64ubuntu-childChild status: failed');
   expect(fact('Branches')).toHaveTextContent('ubuntu-arm64Child job not recordedChild status: skipped');
   expect(fact('Branches')).toHaveTextContent('customcustom-childChild status: Not recorded');
-  expect(screen.getByRole('link', { name: 'mac-child' })).toHaveAttribute('href', '/project/my%20project/jobs/mac-child/story');
-  expect(screen.getByRole('link', { name: 'ubuntu-child' })).toHaveAttribute('href', '/project/my%20project/jobs/ubuntu-child/story');
+  expect(screen.getByRole('link', { name: 'mac-child' })).toHaveAttribute('href', '/project/my%20project/jobs/mac-child');
+  expect(screen.getByRole('link', { name: 'ubuntu-child' })).toHaveAttribute('href', '/project/my%20project/jobs/ubuntu-child');
   expect(screen.queryByText('raw payload')).not.toBeInTheDocument();
 });
 

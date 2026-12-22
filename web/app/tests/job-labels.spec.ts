@@ -172,7 +172,7 @@ for (const {name, width, height} of [{name: 'desktop', width: 1440, height: 900}
         thread.labels = [...thread.labels, {key: edit.key, value: edit.value, color: edit.color, version: '1'}];
         return route.fulfill({json: {status: 'present', version: '1'}});
       });
-      await page.goto('/project/tenant/jobs/thread-0/story');
+      await page.goto('/project/tenant/jobs/thread-0');
       const header = page.getByTestId('job-story-header');
       const panel = header.getByRole('region', {name: 'Thread labels'});
       const status = header.getByLabel('Job status');
@@ -259,7 +259,7 @@ test('a long final chip keeps its remove control and plus together at 320 px', a
   const long = {...label, key: 'context', value: 'long-unbroken-label'.repeat(13)};
   await mockThread(page, () => ({...rows[0], can_edit_labels: true, labels: [label, long]}));
   await page.setViewportSize({width: 320, height: 844});
-  await page.goto('/project/tenant/jobs/thread-0/story');
+  await page.goto('/project/tenant/jobs/thread-0');
   const panel = page.getByTestId('job-story-header').getByRole('region', {name: 'Thread labels'});
   const finalChip = panel.locator('.job-label-chip').last();
   const add = panel.getByRole('button', {name: 'Add label'});
@@ -279,7 +279,7 @@ for (const state of ['read-only empty', 'read-only labeled', 'unverified']) {
     const {rows, requests} = await fixture(page, baseURL!, 1);
     await mockThread(page, () => ({...rows[0], can_edit_labels: state === 'unverified',
       labels: state === 'read-only labeled' ? [label] : [], labels_projection: state === 'unverified' ? 'unknown' : 'projected'}));
-    await page.goto('/project/tenant/jobs/thread-0/story');
+    await page.goto('/project/tenant/jobs/thread-0');
     const panel = page.getByTestId('job-story-header').getByRole('region', {name: 'Thread labels'});
     await expect(panel.getByText(state === 'read-only empty' ? 'No labels' : state === 'read-only labeled' ? 'stage=needs-review' : 'Labels unavailable')).toBeVisible();
     await expect(panel.getByRole('button', {name: /add label|remove label/i})).toHaveCount(0);
@@ -320,7 +320,7 @@ test('thread uses recorded versions and refreshes after conflicts and receipts l
     return route.fulfill({json: {status: 'present', version: '5'}});
   });
   await page.setViewportSize({width: 1440, height: 900});
-  await page.goto('/project/tenant/jobs/thread-0/story');
+  await page.goto('/project/tenant/jobs/thread-0');
   const panel = page.getByRole('region', {name: 'Thread labels'});
   await expect(panel.getByText('stage=needs-review')).toBeVisible();
   await panel.getByRole('button', {name: 'Remove label stage'}).click();

@@ -5,7 +5,7 @@ import { useReviewJobMetadata } from '../hooks/useReviewJobMetadata';
 import { cellLabel } from '../utils/cellPresentation';
 import { jobStatus } from '../utils/jobStatus';
 import { jobTime } from './JobListDetails';
-import { jobPath } from './JobWaitLinks';
+import { jobThreadPath } from '../utils/jobThreadPath';
 
 export default function ReviewJobContext({ projectId, jobId, relationships = false, compact = false }: { projectId: string; jobId: string; relationships?: boolean; compact?: boolean }) {
   const { metadata, refresh } = useReviewJobMetadata(projectId, [jobId]);
@@ -25,7 +25,7 @@ export default function ReviewJobContext({ projectId, jobId, relationships = fal
     <Space direction="vertical" style={{ width: '100%' }}>
       <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} items={items} />
       <Space wrap>
-        <Link className="compact-touch-link" to={jobPath(projectId, jobId)}>Open execution</Link>
+        <Link className="compact-touch-link" to={jobThreadPath(projectId, jobId)}>Open execution</Link>
       </Space>
       <section aria-label="Job prompt" style={{ width: '100%' }}>
         <Typography.Title level={5}>Job prompt</Typography.Title>

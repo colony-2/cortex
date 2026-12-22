@@ -9,7 +9,7 @@ test.beforeEach(async ({page, context, baseURL}) => {
   await mockCells(page,['platform']);
   await page.route('**/jobs?*', route => route.fulfill({ json: { jobs: [] } }));
   await page.route('**/user-inputs/pending', r => r.fulfill({json:[{...jobIdentity,id:'one',client_payload_revision:1,request_id:'request'}]}));
-  await page.route('**/jobs/one', r => r.fulfill({json:{...jobIdentity, job_id:'one', status:'ACTIVE', prompt:'Review fixture'}}));
+  await page.route('**/api/projects/phone/jobs/one', r => r.fulfill({json:{...jobIdentity, job_id:'one', status:'ACTIVE', prompt:'Review fixture'}}));
   await page.route('**/jobs/one/conversation?*', r => r.fulfill({ json: {
     tenant_id: 'phone', job_id: 'one', entries: [], snapshot_token: 'snapshot', snapshot_revision: 1, completeness: 'complete',
   } }));

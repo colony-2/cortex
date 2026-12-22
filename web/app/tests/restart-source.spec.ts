@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const upstream = 'http://127.0.0.1:18086';
-const story = (job: string, tenant = 'c2') => `/project/${tenant}/jobs/${job}/story`;
+const story = (job: string, tenant = 'c2') => `/project/${tenant}/jobs/${job}`;
 const selected = 'restarted-review';
 const source = 'immediate-source';
 const linkName = 'Restart source';

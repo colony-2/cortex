@@ -27,7 +27,7 @@ test(`confirms cancellation and active archive, immediately archives cancelled j
   page.on('request', request => {
     if (['POST', 'DELETE'].includes(request.method())) mutations.push(new URL(request.url()).pathname);
   });
-  await page.goto(`/project/${tenant}/jobs/detail-job/story`);
+  await page.goto(`/project/${tenant}/jobs/detail-job`);
   await expect(page.getByRole('link', { name: 'Back to inbox' })).toHaveAttribute('href', `/project/${tenant}/jobs`);
   await (await storyAction(page, 'Cancel job')).click();
   let dialog = page.getByRole('dialog');
@@ -100,8 +100,8 @@ test(`confirms cancellation and active archive, immediately archives cancelled j
   await expect(page).toHaveURL(/inbox=archive/);
   for (const id of ['bulk-one','bulk-two']) await expect(page.getByRole('checkbox', { name: `Select job ${id}`, exact: true })).toBeVisible();
   await page.reload();
-  await page.locator('.inbox-job-link[href*="/jobs/bulk-one/story"]').click();
-  await expect(page).toHaveURL(/bulk-one\/story/);
+  await page.locator('.inbox-job-link[href*="/jobs/bulk-one"]').click();
+  await expect(page).toHaveURL(/bulk-one(?:[?#]|$)/);
   await page.getByRole('link', { name: 'Back to inbox' }).click();
   await expect(page).toHaveURL(/inbox=archive/);
   await page.getByRole('checkbox', { name: 'Select job bulk-one', exact: true }).check();
@@ -131,7 +131,7 @@ test(`confirms cancellation and active archive, immediately archives cancelled j
   expect(saved).toMatchObject({ status:'CANCELLED', completion_detail:archiveReason.trim() });
   await inboxFolder(page, 'Archive');
   await expect(page.getByRole('checkbox', { name:'Select job untouched', exact:true })).toBeVisible();
-  await page.locator('.inbox-job-link[href*="/jobs/untouched/story"]').click();
+  await page.locator('.inbox-job-link[href*="/jobs/untouched"]').click();
   await expect(page.getByRole('tabpanel', { name: 'Thread', exact: true })).toBeVisible();
   const completion = page.getByRole('region', { name: 'Job completion' });
   await expect(completion.getByText('Cancelled', { exact: true })).toBeVisible();
@@ -236,7 +236,7 @@ test('Compose submits a prompt-only job and retains inbox context through reload
   await expect(page).toHaveURL(inboxURL);
   await expect(search).toHaveValue('word84');
   const storyURL = new URL(inboxURL);
-  storyURL.pathname += `/${encodeURIComponent(job.job_id)}/story`;
+  storyURL.pathname = `/project/${encodeURIComponent(tenant)}/jobs/${encodeURIComponent(job.job_id)}`;
   const row = page.locator(`.inbox-job-link[href="${storyURL.pathname}${storyURL.search}"]`);
   await row.click();
   await expect(page).toHaveURL(storyURL.href);
@@ -408,7 +408,7 @@ test('Trace2 projects native recipe status from recorded history', async ({ page
 
   await context.addCookies([{ name: 'colony2:user:email', value: 'browser@example.com', url: baseURL! }]);
   const traceResponse = page.waitForResponse(response => new URL(response.url()).pathname === `${jobAPI}/recorded-trace`);
-  await page.goto(`/project/${tenant}/jobs/${jobId}/story?tab=trace2`);
+  await page.goto(`/project/${tenant}/jobs/${jobId}?tab=trace2`);
   const response = await traceResponse;
   expect(response.ok(), await response.text()).toBeTruthy();
   const { tasks } = await response.json();
@@ -471,7 +471,7 @@ test('exports persisted job chapters through the retained API without changing t
   const tenant = await createFixtureProject(request, fixtureProjectApiURL, 'chapters');
   await registerCell(request, tenant);
   const jobId = 'chapter-export';
-  const route = `/project/${tenant}/jobs/${jobId}/story`;
+  const route = `/project/${tenant}/jobs/${jobId}`;
   const submitted = await request.post(`/api/projects/${tenant}/jobs`, {
     data: { cell: 'platform', repo: 'github.com/cortex-test/platform', job_id: jobId, recipe: 'smoke', inputs: { message: '雪' } },
   });
@@ -560,7 +560,7 @@ test('wraps long job story context without overflowing its header', async ({ pag
     activity: { availability: 'available', value: job },
     final_documents: { availability: 'available', value: { job_id: 'layout-job', state: 'empty' } },
   } }));
-  await page.goto('/project/layout/jobs/layout-job/story');
+  await page.goto('/project/layout/jobs/layout-job');
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     const heading = page.getByRole('heading', { level: 3, name: title });
@@ -640,10 +640,10 @@ test('shows persisted prompt and failure on the production story through direct 
       expect(await region.evaluate(node => node.textContent)).toBe(renderedPrompt);
       await expect(page.getByText('Job details unavailable', { exact: true })).toHaveCount(0);
     };
-    await page.goto(`/project/${tenant}/jobs/${jobID}/story`);
+    await page.goto(`/project/${tenant}/jobs/${jobID}`);
     await assertContext();
     await page.goto(`/project/${tenant}/jobs`);
-    await page.locator(`.inbox-job-link[href*="/jobs/${jobID}/story"]`).click();
+    await page.locator(`.inbox-job-link[href*="/jobs/${jobID}"]`).click();
     await assertContext();
     expect(errors).toEqual([]);
   } finally {
@@ -692,8 +692,8 @@ test('registers an ordinary cell named root and composes its job on a phone', as
   await expect(composer).toHaveCount(0);
   await expect(page).toHaveURL(cellsURL);
   await inboxFolder(page, 'root');
-  await page.locator(`.inbox-job-link[href*="/jobs/${job.job_id}/story"]`).click();
-  await expect(page).toHaveURL(url => url.pathname === `/project/${tenant}/jobs/${job.job_id}/story`);
+  await page.locator(`.inbox-job-link[href*="/jobs/${job.job_id}"]`).click();
+  await expect(page).toHaveURL(url => url.pathname === `/project/${tenant}/jobs/${job.job_id}`);
   await expect(await originalRequest(page)).toContainText('Build a phone-friendly dashboard');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

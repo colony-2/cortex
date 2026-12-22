@@ -1,3 +1,4 @@
+import { jobThreadPath } from '../utils/jobThreadPath';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Typography } from 'antd';
 import { ArrowLeftOutlined } from '@ant-design/icons';
@@ -65,7 +66,7 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
     {!embedded && <header className="review-v2-heading">
       <div className="review-v2-heading-links">
         <Button type="text" size="small" icon={<ArrowLeftOutlined aria-hidden />} onClick={()=>navigate(reviewsPath)}>Back to Reviews</Button>
-        <a href={`/project/${encodeURIComponent(tenant)}/jobs/${encodeURIComponent(job)}/story`}>Job activity</a>
+        <a href={jobThreadPath(tenant, job)}>Job activity</a>
       </div>
       <Typography.Title level={4} className="review-v2-title">{request.title}</Typography.Title>
     </header>}

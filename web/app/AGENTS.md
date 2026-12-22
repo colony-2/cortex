@@ -42,7 +42,7 @@ Primary routes:
 - `/projects`
 - `/project/:projectId/`
 - `/project/:projectId/jobs`
-- `/project/:projectId/jobs/:jobId/story`
+- `/project/:projectId/jobs/:jobId` (short `/:projectId/jobs/:jobId` and legacy `/project/:projectId/jobs/:jobId/story` redirect here)
 - `/project/:projectId/jobs?inbox=reviews`
 - `/project/:projectId/cells`
 - `/project/:projectId/cells/:cellId`

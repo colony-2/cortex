@@ -10,8 +10,11 @@ const workaround = 'bash scripts/install-web-deps.sh && make web-embed && bash s
 for (const width of [1280, 390]) {
   test(`child submissions, waits, results and revocation at ${width}px`, async ({page}, info) => {
     await page.setViewportSize({width, height: 900});
+    const now = new Date('2026-12-21T00:00:00Z');
+    await page.clock.install({time:now});
+    await page.clock.pauseAt(new Date(now.getTime() + 1000));
     const child = {job_id:'child', title:'Validate release evidence'};
-    const href = '/project/demo/jobs/child/story';
+    const href = '/project/demo/jobs/child';
     const recorded = 'The release checks passed.\n\n  Keep this exact recorded message.  ';
     const fallback = 'The child completed successfully.';
     const submission = {...child, id:'submission', ordinal:2, kind:'submission'};
@@ -28,7 +31,8 @@ for (const width of [1280, 390]) {
       if (/\/(tree-node|tree-waits|tree-children|children)$/.test(path)) lookups.push(path);
     });
     await page.route(url => url.pathname === '/api/projects/demo/jobs/job', route => route.fulfill({json:details}));
-    await page.route('**/conversation?*', route => {
+    const conversationPath = '/api/projects/demo/jobs/job/conversation';
+    await page.route(url => url.pathname === conversationPath, route => {
       const since = new URL(route.request().url()).searchParams.get('since_snapshot');
       if (since === phase) return route.fulfill({status:204});
       if (phase === 'revoked' && since === 'completed') return route.fulfill({json:{...identity, thread_cursor:'revoked', child_activity_only:true, child_activity:{messages:[]}}});
@@ -41,30 +45,42 @@ for (const width of [1280, 390]) {
       return route.fulfill({json:{...identity, thread_cursor:phase, snapshot_token:phase, current_input:null, entries:[],
         activity:{availability:'available', value:activity}, child_activity:{messages}}});
     });
-    await page.goto('/project/demo/jobs/job/story');
+    const refreshFrom = async (cursor: string) => {
+      const response = page.waitForResponse(result => {
+        const url = new URL(result.url());
+        return url.pathname === conversationPath && url.searchParams.get('since_snapshot') === cursor && result.status() === 200;
+      });
+      await (await storyAction(page, 'Refresh')).click();
+      const update = await response;
+      expect(await update.finished()).toBeNull();
+    };
+    await page.goto('/project/demo/jobs/job');
     const thread = page.getByRole('region', {name:'Thread messages'});
     const message = (heading:string) => thread.locator('.inbox-history-message').filter({has:page.locator('.thread-child-heading').filter({hasText:heading})});
     const launch = thread.locator('.inbox-history-message').filter({has:page.locator('.thread-child-heading').filter({hasText:/^(Started|Awaiting) Child Job:/})});
     await expect(launch).toHaveCount(1);
     await expect(launch).toContainText('Awaiting Child Job: Validate release evidence');
+    await expect(launch.getByRole('link', {name:child.title})).toHaveAttribute('href', href);
     await expect(launch).toContainText('Awaiting result');
     await expect(message('Reviewed Child Job Result:')).toHaveCount(0);
     await expect(thread.getByRole('list', {name:'Jobs this thread is waiting for'})).toHaveCount(0);
     phase = 'gap';
-    const gap = page.waitForResponse(res => res.status() === 200 && new URL(res.url()).searchParams.get('since_snapshot') === 'waiting');
-    await (await storyAction(page, 'Refresh')).click();
-    await gap;
+    await refreshFrom('waiting');
+    await expect(page.getByTestId('job-story-header').getByLabel('Job status')).toHaveText('Running');
     await expect(launch).toHaveCount(1);
     await expect(launch).toContainText('Awaiting result');
     await expect(message('Reviewed Child Job Result:')).toHaveCount(0);
     phase = 'completed';
-    await (await storyAction(page, 'Refresh')).click();
+    await refreshFrom('gap');
     await expect(launch).toHaveCount(1);
     await expect(launch).toContainText('Started Child Job: Validate release evidence');
     await expect(launch.getByText('Wait completed', {exact:true})).toBeVisible();
-    await expandHistory(page);
     const reads = message('Reviewed Child Job Result:');
     await expect(reads).toHaveCount(2);
+    const earlierHistory = thread.locator('.inbox-history-middle');
+    await expect(earlierHistory).toHaveJSProperty('open', false);
+    await earlierHistory.locator(':scope > summary').click();
+    await expect(earlierHistory).toHaveJSProperty('open', true);
     for (const row of [launch, reads.nth(0), reads.nth(1)]) {
       await expect(row.getByRole('link', {name:child.title})).toHaveAttribute('href', href);
     }
@@ -72,14 +88,12 @@ for (const width of [1280, 390]) {
     expect(await recordedRead.locator('.thread-completion-text').textContent()).toBe(recorded);
     await expect(reads.filter({hasText:'Child completion'})).toContainText(fallback);
     const dependency = thread.getByRole('list', {name:'Jobs this thread is waiting for'}).getByRole('link', {name:'prerequisite'});
-    await expect(dependency).toHaveAttribute('href', '/project/demo/jobs/prerequisite/story');
+    await expect(dependency).toHaveAttribute('href', '/project/demo/jobs/prerequisite');
     const receiverLink = thread.getByRole('list', {name:'Jobs this thread is waiting for'}).getByRole('link', {name:'shared-release-receiver'});
-    await expect(receiverLink).toHaveAttribute('href', '/project/demo/jobs/shared-release-receiver/story');
+    await expect(receiverLink).toHaveAttribute('href', '/project/demo/jobs/shared-release-receiver');
     await page.screenshot({path:info.outputPath(`child-job-thread-${width === 390 ? 'mobile' : 'desktop'}.png`), fullPage:true, animations:'disabled'});
     phase = 'revoked';
-    const revoked = page.waitForResponse(res => res.status() === 200 && new URL(res.url()).searchParams.get('since_snapshot') === 'completed');
-    await (await storyAction(page, 'Refresh')).click();
-    await revoked;
+    await refreshFrom('completed');
     await expect(thread.getByText(child.title, {exact:true})).toHaveCount(0);
     await expect(thread.locator(`a[href="${href}"]`)).toHaveCount(0);
     await expect(thread.getByText('Child completion', {exact:true})).toHaveCount(0);
@@ -101,9 +115,9 @@ test('a standalone task dependency remains in the thread dependency row', async 
   });
   await page.route('**/conversation?*', route => route.fulfill({json:{tenant_id:'demo', job_id:'job', thread_cursor:'waiting', snapshot_token:'waiting', current_input:null, entries:[],
     activity:{availability:'available', value:activity}}}));
-  await page.goto('/project/demo/jobs/job/story');
+  await page.goto('/project/demo/jobs/job');
   const dependencies = page.getByRole('list', {name:'Jobs this thread is waiting for'});
-  await expect(dependencies.getByRole('link', {name:'prerequisite'})).toHaveAttribute('href', '/project/demo/jobs/prerequisite/story');
+  await expect(dependencies.getByRole('link', {name:'prerequisite'})).toHaveAttribute('href', '/project/demo/jobs/prerequisite');
   await expect(page.locator('.thread-child-heading')).toHaveCount(0);
   expect(lookups).toEqual([]);
 });
@@ -180,6 +194,50 @@ for (const layout of ['desktop', 'mobile'] as const) {
   });
 }
 
+for (const alias of ['/demo/jobs/job', '/project/demo/jobs/job/story']) {
+  test(`thread alias ${alias} redirects with selectors and fragment`, async ({ page }) => {
+    await page.goto(`${alias}?filter=mine#thread`);
+    await expect(page).toHaveURL('/project/demo/jobs/job?filter=mine#thread');
+    await expect(page.getByText('Conversation fixture', { exact: true }).first()).toBeVisible();
+  });
+}
+
+test('Close graph restores legacy Execution history after upgrade at 390px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const legacy = '/project/demo/jobs/job/story';
+  const canonical = '/project/demo/jobs/job';
+  await page.route(url => url.pathname === legacy && url.search === '?tab=execution', route => route.fulfill({
+    contentType: 'text/html',
+    body: `<!doctype html><title>Pre-upgrade Execution</title><button type="button">Graph</button><script>
+      const usr = { inboxReturnTo: '/project/demo/jobs?inbox=waiting' };
+      history.replaceState({ usr, idx: 0, key: 'legacy-execution' }, '');
+      document.querySelector('button').addEventListener('click', () => {
+        const index = history.state.idx + 1;
+        const graphOrigin = { path: location.pathname, index };
+        history.pushState({ usr: { ...usr, graphOrigin }, idx: index, key: 'legacy-graph' }, '', '?tab=dag');
+      });
+    </script>`,
+  }), { times: 1 });
+  await page.goto(`${legacy}?tab=execution#before-graph`);
+  await expect(page).toHaveURL(`${legacy}?tab=execution#before-graph`);
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
+  await expect(page).toHaveURL(`${legacy}?tab=dag`);
+  const graphHistory = { idx: 1, usr: {
+    inboxReturnTo: '/project/demo/jobs?inbox=waiting', graphOrigin: { path: legacy, index: 1 },
+  } };
+  expect(await page.evaluate(() => history.state)).toMatchObject(graphHistory);
+
+  await page.reload();
+  await expect(page).toHaveURL(`${canonical}?tab=dag`);
+  expect(await page.evaluate(() => history.state)).toMatchObject(graphHistory);
+  await page.getByRole('button', { name: 'Close graph', exact: true }).click();
+  await expect(page).toHaveURL(`${canonical}?tab=execution#before-graph`);
+  await expect(page.getByRole('tab', { name: 'Trace', exact: true })).toHaveAttribute('aria-selected', 'true');
+  expect(await page.evaluate(() => history.state)).toMatchObject({ idx: 0, usr: {
+    inboxReturnTo: '/project/demo/jobs?inbox=waiting',
+  } });
+});
+
 test('prompt-only messages show their preview when collapsed and their full text when expanded', async ({page}) => {
   const prompt = 'Please review the release plan. '.repeat(6).trim();
   const question = 'Which release should we use? '.repeat(6).trim();
@@ -188,7 +246,7 @@ test('prompt-only messages show their preview when collapsed and their full text
     activity:{availability:'available',value:{...jobIdentity,tenant_id:'demo',job_id:'job',status:'READY',store:'ACTIVE',prompt}},
     current_input:{jobId:'job',status:'pending',startTime:'',form:{type:'short_answer',question}},
   }}));
-  await page.goto('/project/demo/jobs/job/story');
+  await page.goto('/project/demo/jobs/job');
   const original = page.locator('.inbox-original');
   const heading = page.getByRole('heading', {name:/Please review the release plan/});
   await expect(heading).toBeVisible();
@@ -249,7 +307,7 @@ for (const [variant, title] of [
       ],
       activity:{availability:'available', value:{...jobIdentity, tenant_id:'demo', job_id:'job', status:'COMPLETED', store:'ARCHIVED'}},
     }}));
-    await page.goto('/project/demo/jobs/job/story');
+    await page.goto('/project/demo/jobs/job');
     const request = page.locator('details.thread-message[data-occurrence="rollout"]').filter({hasText:'Question'});
     const summary = request.locator('summary');
     const subject = summary.locator('.thread-message-subject');
@@ -280,7 +338,7 @@ test('pending Thread titles wrap on mobile', async ({page}, info) => {
     activity:{availability:'available', value:{...jobIdentity, tenant_id:'demo', job_id:'job', status:'READY', store:'ACTIVE', title:'Regional rollout', prompt:'Prepare the regional deployment.'}},
     current_input:{jobId:'job', status:'pending', startTime:'', form:{type:'short_answer', title, question}},
   }}));
-  await page.goto('/project/demo/jobs/job/story');
+  await page.goto('/project/demo/jobs/job');
   const request = page.locator('details.inbox-history-message').filter({hasText:'Question'});
   const summary = request.locator('summary');
   const subject = summary.locator('.thread-message-subject');
@@ -305,7 +363,7 @@ test('Trace2 opens activity Info first while the older Trace keeps Overview', as
     { id: 'child-attempt', invocation_id: 'child', attempt: 1, task_ordinal: 52, status: 'succeeded', title: 'recipe.get_result:get',
       input: { target: { job: 'build-child' } }, output: { result: { job: 'build-child' } } },
   ] } }));
-  await page.goto('/project/demo/jobs/job/story?tab=trace2');
+  await page.goto('/project/demo/jobs/job?tab=trace2');
   const details = page.locator('#selected-story-details');
   const info = details.getByRole('tab', { name: 'Info', exact: true });
   const overview = details.getByRole('tab', { name: 'Overview', exact: true });
@@ -323,7 +381,7 @@ test('Trace2 opens activity Info first while the older Trace keeps Overview', as
   await expect(details.getByRole('tab', { name: 'Output', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.locator('.recorded-task-list').getByRole('button', { name: 'recipe.get_result:get' }).click();
   await expect(info).toHaveAttribute('aria-selected', 'true');
-  await expect(details.getByRole('link', { name: 'build-child' })).toHaveAttribute('href', '/project/demo/jobs/build-child/story');
+  await expect(details.getByRole('link', { name: 'build-child' })).toHaveAttribute('href', '/project/demo/jobs/build-child');
   await tabs.getByRole('tab', { name: 'Trace', exact: true }).click();
   await expect(info).toHaveCount(0);
   await expect(overview).toHaveAttribute('aria-selected', 'true');
@@ -348,7 +406,7 @@ for (const width of [1440, 375]) {
         'ubuntu-arm64': { job_id: armChild, status: 'completed' },
       } } },
     ] } }));
-    await page.goto('/project/demo/jobs/job/story?tab=trace2');
+    await page.goto('/project/demo/jobs/job?tab=trace2');
     const details = page.locator('#selected-story-details');
     const info = details.getByRole('tab', { name: 'Info', exact: true });
     const panel = details.getByRole('tabpanel', { name: 'Info', exact: true });
@@ -357,7 +415,7 @@ for (const width of [1440, 375]) {
     ))).toBeLessThanOrEqual(1);
     await expect(info).toHaveAttribute('aria-selected', 'true');
     await expect(panel.getByText('ubuntu-amd64', { exact: true })).toBeVisible();
-    await expect(panel.getByRole('link', { name: ubuntuChild })).toHaveAttribute('href', `/project/demo/jobs/${ubuntuChild}/story`);
+    await expect(panel.getByRole('link', { name: ubuntuChild })).toHaveAttribute('href', `/project/demo/jobs/${ubuntuChild}`);
     await fit();
     await details.screenshot({ path: testInfo.outputPath(`parallel-launch-${width}.png`), animations: 'disabled' });
     await details.getByRole('tab', { name: 'Overview', exact: true }).click();
@@ -367,7 +425,7 @@ for (const width of [1440, 375]) {
     await page.locator('.recorded-task-list').getByRole('button', { name: 'parallel-collect', exact: true }).click();
     await expect(info).toHaveAttribute('aria-selected', 'true');
     for (const id of [macChild, ubuntuChild, armChild]) {
-      await expect(panel.getByRole('link', { name: id })).toHaveAttribute('href', `/project/demo/jobs/${id}/story`);
+      await expect(panel.getByRole('link', { name: id })).toHaveAttribute('href', `/project/demo/jobs/${id}`);
     }
     await expect(panel.getByText('Child status: failed', { exact: true })).toBeVisible();
     await expect(panel.getByText('Succeeded', { exact: true })).toBeVisible();
@@ -377,7 +435,7 @@ for (const width of [1440, 375]) {
 }
 
 test('CT-001–007 default, panel visibility, keyboard navigation and URL restoration', async ({ page }, info) => {
-  await page.goto('/project/demo/jobs/job/story?tenantId=demo&filter=mine');
+  await page.goto('/project/demo/jobs/job?tenantId=demo&filter=mine');
   const tabs = page.getByRole('tablist', { name: 'Job detail' });
   const conversation = tabs.getByRole('tab', { name: 'Thread', exact: true });
   await expect(conversation).toHaveAttribute('aria-selected', 'true');
@@ -409,11 +467,11 @@ test('CT-001–007 default, panel visibility, keyboard navigation and URL restor
   await expect(tabs.getByRole('tab', { name: 'Execution', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.goForward();
   await expect(trace2).toHaveAttribute('aria-selected', 'true');
-  await page.goto('/project/demo/jobs/job/story?tab=invalid&nodeId=root');
+  await page.goto('/project/demo/jobs/job?tab=invalid&nodeId=root');
   await expect(conversation).toHaveAttribute('aria-selected', 'true');
-  await page.goto('/project/demo/jobs/job/story?nodeId=root');
+  await page.goto('/project/demo/jobs/job?nodeId=root');
   await expect(tabs.getByRole('tab', { name: 'Trace', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await page.goto('/project/demo/jobs/job/story?requestId=opaque%2Funknown&tab=execution');
+  await page.goto('/project/demo/jobs/job?requestId=opaque%2Funknown&tab=execution');
   await expect(conversation).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Request unavailable', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Submit/ })).toHaveCount(0);
@@ -421,7 +479,7 @@ test('CT-001–007 default, panel visibility, keyboard navigation and URL restor
 
 test('CT-007 narrow tabs scroll without horizontal page overflow', async ({ page }, info) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto('/project/demo/jobs/job/story');
+  await page.goto('/project/demo/jobs/job');
   const tabs = page.getByRole('tablist', { name: 'Job detail' });
   await expect(tabs).toBeVisible();
   // The compact inbox uses one scrollable tab line. Keyboard focus must reveal the last tab.
@@ -450,7 +508,7 @@ test('CT-014,021,031 retained answers and exact earlier review stay selected thr
     if (url.pathname.endsWith('/jobs/job')) return route.fulfill({ json: { ...jobIdentity, tenant_id: 'demo', job_id: 'job', title: 'Conversation fixture', prompt: 'The original request', status: stage > 1 ? 'COMPLETED' : 'READY', store: stage > 1 ? 'ARCHIVED' : 'ACTIVE', completion_status: stage > 1 ? 'success' : '', completion_detail: stage > 1 ? 'Persisted completion' : '' } });
     return route.fallback();
   });
-  await page.goto('/project/demo/jobs/job/story?tenantId=demo&filter=mine');
+  await page.goto('/project/demo/jobs/job?tenantId=demo&filter=mine');
   await expect(page.locator('.inbox-history-message')).toHaveCount(1);
   await expandHistory(page);
   await expect(page.getByRole('region', { name: 'Recorded request' })).toBeVisible();
@@ -497,7 +555,7 @@ test('CT-021 automatic polling and input activity preserve historical selection,
     if (url.pathname.endsWith('/jobs/job')) return route.fulfill({ json: { ...jobIdentity, tenant_id: 'demo', job_id: 'job', title: 'Reading history', status: 'READY', store: 'ACTIVE' } });
     return route.fallback();
   });
-  await page.goto('/project/demo/jobs/job/story?occurrenceId=first');
+  await page.goto('/project/demo/jobs/job?occurrenceId=first');
   const recorded = page.getByRole('region', { name: 'Recorded request', exact: true });
   const link = recorded.getByRole('link', { name: 'Download original' });
   await expect(link).toBeVisible();
@@ -558,7 +616,7 @@ for (const width of [1280,390]) test(`CC-001 CC-009 CC-010 CC-013 CC-014 compact
   }
   return route.fallback();
  });
- await page.goto('/project/demo/jobs/job/story?filter=mine');
+ await page.goto('/project/demo/jobs/job?filter=mine');
  const messages = page.locator('.inbox-history-message:not([aria-label="Job completion"])');
  await expect(messages).toHaveCount(3);
  await page.locator('.inbox-history-middle > summary').click();
@@ -616,7 +674,7 @@ for(const status of [403,404,410,413]) test(`CC-016 document-specific ${status} 
   if(url.pathname.endsWith('/stored-document'))return fail?route.fulfill({status,json:{error:'Original bytes unavailable',code:'unavailable'}}):route.fulfill({body:'# Recovered original'});
   return route.fallback();
  });
- await page.goto('/project/demo/jobs/job/story?occurrenceId=old');
+ await page.goto('/project/demo/jobs/job?occurrenceId=old');
  const reader=page.getByRole('region',{name:'Recorded request',exact:true});
  await expect(reader.getByText(/Could not load this document/)).toBeVisible();
  await expect(reader.getByLabel('Review context')).toHaveText('Retain these instructions');
@@ -633,7 +691,7 @@ test('CV-009 CV-010 CV-013 page refresh retains the conversation observation and
   let failed = false;
   await page.route(url => url.pathname === '/api/projects/demo/jobs/job', route => failed ? route.fulfill({status:503,json:{error:'Fixture metadata unavailable'}}) : route.fulfill({json:{...jobIdentity,tenant_id:'demo',job_id:'job',title:'Conversation fixture',status,store:'ACTIVE'}}));
   await page.route('**/conversation?*',route=>failed?route.fulfill({status:503,json:{error:'Unavailable conversation'}}):route.fulfill({json:{...terminalConversation({job_id:'job',state:'empty'}),activity:{availability:'available',value:{...jobIdentity,tenant_id:'demo',job_id:'job',status,store:status==='COMPLETED'?'ARCHIVED':'ACTIVE'}}}}));
-  await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === '/api/projects/demo/jobs/job'),page.goto('/project/demo/jobs/job/story')]);
+  await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === '/api/projects/demo/jobs/job'),page.goto('/project/demo/jobs/job')]);
   await expect(page.getByRole('heading', {name:'Conversation fixture'})).toBeVisible();
   const tail = page.getByLabel('Current job activity');
   await expect(tail).toHaveCount(1);
@@ -667,7 +725,7 @@ test('CV-002 CV-003 CV-005 CV-020 merge ordering and final document viewer',asyn
     expect(url.searchParams.get('manifest_id')).toBe('final-one');
     return route.fulfill({contentType:'text/plain',body:url.searchParams.get('alias')==='report.md'?'# Final report\n\n[Read notes](notes.md)\n\nOnly declared terminal documents.':'# Supporting notes\n\nOriginal child document.'});
   });
-  await page.goto('/project/demo/jobs/job/story');
+  await page.goto('/project/demo/jobs/job');
   const summaries = page.locator('.inbox-history-message:not([aria-label="Job completion"]) > summary .thread-message-subject');
   await expect(summaries).toHaveCount(4);
   await expect(summaries).toHaveText([/Approve publication/, /Finish conversation events/, /Approved after publication/, /Recorded commit/]);
@@ -695,7 +753,7 @@ test('CV-002 CV-003 CV-005 CV-020 merge ordering and final document viewer',asyn
 for(const status of [403,404]) test(`CV-021 final document ${status} leaves other members usable`,async({page})=>{
   await page.route('**/conversation?*',route=>route.fulfill({json:terminalConversation({job_id:'job',manifest_id:'errors',state:'present',documents:['missing.md','good.md'].map(alias=>({alias,resolution:'stored',producer:{jobId:'producer',taskOrdinal:1,name:alias},ref:{},raw:{}}))})}));
   await page.route('**/final-documents/document?*',route=>new URL(route.request().url()).searchParams.get('alias')==='missing.md'?route.fulfill({status,json:{error:status===403?'Producer access denied':'Bytes not retained'}}):route.fulfill({body:'# Available final document',contentType:'text/plain'}));
-  await page.goto('/project/demo/jobs/job/story');
+  await page.goto('/project/demo/jobs/job');
   const list=page.getByLabel('Attachments',{exact:true});
   await list.getByRole('link',{name:'missing.md',exact:true}).click();
   const viewer=page.getByRole('dialog',{name:'Attachment viewer'});
@@ -722,7 +780,7 @@ test('CX-001 automatic completion supersedes an in-flight pre-publication snapsh
   });
   await page.route('**/final-documents', route => route.fulfill({json:{job_id:'job',manifest_id:'terminal',state:'present',documents:[{alias:'report.md',resolution:'stored',ref:{},raw:{},producer:{jobId:'job',taskOrdinal:8,name:'report.md'}}]}}));
   await page.route('**/final-documents/document?*', route => route.fulfill({contentType:'text/plain',body:'# Automatically returned report'}));
-  await page.goto('/project/demo/jobs/job/story');
+  await page.goto('/project/demo/jobs/job');
   await expect(page.getByLabel('Current job activity')).toContainText('Running');
   holdNext = true;
   // The page drives history and metadata every five seconds. Hold the next
@@ -747,7 +805,7 @@ test('CV-009 CV-010 CV-013 current activity tail uses conversation and retains s
   let failed = false;
   await page.route(url => url.pathname === '/api/projects/demo/jobs/job',route=>route.fulfill({json:{...jobIdentity,tenant_id:'demo',job_id:'job',title:'Conversation fixture',status,store:status==='COMPLETED'?'ARCHIVED':'ACTIVE',completion_status:status==='COMPLETED'?'success':undefined}}));
   await page.route('**/conversation?*',route=>failed ? route.fulfill({status:503,json:{error:'Fixture conversation unavailable'}}) : route.fulfill({json:{tenant_id:'demo',job_id:'job',entries:[],snapshot_token:'snapshot',completeness:'complete',activity:{availability:'available',value:{...jobIdentity,tenant_id:'demo',job_id:'job',status,store:status==='COMPLETED'?'ARCHIVED':'ACTIVE',completion_status:status==='COMPLETED'?'success':undefined}},final_documents:{availability:'available',value:{job_id:'job',state:status==='COMPLETED'?'empty':'pending'}}}}));
-  await page.goto('/project/demo/jobs/job/story');
+  await page.goto('/project/demo/jobs/job');
   await expect(page.getByRole('heading', {name:'Conversation fixture'})).toBeVisible();
   const tail = page.getByLabel('Current job activity');
   await expect(tail).toHaveCount(1);
@@ -783,7 +841,7 @@ for(const width of [1280,390]) test(`CV-002 CV-020 CV-022 terminal publications 
  page.on('request',request=>{if(request.url().includes('/conversation/final-documents'))forbidden.push(request.url());});
  const reads:string[]=[];
  await page.route('**/final-documents/document?*',r=>{const url=new URL(r.request().url());reads.push(url.search);expect(url.searchParams.get('manifest_id')).toBe('manifest-one');return r.fulfill({contentType:'application/octet-stream',body:url.searchParams.get('alias')==='report.md'?'# Returned report\n\n[Data](data.json)':'{"retained":true}'});});
- await page.goto('/project/demo/jobs/job/story');
+ await page.goto('/project/demo/jobs/job');
  await expect(page.locator('.inbox-history-message > summary').filter({has:page.locator('.thread-message-sender').getByText('Publication', { exact:true })})).toHaveCount(1);
  await expandHistory(page);
  await expect(page.getByLabel('Verified publication')).toContainText('Add conversation publication cards');
@@ -812,7 +870,7 @@ for(const status of [403,404,410,413]) test(`CV-021 CV-023 returned member ${sta
  const files=['bad.md','good.md'].map(alias=>({alias,resolution:'stored',producer:{jobId:'producer',taskOrdinal:4,name:alias}}));
  await page.route('**/conversation?*',r=>r.fulfill({json:terminalConversation({job_id:'job',state:'present',manifest_id:'m',documents:files})}));
  await page.route('**/final-documents/document?*',r=>new URL(r.request().url()).searchParams.get('alias')==='bad.md'?r.fulfill({status,json:{error:'Original bytes unavailable'}}):r.fulfill({body:'# Usable sibling'}));
- await page.goto('/project/demo/jobs/job/story');
+ await page.goto('/project/demo/jobs/job');
  await page.getByRole('link',{name:'bad.md',exact:true}).click();
  const dialog=page.getByRole('dialog');
  await expect(dialog.getByText(/Could not load this document/)).toBeVisible();
@@ -837,7 +895,7 @@ test('CV-022 CV-030 changed attempt aborts old preview and ignores late bytes',a
   if(new URL(r.request().url()).searchParams.get('manifest_id')==='m1'){started();await held;await r.fulfill({body:'# Obsolete bytes'}).catch(()=>{});}
   else await r.fulfill({body:'# Current bytes'});
  });
- await page.goto('/project/demo/jobs/job/story');
+ await page.goto('/project/demo/jobs/job');
  await page.getByRole('link',{name:'report.md',exact:true}).click();await requested;
  attempt=2;
  await (await storyAction(page, 'Refresh', true)).evaluate(el => el.click());
@@ -853,14 +911,14 @@ test('CV-028 thread refresh uses the existing observation without a document lis
  let available=false;
  let conversations=0;
  const statusReads:string[]=[],listReads:string[]=[];
- page.on('request',r=>{const path=new URL(r.url()).pathname;if(path.endsWith('/jobs/job'))statusReads.push(path);if(path.endsWith('/final-documents'))listReads.push(path);});
+ page.on('request',r=>{const path=new URL(r.url()).pathname;if(path==='/api/projects/demo/jobs/job')statusReads.push(path);if(path.endsWith('/final-documents'))listReads.push(path);});
  await page.route('**/conversation?*',r=>{
   conversations++;
   const body=terminalConversation({job_id:'job',state:'empty'});
   if(!available)body.final_documents={availability:'unavailable'} as any;
   return r.fulfill({json:body});
  });
- await page.goto('/project/demo/jobs/job/story');
+ await page.goto('/project/demo/jobs/job');
  await expect(page.getByRole('region', { name: 'Job completion' })).toBeVisible();
  await expect(page.getByLabel('Attachments', { exact: true })).toHaveCount(0);
  await page.waitForLoadState('networkidle');
@@ -883,7 +941,7 @@ test('CV-023 returned HTML stays sandboxed and unsupported formats retain downlo
  page.on('request',r=>{if(r.url().includes('/probe-'))probes.push(r.url());});
  await page.route('**/conversation?*',r=>r.fulfill({json:terminalConversation({job_id:'job',state:'present',manifest_id:'safe',documents:docs})}));
  await page.route('**/final-documents/document?*',r=>r.fulfill({body:new URL(r.request().url()).searchParams.get('alias')==='attack.html'?'<h1 id="safe">Safe retained HTML</h1><script>fetch("/probe-script")</script><img src="/probe-image">':Buffer.from([80,75,3,4])}));
- await page.goto('/project/demo/jobs/job/story');
+ await page.goto('/project/demo/jobs/job');
  await page.getByRole('link',{name:'attack.html',exact:true}).click();
  const dialog=page.getByRole('dialog');
  await expect(dialog.locator('iframe')).toHaveAttribute('sandbox','allow-scripts');
@@ -900,9 +958,9 @@ test('CV-023 returned HTML stays sandboxed and unsupported formats retain downlo
 test('CV-028 polling uses the complete conversation without a separate job-status read',async({page})=>{
  let conversations=0;
  const statusReads:string[]=[];
- page.on('request',r=>{if(new URL(r.url()).pathname.endsWith('/jobs/job'))statusReads.push(r.url());});
+ page.on('request',r=>{if(new URL(r.url()).pathname==='/api/projects/demo/jobs/job')statusReads.push(r.url());});
  await page.route('**/conversation?*',r=>{conversations++;return r.fulfill({json:{...terminalConversation({job_id:'job',state:'pending'}),current_input:null,input_artifacts:[],activity:{availability:'available',value:{...jobIdentity,tenant_id:'demo',job_id:'job',status:'ACTIVE',store:'ACTIVE'}}}});});
- await page.goto('/project/demo/jobs/job/story');
+ await page.goto('/project/demo/jobs/job');
  await expect(page.getByLabel('Current job activity')).toContainText('Running');
  await page.waitForLoadState('networkidle');
  expect(statusReads).toHaveLength(0);
@@ -918,7 +976,7 @@ for (const width of [1440, 390]) test(`JS-001,002,026–028 visible thread actio
   const remote:string[]=[]; page.on('request',request=>{if(request.url().includes('bad.example'))remote.push(request.url());});
   const title = 'Review a complete saved prompt ' + 'long-title-'.repeat(12);
   await page.route(url => url.pathname === '/api/projects/demo/jobs/job',route=>route.fulfill({json:{...jobIdentity,tenant_id:'demo',job_id:'job',goal_id:'goal',title,prompt,status:'RUNNING',store:'ACTIVE',submitted_at:'2026-11-28T10:00:00Z',metadata:{cortex_submitted_by:'Taylor'}}}));
-  await page.goto('/project/demo/jobs/job/story');
+  await page.goto('/project/demo/jobs/job');
   const actions=page.getByRole('group',{name:'Job actions'});
   await expect(page.getByLabel('More actions',{exact:true})).toHaveCount(0);
   for(const label of ['Graph','Refresh','Restart','Archive','Cancel job']){
@@ -973,12 +1031,12 @@ for (const width of [1440, 390]) test(`untitled thread keeps the original first 
   await page.setViewportSize({ width, height: 900 });
   const prompt = 'Review the release plan and keep its original context. '.repeat(18).trim();
   const job = { ...jobIdentity, tenant_id: 'demo', job_id: 'job', title: '', prompt, status: 'RUNNING', store: 'ACTIVE' };
-  await page.route('**/jobs/job', route => route.fulfill({ json: job }));
+  await page.route('**/api/projects/demo/jobs/job', route => route.fulfill({ json: job }));
   await page.route('**/conversation?*', route => route.fulfill({ json: {
     tenant_id: 'demo', job_id: 'job', entries: [], snapshot_token: 's', input_artifacts: [],
     activity: { availability: 'available', value: job },
   } }));
-  await page.goto('/project/demo/jobs/job/story');
+  await page.goto('/project/demo/jobs/job');
 
   const header = page.getByTestId('job-story-header');
   const fallbackTitle = header.getByRole('heading', { name: /^Review the release plan/ });
@@ -1022,13 +1080,13 @@ test('JS-015,020–023 AR-010,011 Archive retries retain cancellation and return
   });
   await page.route('**/api/projects/demo/jobs/job/story',route=>{storyReads++;return route.fulfill({json:{job_id:'job',status:'completed',restart_scopes:[{scope_id:'recorded',chapter_ordinal:3,title:'Recorded restart'}],root:null}});});
   await page.route('**/api/projects/demo/jobs?*',route=>route.fulfill({json:{jobs:[]}}));
-  await page.goto('/project/demo/jobs/job/story');
+  await page.goto('/project/demo/jobs/job');
   const archive=await storyAction(page, 'Archive'); await archive.click();
   const dialog=page.getByRole('dialog'); await dialog.getByLabel('Cancellation message (optional)').fill('Retain my cancellation');
   await dialog.getByRole('button',{name: 'Send',exact:true}).click();
   await expect(dialog.getByText(/only archiving remains/)).toBeVisible();
   await expect(dialog.getByLabel('Cancellation message (optional)')).toBeDisabled();
-  await expect(page).toHaveURL(/\/jobs\/job\/story$/);
+  await expect(page).toHaveURL(/\/jobs\/job$/);
   await expect(page.getByText('Archived 1 job',{exact:true})).toHaveCount(0);
   await page.screenshot({path:info.outputPath('archive-retry.png'),animations:'disabled'});
   await dialog.getByRole('button',{name: 'Send',exact:true}).click();
@@ -1053,7 +1111,7 @@ test('JS-010,036,037 header Restart submits before Trace and retries the saved r
     restarts++;payloads.push(route.request().postDataJSON());
     return restarts===1?route.fulfill({status:503,body:'Temporary restart failure'}):route.fulfill({json:{job_id:'restarted'}});
   });
-  await page.goto('/project/demo/jobs/job/story');
+  await page.goto('/project/demo/jobs/job');
   expect(storyReads).toBe(0);
   const restart=await storyAction(page, 'Restart'); await restart.click(); const dialog=page.getByRole('dialog');
   await expect(dialog.getByRole('button',{name:'Restart',exact:true})).toBeEnabled();
@@ -1067,7 +1125,7 @@ test('JS-010,036,037 header Restart submits before Trace and retries the saved r
   await expect(dialog.getByText('Restart as an independent job')).toBeVisible();
   expect(restarts).toBe(1);
   await dialog.getByRole('button',{name:'Retry saved request',exact:true}).click();
-  await expect(page).toHaveURL(/\/jobs\/restarted\/story/);
+  await expect(page).toHaveURL(/\/jobs\/restarted(?:[?#]|$)/);
   expect(payloads[0]).toEqual(payloads[1]);
   expect(payloads[0]).toMatchObject({scope_id:'recorded',intent: 'independent',request_id:expect.any(String)});
   expect(storyReads).toBe(0);
@@ -1088,7 +1146,7 @@ for(const width of [1440,390]) test(`JS-004,005,010,036 summary deep link and sh
     { scope_id: 'submission', chapter_ordinal: 0, title: 'Original submission' },
     { scope_id: 'recorded', chapter_ordinal: 3, title: 'Recorded restart', started_at: '2026-11-01T10:00:00Z' },
   ] }));
-  await page.goto('/project/demo/jobs/job/story?tab=summary');
+  await page.goto('/project/demo/jobs/job?tab=summary');
   await expect(page.getByRole('tab',{name:'Trace',exact:true})).toHaveAttribute('aria-selected','true');
   await expect(page.getByText('release-checks',{exact:true})).toBeVisible();
   await expect(page.getByText('2m 15s',{exact:true})).toBeVisible();

@@ -1,3 +1,4 @@
+import { jobThreadPath } from '../utils/jobThreadPath';
 import { useState } from 'react';
 import { Button, Flex, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { TableColumnsType, TableProps } from 'antd';
@@ -6,7 +7,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { launchHistory, pulseInstances, type JobLeaseEvent } from '@colony2/shared';
 import { dateColumn, textColumn } from '../components/tableColumns';
 import { usePages, useRead } from './data';
-import { jobStoryPath, launchPath, providerPath } from './paths';
+import { launchPath, providerPath } from './paths';
 import { PartialErrors, ReadState } from './ReadState';
 
 type Row = {
@@ -61,7 +62,7 @@ export function InstancesTable({
       ...textColumn<Row>('Job ID', 'jobId', (r) => r.job.job_id),
       render: (_, r) => (
         <Space direction="vertical" size={0}>
-          <Link to={jobStoryPath(r.job.tenant_id, r.job.job_id)}>{r.job.job_id}</Link>
+          <Link to={jobThreadPath(r.job.tenant_id, r.job.job_id)}>{r.job.job_id}</Link>
           <Typography.Text type="secondary">{r.job.tenant_id}</Typography.Text>
         </Space>
       ),

@@ -1,3 +1,4 @@
+import { jobThreadPath } from '../utils/jobThreadPath';
 import RecordedTaskRow, { ResourceWaitRow } from './RecordedTaskRow';
 import { ThreadJobLabels } from './JobLabels';
 import RecordedTaskMetrics from './RecordedTaskMetrics';
@@ -457,7 +458,7 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
   const job = metadata?.job;
   const restartSource = job?.restart_source;
   const restartSourcePath = restartSource?.tenantId?.trim() && restartSource.jobId?.trim()
-    ? `/project/${encodeURIComponent(restartSource.tenantId)}/jobs/${encodeURIComponent(restartSource.jobId)}/story`
+    ? jobThreadPath(restartSource.tenantId, restartSource.jobId)
     : undefined;
   useInboxReadReceipt(projectId, metadata?.status === 'loaded' ? job : undefined);
   const activityJob = job ?? metadata?.observedJob;
@@ -887,7 +888,7 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
             </div>
           </div>
           <div className="job-story-actions" role="group" aria-label="Job actions">
-            <JobActionIcons graph={`/project/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(jobId)}/story?tab=dag`} graphState={enteringGraphState}
+            <JobActionIcons graph={`${jobThreadPath(projectId, jobId)}?tab=dag`} graphState={enteringGraphState}
               onRefresh={load} onRestart={() => openRestart()} onArchive={() => setArchiveTarget({job, immediate:canArchiveImmediately([jobId], job ? [job] : [])})}
             >
               {requestId === null && <CancelJobButton iconOnly projectId={projectId} jobId={jobId} job={job}

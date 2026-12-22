@@ -311,6 +311,10 @@ scoped links keep their IDs. Replace root bookmarks such as `/?tenantId=42`
 with `/project/42/`. **Switch project** opens the catalog; creating a project
 opens the new, permanent ID assigned by JobDB.
 
+Share a job thread as `/project/<projectId>/jobs/<jobId>`. Short
+`/<projectId>/jobs/<jobId>` links and legacy links ending in `/story` redirect
+to the same thread, keeping any query parameters and fragment.
+
 Cortex uses the existing JobDB connection for the catalog, without adding
 credentials, a separate URL, or an enable flag. The JobDB host decides whether
 to allow catalog operations. Cortex's email cookie is not authentication and

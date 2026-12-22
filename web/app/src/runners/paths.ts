@@ -16,6 +16,3 @@ export const launchPath = (
   logsOnly = false,
 ) =>
   `${runnersPath(tenant)}/launches/${encodeURIComponent(launch)}${logsOnly ? '/logs' : ''}${query(context)}`;
-
-export const jobStoryPath = (tenant: string, job: string) =>
-  `/project/${encodeURIComponent(tenant)}/jobs/${encodeURIComponent(job)}/story`;

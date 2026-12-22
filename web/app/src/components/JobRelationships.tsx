@@ -3,7 +3,7 @@ import { Alert, Button, Card, Tag, Typography } from 'antd';
 import { Link } from 'react-router-dom';
 import { listJobChildren } from '@colony2/shared/api';
 import type { RecipeJob, RecipeJobSummary } from '@colony2/shared/types';
-import { jobPath } from './JobWaitLinks';
+import { jobThreadPath } from '../utils/jobThreadPath';
 import { cellLabel } from '../utils/cellPresentation';
 import { jobStatus } from '../utils/jobStatus';
 
@@ -53,7 +53,7 @@ function Relationships({ projectId, jobId, job }: { projectId: string; jobId: st
         <div className="relationship-group">
           <Typography.Text type="secondary">Parent</Typography.Text>
           <div>{parent?.job_id
-            ? <Link className="compact-touch-link" to={jobPath(parentTenant, parent.job_id)}>Job · {parent.job_id}</Link>
+            ? <Link className="compact-touch-link" to={jobThreadPath(parentTenant, parent.job_id)}>Job · {parent.job_id}</Link>
             : <Typography.Text type="secondary">No parent recorded</Typography.Text>}</div>
         </div>
         <div className="relationship-group">
@@ -63,7 +63,7 @@ function Relationships({ projectId, jobId, job }: { projectId: string; jobId: st
               {rows.map(child => {
                 const status = jobStatus(child);
                 return <li key={JSON.stringify([child.tenant_id, child.job_id])}>
-                  <div><Link className="compact-touch-link" aria-label={`Job · ${child.title?.trim() || child.job_id}`} to={jobPath(projectId, child.job_id)}>{child.title?.trim() || child.job_id}</Link>
+                  <div><Link className="compact-touch-link" aria-label={`Job · ${child.title?.trim() || child.job_id}`} to={jobThreadPath(projectId, child.job_id)}>{child.title?.trim() || child.job_id}</Link>
                     <div className="relationship-identity">{child.job_id} · {cellLabel(child.cell_name)}</div></div>
                   <Tag color={status.color}>{status.label}</Tag>
                 </li>;

@@ -141,7 +141,7 @@ test('CC-022 CT-014,015,028–031 real SQLite reviews survive restart, archive a
       reads.push(url.pathname + (url.searchParams.has('thread') ? '?thread=' + url.searchParams.get('thread') : ''));
     }
   });
-  await page.goto('/project/history-browser/jobs/reviews/story');
+  await page.goto('/project/history-browser/jobs/reviews');
   await expect(page.locator(`[data-occurrence="${firstID}"]`).first()).toBeVisible();
   const current = page.locator(`.inbox-history-message[data-occurrence="${firstID}"]`);
   const body = current.locator(':scope > .thread-message-body');
@@ -181,7 +181,7 @@ test('CC-022 CT-014,015,028–031 real SQLite reviews survive restart, archive a
   await page.close();
   await control('reopen');
   const reopened = await context.newPage();
-  await reopened.goto(`/project/history-browser/jobs/reviews/story?occurrenceId=${encodeURIComponent(firstID)}`);
+  await reopened.goto(`/project/history-browser/jobs/reviews?occurrenceId=${encodeURIComponent(firstID)}`);
   const original = reopened.getByRole('region', { name: 'Recorded request', exact: true }).filter({has:reopened.getByRole('button',{name:'Back to thread'})});
   await expect(original.getByLabel('Recorded answers')).toContainText('Approved first original');
   await expect(original.getByLabel('Rendered document')).toContainText('Original first review document, retained in SQLite.');
@@ -254,7 +254,7 @@ test('a cancelled parent keeps its child launch when manual refresh supersedes e
     const url = new URL(address);
     return url.pathname === `${api}/conversation` && url.searchParams.get('thread_format') === 'ndjson';
   };
-  await page.goto(`/project/history-browser/jobs/${key}/story`);
+  await page.goto(`/project/history-browser/jobs/${key}`);
   const thread = page.getByRole('region', {name:'Thread messages'});
   const bundle = thread.locator('.thread-message').filter({has:page.getByRole('link', {name:'Build release bundle', exact:true})});
   const revealEarlier = async () => {
@@ -266,7 +266,8 @@ test('a cancelled parent keeps its child launch when manual refresh supersedes e
   await expect(bundle).toHaveCount(1);
   await expect(bundle).toContainText('Awaiting Child Job: Build release bundle');
   await expect(bundle).toContainText('Awaiting result');
-  const href = await bundle.getByRole('link').getAttribute('href');
+  const href = `/project/history-browser/jobs/${key}-bundle`;
+  await expect(bundle.getByRole('link')).toHaveAttribute('href', href);
   await control('hold');
   try {
     const automatic = page.waitForResponse(response => threadResponse(response.url()) && response.status() === 200);
@@ -312,7 +313,7 @@ test('conditional Refresh hides child details until the SQLite access check comp
   const thread = page.getByRole('region', {name:'Thread messages'});
   const parent = thread.locator('.inbox-original > summary').getByText('Coordinate production release', {exact:true});
   const title = 'Run deployment smoke tests';
-  const smokeLinks = thread.locator(`a[href="/project/history-browser/jobs/${key}-smoke/story"]`);
+  const smokeLinks = thread.locator(`a[href="/project/history-browser/jobs/${key}-smoke"]`);
   const recorded = thread.locator('.thread-message').filter({hasText:`Reviewed Child Job Result: ${title}`});
   const otherChild = thread.getByRole('link', {name:'Publish release notes', exact:true});
   const showRecorded = async () => {
@@ -335,7 +336,7 @@ test('conditional Refresh hides child details until the SQLite access check comp
   const start = new Date('2026-12-21T00:00:00Z');
   await page.clock.install({time:start});
   await page.clock.pauseAt(new Date(start.getTime() + 1000));
-  await page.goto(`/project/history-browser/jobs/${key}/story`);
+  await page.goto(`/project/history-browser/jobs/${key}`);
   await expect(otherChild).toBeVisible();
   await showRecorded();
   expect(await batchCount()).toBe(1);
@@ -386,7 +387,7 @@ for (const [device, width] of [['desktop', 1280], ['mobile', 390]] as const) {
       expect(response.status(), await response.text()).toBe(204);
     };
     const batchCount = async () => (await request.get(`/api/__test/release/count?case=${device}`)).json();
-    const path = `/project/history-browser/jobs/release-${device}/story`;
+    const path = `/project/history-browser/jobs/release-${device}`;
     const loads: string[] = [];
     const childReads: string[] = [];
     const isThread = (address: string) => {
@@ -429,7 +430,7 @@ for (const [device, width] of [['desktop', 1280], ['mobile', 390]] as const) {
       await expect(childHeadings.getByText('Started Child Job:', {exact:false}).first()).toBeVisible();
       await expect(bundle).toContainText('Awaiting Child Job: Build release bundle');
       await expect(bundle).toContainText('Awaiting result');
-      await expect(bundle.getByRole('link')).toHaveAttribute('href', `${path.replace(/\/release-[^/]+\/story$/, '')}/release-${device}-bundle/story`);
+      await expect(bundle.getByRole('link')).toHaveAttribute('href', `${path}-bundle`);
       const signatures = thread.locator('.thread-message').filter({has:page.getByRole('link', {name:'Check release signatures', exact:true})});
       await expect(signatures).toHaveCount(1);
       await expect(signatures).toContainText('Started Child Job: Check release signatures');

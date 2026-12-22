@@ -138,7 +138,7 @@ for (const [device, width] of [['mobile', 390], ['desktop', 1440]] as const) tes
       if (/\/api\/.+(?:replay|\/admin|\/configuration)/.test(request.url())) unexpected.push(request.url());
     });
     await page.route('**/api/projects/v2/jobs/one/recorded-trace', route => route.fulfill({ json: { tasks: attempts, terminal: true } }));
-    await page.goto('/project/v2/jobs/one/story?tab=trace2');
+    await page.goto('/project/v2/jobs/one?tab=trace2');
     await page.getByRole('tab', { name: 'Recorded configuration' }).click();
     const recorded = page.getByRole('region', { name: 'Recorded configuration' });
     await expect(recorded.getByText('This attempt failed. The recorded evidence may be partial.')).toBeVisible();

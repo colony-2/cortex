@@ -55,7 +55,7 @@ test('review occurrences keep their own saved patch after a later review', async
     expect(advanced.ok(), await advanced.text()).toBeTruthy();
   };
   const selectReview = async (suffix: string) => {
-    await page.goto(`/project/${tenant}/jobs/${job}/story?input=1&review_id=${job}-${suffix}`);
+    await page.goto(`/project/${tenant}/jobs/${job}?input=1&review_id=${job}-${suffix}`);
     await changesAttachment(page).click();
   };
   const readPreview = () => page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/review-workspace-diff'));

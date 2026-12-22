@@ -33,7 +33,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       else if (url.pathname.includes('/events')) return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
       await route.fulfill({json:body});
     });
-    await page.goto('/project/tenant/jobs/job/story?nodeId=root');
+    await page.goto('/project/tenant/jobs/job?nodeId=root');
     await page.getByRole('tab', { name: 'Outbox (4)' }).click();
     const opener = page.getByRole('link', { name: 'large.md', exact: true });
     await opener.click();
@@ -129,7 +129,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844}]) {
         else if(url.pathname.includes('/events'))return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
         await route.fulfill({json:body});
       });
-      await page.goto(viewer==='review'?'/project/tenant/reviews/job':'/project/tenant/jobs/job/story?nodeId=root');
+      await page.goto(viewer==='review'?'/project/tenant/reviews/job':'/project/tenant/jobs/job?nodeId=root');
       let opener;
       if(viewer==='review') {
         await page.getByRole('textbox',{name:'Notes'}).fill('Keep this draft');
@@ -158,7 +158,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844}]) {
       await expect(page.getByLabel('Document preview',{exact:true})).toBeFocused();
       if(viewer==='review') {
         const url=new URL(page.url());
-        expect(url.pathname).toBe('/project/tenant/jobs/job/story');
+        expect(url.pathname).toBe('/project/tenant/jobs/job');
         expect(url.searchParams.get('input')).toBe('1');
         expect(url.searchParams.getAll('request_id')).toEqual(['request-1']);
         expect(url.searchParams.getAll('document_id')).toEqual(['b/雪']);
@@ -337,7 +337,7 @@ for (const width of [1280, 390]) {
       else if (url.pathname.includes('/events')) return route.fulfill({ contentType: 'text/event-stream', body: ': fixture\n\n' });
       await route.fulfill({ json: body });
     });
-    await page.goto('/project/tenant/jobs/job/story');
+    await page.goto('/project/tenant/jobs/job');
     await page.getByRole('tab', { name: 'Thread', exact: true }).click();
     await originalRequest(page);
     const inputPane = page.getByRole('region', { name: 'Input attachments' });
@@ -465,7 +465,7 @@ for (const width of [1280,390]) {
       else if(url.pathname.includes('/events'))return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
       await route.fulfill({json:body});
     });
-    await page.goto('/project/tenant/jobs/job/story?tab=input-artifacts');
+    await page.goto('/project/tenant/jobs/job?tab=input-artifacts');
     const inputPane=page.getByRole('region',{name:'Input attachments'});
     await expect(inputPane.getByRole('button')).toHaveCount(6);
     const external=inputPane.getByRole('button',{name:'external.md',exact:true});

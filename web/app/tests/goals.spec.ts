@@ -58,7 +58,7 @@ for (const width of [1440, 390]) {
     // Finished source: immediate archive, with the saved All jobs destination.
     const savedList = `/project/${tenant}/jobs?inbox=all&q=dashboard`;
     await page.goto(savedList);
-    await page.locator('.inbox-job-link[href*="/jobs/original-attempt/story"]').click();
+    await page.locator('.inbox-job-link[href*="/jobs/original-attempt"]').click();
     await expect(page.getByRole('tab', { name: 'Thread', exact: true })).toHaveAttribute('aria-selected', 'true');
     if (width === 1440) await capture('story-before-archive');
     await (await storyAction(page, 'Archive')).click();
@@ -83,7 +83,7 @@ for (const width of [1440, 390]) {
 
     // Unfinished sibling: keep existing confirmation, then return to Inbox.
     await expect(toast).toHaveCount(0);
-    await page.locator(`.inbox-job-link[href*="/jobs/${sibling.job_id}/story"]`).click();
+    await page.locator(`.inbox-job-link[href*="/jobs/${sibling.job_id}"]`).click();
     await (await storyAction(page, 'Archive')).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByLabel('Cancellation message (optional)')).toBeVisible();
@@ -131,7 +131,7 @@ for (const width of [1440, 390]) {
     expect(queries.every(q=>q.get('pageSize')==='200'&&q.get('status')==='all')).toBe(true);
     expect(detailReads).toEqual([]);
     const rows=page.locator('.inbox-job-row');
-    await expect(rows.first().getByRole('link')).toHaveAttribute('href','/project/flat/jobs/job-000/story');
+    await expect(rows.first().getByRole('link')).toHaveAttribute('href','/project/flat/jobs/job-000');
     await expect(rows.first().locator('time')).toHaveAttribute('datetime','2026-11-20T12:00:00Z');
     await expect(rows.nth(1).locator('time')).toHaveAttribute('datetime', '2026-11-10T00:00:00Z');
     await expect(rows.locator('script')).toHaveCount(0);
@@ -263,7 +263,7 @@ for (const width of [1280, 320, 390]) {
       await expect(button).toBeVisible();
       await expect(button.locator('svg')).toHaveCount(1);
       expect(await button.evaluate(element => element.closest('a') === null && element.textContent === '')).toBe(true);
-      await expect(row.getByRole('link', { name: `platform: ${title}`, exact: true })).toHaveAttribute('href', new RegExp(`/jobs/${id}/story`));
+      await expect(row.getByRole('link', { name: `platform: ${title}`, exact: true })).toHaveAttribute('href', new RegExp(`/jobs/${id}`));
       await row.getByRole('checkbox', { name: `Select job ${id}`, exact: true }).check();
       const before = page.url();
       // The compatibility adapter completes all three list scans before rendering.
@@ -274,7 +274,7 @@ for (const width of [1280, 320, 390]) {
         expect(page.url()).toBe(before);
         await expect(row.getByRole('checkbox', { name: `Select job ${id}`, exact: true })).toBeChecked();
         await expect(other.getByRole('checkbox')).not.toBeChecked();
-        await expect(row.getByRole('link', { name: `platform: ${title}`, exact: true })).toHaveAttribute('href', new RegExp(`/jobs/${id}/story`));
+        await expect(row.getByRole('link', { name: `platform: ${title}`, exact: true })).toHaveAttribute('href', new RegExp(`/jobs/${id}`));
         await expect(other.getByRole('status')).toBeEmpty();
         expect(requests).toEqual([]);
       };

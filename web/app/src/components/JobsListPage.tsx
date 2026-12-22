@@ -1,3 +1,4 @@
+import { jobThreadPath } from '../utils/jobThreadPath';
 import './JobsListPage.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -141,7 +142,7 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
               else next.delete(job.job_id);
               setSelected(next);
             }} />
-            <div className="inbox-job-body"><Link className="inbox-job-link" to={`/project/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(job.job_id)}/story${location.search}`} state={{ inboxReturnTo: location.pathname + location.search }} onClick={() => inbox.markRead(job)} aria-label={`${job.cell_name}: ${title}`}>
+            <div className="inbox-job-body"><Link className="inbox-job-link" to={`${jobThreadPath(projectId, job.job_id)}${location.search}`} state={{ inboxReturnTo: location.pathname + location.search }} onClick={() => inbox.markRead(job)} aria-label={`${job.cell_name}: ${title}`}>
               <span className="inbox-correspondent" title={job.cell_name}>{unread && <span className="inbox-unread-dot" aria-label="Unread" />}{job.cell_name}</span>
               <span className="inbox-job-subject">
                 <span className="inbox-job-title">{compact && !job.title?.trim() ? job.prompt?.trim() || title : title}</span>

@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { AppShell } from './App';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { listCells } from '@colony2/shared/api';
 import { registryCell } from './test/cellFixtures';
 const activity = vi.hoisted(() => ({ pendingInputs: [] as {id:string;cell_id:string}[], discoveryStatus:'current', currentProjectId:'navigation', setCurrentProjectId: vi.fn(), refresh: vi.fn() }));
@@ -9,7 +9,10 @@ vi.mock('@colony2/shared', async original => ({ ...await original<typeof import(
 vi.mock('@colony2/shared/api', async original => ({ ...await original<typeof import('@colony2/shared/api')>(), listJobs: vi.fn().mockResolvedValue({jobs:[]}), listCells: vi.fn(), getJobInboxCounts: vi.fn().mockResolvedValue({active: 0, waiting: 0, failed: 0, successful: 0}) }));
 vi.mock('./hooks/useCompact', () => ({ useCompact: () => false }));
 vi.mock('./components/JobsListPage', () => ({ default: () => <input aria-label="Page draft" /> }));
-vi.mock('./components/JobStoryPage', () => ({ default: () => <input aria-label="Review draft" /> }));
+vi.mock('./components/JobStoryPage', () => ({ default: ({ projectId }: { projectId: string }) => {
+  const { jobId } = useParams();
+  return <input aria-label="Review draft" placeholder={`${projectId}/${jobId}`} />;
+} }));
 function shell(path='/project/navigation/jobs') { return <MemoryRouter initialEntries={[path]}><AppShell /></MemoryRouter>; }
 beforeEach(() => { vi.mocked(listCells).mockResolvedValue({cells:[registryCell('platform','navigation')]}); activity.pendingInputs=[]; activity.currentProjectId='navigation'; activity.discoveryStatus='current'; });
 it('lands in the default project All inbox regardless of the legacy query', async () => {
@@ -46,11 +49,38 @@ it('never shows another tenant count as current or empty', () => {
   expect(screen.getByRole('link',{name:'Reviews',exact:true})).toHaveTextContent('?');
 });
 it('starts stories expanded and preserves mounted review text through width toggles', () => {
-  render(shell('/project/navigation/jobs/one/story'));
+  render(shell('/project/navigation/jobs/one'));
   fireEvent.change(screen.getByLabelText('Review draft'),{target:{value:'Unsent feedback'}});
   fireEvent.click(screen.getByRole('button',{name:'Collapse navigation'}));
   fireEvent.click(screen.getByRole('button',{name:'Expand navigation'}));
   expect(screen.getByLabelText('Review draft')).toHaveValue('Unsent feedback');
+});
+it('opens a canonical job URL in its own project when the catalog is unavailable', () => {
+  render(shell('/project/other/jobs/one'));
+  expect(screen.getByPlaceholderText('other/one')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'All', exact: true })).toHaveAttribute('href', '/project/other/jobs');
+  expect(activity.setCurrentProjectId).toHaveBeenCalledWith('other');
+});
+it.each([
+  '/navigation/jobs/job%20%23',
+  '/project/navigation/jobs/job%20%23/story',
+])('replaces alias %s without losing selectors, hash, or inbox state', async pathname => {
+  const state = { inboxReturnTo: '/project/navigation/jobs?inbox=reviews' };
+  const alias = { pathname, search: '?tab=dag&tag=a%2Fb', hash: '#selected', state };
+  function HistoryProbe() {
+    const { pathname, search, hash, state } = useLocation();
+    const navigate = useNavigate();
+    return <><output aria-label="Location">{pathname + search + hash}</output>
+      <output aria-label="Return URL">{state?.inboxReturnTo}</output>
+      <button onClick={() => navigate(-1)}>History back</button></>;
+  }
+  render(<MemoryRouter initialEntries={['/project/navigation/jobs', alias]}><HistoryProbe /><AppShell /></MemoryRouter>);
+  expect(await screen.findByPlaceholderText('navigation/job #')).toBeVisible();
+  expect(screen.getByLabelText('Location')).toHaveTextContent('/project/navigation/jobs/job%20%23?tab=dag&tag=a%2Fb#selected');
+  expect(screen.getByLabelText('Return URL')).toHaveTextContent(state.inboxReturnTo);
+  fireEvent.click(screen.getByRole('button', { name: 'History back' }));
+  expect(await screen.findByLabelText('Page draft')).toBeVisible();
+  expect(screen.getByLabelText('Location')).toHaveTextContent('/project/navigation/jobs');
 });
 it('explains retired goal links and offers All instead of opening an arbitrary job', () => {
   render(shell('/project/navigation/goals/legacy'));

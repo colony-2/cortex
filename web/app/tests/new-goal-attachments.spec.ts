@@ -4,7 +4,7 @@ import { createFixtureProject, fixtureProjectTest as test, registerCell } from '
 
 async function openSentJob(page: Page, composer: Locator, tenant: string, jobId: string) {
  const inbox = `/project/${tenant}/jobs`;
- const story = `${inbox}/${jobId}/story`;
+ const story = `/project/${tenant}/jobs/${jobId}`;
  await expect(composer).toBeHidden();
  await expect(page).toHaveURL(inbox);
  await page.getByRole('list', { name: 'Jobs', exact: true }).getByRole('link').and(page.locator(`a[href="${story}"]`)).click();

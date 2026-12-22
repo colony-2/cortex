@@ -13,7 +13,7 @@ for (const width of [1280, 320]) {
       else if (url.includes('/jobs/job')) data = { id: 'job', status: 'success', cell_name: 'cortex', cell_id: 'cell', repo: 'github.com/acme/cortex', metadata: {} };
       await route.fulfill({ json: data });
     });
-    await page.goto('/project/tenant/jobs/job/story?nodeId=root');
+    await page.goto('/project/tenant/jobs/job?nodeId=root');
     await page.getByRole('tab', { name: 'Input', exact: true }).click();
     const region = page.getByRole('region', { name: 'Input payload' });
     const group = region.getByRole('button', { name: /nested Object/ });

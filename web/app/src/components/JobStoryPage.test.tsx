@@ -92,8 +92,8 @@ function mount(search = '?tab=execution', response: unknown = story) {
     return {ok: true, json: async () => data, text: async () => JSON.stringify(data)};
   });
   vi.stubGlobal('fetch', fetchMock);
-  render(<MemoryRouter initialEntries={[`/project/tenant/jobs/job/story${search}`]}>
-    <Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<><JobStoryPage projectId="tenant" /><Location /></>} /></Routes>
+  render(<MemoryRouter initialEntries={[`/project/tenant/jobs/job${search}`]}>
+    <Routes><Route path="/project/:projectId/jobs/:jobId" element={<><JobStoryPage projectId="tenant" /><Location /></>} /></Routes>
   </MemoryRouter>);
   return fetchMock;
 }
@@ -119,9 +119,9 @@ describe('job story history', () => {
   it('preserves the inbox return location after selecting a node and a detail tab', async () => {
     const returnTo = '/project/tenant/jobs?q=release';
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => story }));
-    render(<MemoryRouter initialEntries={[{ pathname: '/project/tenant/jobs/job/story', search: '?tab=execution', state: { goalsReturnTo: returnTo, goalId: 'goal', goalReturnTo: '/project/tenant/jobs?q=release' } }]}>
+    render(<MemoryRouter initialEntries={[{ pathname: '/project/tenant/jobs/job', search: '?tab=execution', state: { goalsReturnTo: returnTo, goalId: 'goal', goalReturnTo: '/project/tenant/jobs?q=release' } }]}>
       <Routes>
-        <Route path="/project/:projectId/jobs/:jobId/story" element={<><JobStoryPage projectId="tenant" /><Location /></>} />
+        <Route path="/project/:projectId/jobs/:jobId" element={<><JobStoryPage projectId="tenant" /><Location /></>} />
         <Route path="/project/:projectId/jobs" element={<><span>Returned to goal</span><Location /></>} />
       </Routes>
     </MemoryRouter>);
@@ -501,8 +501,8 @@ describe('chapter download action', () => {
         return { ok: true, json: async () => ({ ...story, status: 'running' }) };
       });
       vi.stubGlobal('fetch', fetch);
-      render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story']}>
-        <Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<JobStoryPage projectId="tenant" />} /></Routes>
+      render(<MemoryRouter initialEntries={['/project/tenant/jobs/job']}>
+        <Routes><Route path="/project/:projectId/jobs/:jobId" element={<JobStoryPage projectId="tenant" />} /></Routes>
       </MemoryRouter>);
       fireEvent.click(screen.getByRole('tab', { name: 'Trace', exact: true }));
       await recordedTask('Development.Design.Task 3.2');
@@ -712,8 +712,8 @@ describe('job story context', () => {
   it('C1-M06 uses returned primary membership over navigation goal state', async () => {
     vi.mocked(getJob).mockResolvedValue(metadata({ goal_id: 'other', title: 'Loaded' }));
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => story }));
-    render(<MemoryRouter initialEntries={[{ pathname: '/project/tenant/jobs/job/story', state: { goalId: 'navigation' } }]}>
-      <Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<JobStoryPage projectId="tenant" />} /></Routes>
+    render(<MemoryRouter initialEntries={[{ pathname: '/project/tenant/jobs/job', state: { goalId: 'navigation' } }]}>
+      <Routes><Route path="/project/:projectId/jobs/:jobId" element={<JobStoryPage projectId="tenant" />} /></Routes>
     </MemoryRouter>);
     await screen.findByRole('heading', { name: 'Loaded' });
     expect(screen.getByRole('link', { name: 'Back to inbox' })).toHaveAttribute('href', '/project/tenant/jobs');
@@ -857,13 +857,13 @@ describe('job story context', () => {
     const current = deferred<RecipeJob>();
     let navigate!: ReturnType<typeof useNavigate>;
     function Nav() { navigate = useNavigate(); return null; }
-    function Host() { return <JobStoryPage projectId={useLocation().pathname.split('/')[2]} />; }
-    render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story']}><Nav /><Routes>
-      <Route path="/project/:projectId/jobs/:jobId/story" element={<Host />} />
+    function Host() { return <JobStoryPage projectId={useParams().projectId!} />; }
+    render(<MemoryRouter initialEntries={['/project/tenant/jobs/job']}><Nav /><Routes>
+      <Route path="/project/:projectId/jobs/:jobId" element={<Host />} />
     </Routes></MemoryRouter>);
     await screen.findByText('Old warning');
     vi.mocked(getJob).mockReturnValueOnce(current.promise);
-    act(() => navigate(change === 'job' ? '/project/tenant/jobs/new/story' : '/project/other/jobs/job/story'));
+    act(() => navigate(change === 'job' ? '/project/tenant/jobs/new' : '/project/other/jobs/job'));
     expect(screen.queryByText('Old warning')).toBeNull();
     expect(screen.queryByText('Job details unavailable')).toBeNull();
     expect(screen.getByRole('status', { name: 'Job details loading' })).toBeVisible();
@@ -875,20 +875,19 @@ describe('job story context', () => {
     vi.mocked(getJob).mockResolvedValueOnce(metadata({ title: 'Old', prompt: 'Old prompt' })).mockReturnValueOnce(old.promise);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => story }));
     function Host() {
-      const location = useLocation();
-      const tenant = location.pathname.split('/')[2];
-      return <JobStoryPage projectId={tenant} />;
+      const { projectId } = useParams();
+      return <JobStoryPage projectId={projectId!} />;
     }
     let navigate!: ReturnType<typeof import('react-router-dom')['useNavigate']>;
     function Nav() { navigate = useNavigate(); return null; }
-    render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story']}><Nav /><Routes>
-      <Route path="/project/:projectId/jobs/:jobId/story" element={<Host />} />
+    render(<MemoryRouter initialEntries={['/project/tenant/jobs/job']}><Nav /><Routes>
+      <Route path="/project/:projectId/jobs/:jobId" element={<Host />} />
     </Routes></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Old' });
     fireEvent.click(screen.getByRole('button', { name: /Refresh$/ }));
     const current = deferred<RecipeJob>();
     vi.mocked(getJob).mockReturnValueOnce(current.promise);
-    act(() => navigate(change === 'job' ? '/project/tenant/jobs/new/story' : '/project/other/jobs/job/story'));
+    act(() => navigate(change === 'job' ? '/project/tenant/jobs/new' : '/project/other/jobs/job'));
     expect(screen.queryByText('Old prompt')).toBeNull();
     expect(screen.queryByLabelText('Job cell')).toBeNull(); // JC-007,008
     await act(async () => { if (outcome === 'success') old.resolve(metadata({ title: 'Obsolete', prompt: 'Leaked', cell_name: 'leaked-cell' })); else old.reject(new Error('Leaked warning')); });
@@ -902,8 +901,8 @@ describe('job story context', () => {
 });
 function renderContext(stub = true) {
   if (stub) vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => story }));
-  return render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story']}>
-    <Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<JobStoryPage projectId="tenant" />} /></Routes>
+  return render(<MemoryRouter initialEntries={['/project/tenant/jobs/job']}>
+    <Routes><Route path="/project/:projectId/jobs/:jobId" element={<JobStoryPage projectId="tenant" />} /></Routes>
   </MemoryRouter>);
 }
 
@@ -1026,7 +1025,7 @@ describe('SAV rich story formats and attachment boundaries', () => {
 });
 
 describe('SAV-021 route identity cancellation', () => {
-  it.each(['/project/other/jobs/job/story?nodeId=root', '/project/tenant/jobs/other/story?nodeId=root'])('aborts an old artifact on %s', async destination => {
+  it.each(['/project/other/jobs/job?nodeId=root', '/project/tenant/jobs/other?nodeId=root'])('aborts an old artifact on %s', async destination => {
     let navigate!: ReturnType<typeof useNavigate>;
     let resolve!: (r:Response)=>void;
     let signal!: AbortSignal;
@@ -1035,8 +1034,8 @@ describe('SAV-021 route identity cancellation', () => {
       if(url.includes('/artifacts/')) {signal=options!.signal;return new Promise(r=>{resolve=r;});}
       return Promise.resolve({ok:true,json:async()=>current});
     }));
-    function Host(){navigate=useNavigate();const project=useLocation().pathname.split('/')[2];return <JobStoryPage projectId={project}/>;}
-    render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story?nodeId=root']}><Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<Host/>}/></Routes></MemoryRouter>);
+    function Host(){navigate=useNavigate();const {projectId}=useParams();return <JobStoryPage projectId={projectId!}/>;}
+    render(<MemoryRouter initialEntries={['/project/tenant/jobs/job?nodeId=root']}><Routes><Route path="/project/:projectId/jobs/:jobId" element={<Host/>}/></Routes></MemoryRouter>);
     fireEvent.click(await screen.findByRole('tab',{name:'Outbox (1)'}));
     fireEvent.click(screen.getByRole('link',{name:'notes.md'}));
     await screen.findByLabelText('Loading artifact');
@@ -1135,7 +1134,7 @@ it('REL-001,010,030,031 keeps URL relationships through past-attempt selection a
   fireEvent.click(screen.getByRole('tab', { name: 'Graph', exact: true }));
   fireEvent.click(await screen.findByRole('button', { name: 'Related jobs' }));
   await screen.findByText('Child jobs unavailable');
-  expect(screen.getByRole('link',{name:'Job · parent'})).toHaveAttribute('href','/project/tenant/jobs/parent/story');
+  expect(screen.getByRole('link',{name:'Job · parent'})).toHaveAttribute('href','/project/tenant/jobs/parent');
   expect(screen.queryByRole('link',{name:'Goal · parent-goal'})).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: 'Trace', exact: true }));
   fireEvent.click(await screen.findByRole('button',{name:'Job attempts'}));
@@ -1367,9 +1366,9 @@ it.each(['other/job', 'tenant/other'])('DOC-14 IA-014 aborts inventory and previ
   vi.stubGlobal('fetch', fetch);
   function Host() {
     const { projectId } = useParams(); const navigate = useNavigate();
-    return <><button onClick={() => navigate(`/project/${destination.split('/')[0]}/jobs/${destination.split('/')[1]}/story`)}>Switch job</button><JobStoryPage projectId={projectId!} /></>;
+    return <><button onClick={() => navigate(`/project/${destination.split('/')[0]}/jobs/${destination.split('/')[1]}`)}>Switch job</button><JobStoryPage projectId={projectId!} /></>;
   }
-  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story']}><Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<Host />} /></Routes></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job']}><Routes><Route path="/project/:projectId/jobs/:jobId" element={<Host />} /></Routes></MemoryRouter>);
   showInputAttachments();
   fireEvent.click(await screen.findByRole('button', { name: 'input.md', exact: true }));
   await screen.findByLabelText('Loading document');
@@ -1416,9 +1415,9 @@ it('IA-014 ignores a late inventory result from the previous job', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => story }));
   function Host() {
     const navigate = useNavigate();
-    return <><button onClick={() => navigate('/project/tenant/jobs/next/story')}>Next job</button><JobStoryPage projectId="tenant" /></>;
+    return <><button onClick={() => navigate('/project/tenant/jobs/next')}>Next job</button><JobStoryPage projectId="tenant" /></>;
   }
-  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story']}><Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<Host />} /></Routes></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job']}><Routes><Route path="/project/:projectId/jobs/:jobId" element={<Host />} /></Routes></MemoryRouter>);
   showInputAttachments();
   await waitFor(() => expect(getJobInputArtifacts).toHaveBeenCalled());
   fireEvent.click(screen.getByRole('button', { name: 'Next job' }));
@@ -1493,8 +1492,8 @@ describe('Conversation tab layout', () => {
       const navigate = useNavigate();
       return <><button onClick={() => navigate(-1)}>Previous location</button><button onClick={() => navigate(1)}>Next location</button></>;
     }
-    render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story?tenantId=tenant&filter=mine&nodeId=n_40&input=1&requestId=opaque%2Fid']}>
-      <Navigation /><Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<><JobStoryPage projectId="tenant" /><Location /></>} /></Routes>
+    render(<MemoryRouter initialEntries={['/project/tenant/jobs/job?tenantId=tenant&filter=mine&nodeId=n_40&input=1&requestId=opaque%2Fid']}>
+      <Navigation /><Routes><Route path="/project/:projectId/jobs/:jobId" element={<><JobStoryPage projectId="tenant" /><Location /></>} /></Routes>
     </MemoryRouter>);
     expect(screen.getByRole('tab', { name: 'Thread' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByText('Request unavailable', { selector: '.ant-alert-message' })).toBeVisible();
@@ -1624,10 +1623,10 @@ it.each(['job', 'tenant'].flatMap(change => ['success', 'failure'].map(outcome =
   function Host() {
     const { projectId } = useParams();
     const navigate = useNavigate();
-    return <><button onClick={() => navigate(change === 'job' ? '/project/tenant/jobs/new/story' : '/project/other/jobs/job/story')}>Change identity</button><JobStoryPage projectId={projectId!} /></>;
+    return <><button onClick={() => navigate(change === 'job' ? '/project/tenant/jobs/new' : '/project/other/jobs/job')}>Change identity</button><JobStoryPage projectId={projectId!} /></>;
   }
-  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story?tab=execution']}><Routes>
-    <Route path="/project/:projectId/jobs/:jobId/story" element={<Host />} />
+  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job?tab=execution']}><Routes>
+    <Route path="/project/:projectId/jobs/:jobId" element={<Host />} />
   </Routes></MemoryRouter>);
   expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/story'))).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: 'Change identity' }));
@@ -1691,7 +1690,7 @@ it('CX-IN-01,08,10 refreshes Inbox snapshots without changing Outbox or structur
   let resolveContent!: (value:Response)=>void;
   const fetch = vi.fn().mockImplementation((url:string) => url.includes('/artifacts/') ? new Promise<Response>(resolve => {resolveContent=resolve;}) : Promise.resolve({ok:true,json:async()=>next}));
   vi.stubGlobal('fetch',fetch);
-  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story?tab=execution']}><Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<JobStoryPage projectId="tenant"/>}/></Routes></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job?tab=execution']}><Routes><Route path="/project/:projectId/jobs/:jobId" element={<JobStoryPage projectId="tenant"/>}/></Routes></MemoryRouter>);
   const inbox = await screen.findByRole('tab',{name:'Inbox (1)'});
   expect(screen.getByRole('tab',{name:'Overview',exact:true})).toHaveAttribute('aria-selected','true');
   const labels = screen.getAllByRole('tab').map(el=>el.textContent);
@@ -1727,8 +1726,8 @@ it.each(['other/job', 'tenant/other'])('CX-IN-08 aborts Inbox values when switch
     if(url.includes('/inbox/value')){signal=options?.signal as AbortSignal;return new Promise<Response>(resolve=>{finish=resolve;});}
     return Promise.resolve({ok:true,json:async()=>receiving});
   }));
-  function Host(){const {projectId}=useParams();const navigate=useNavigate();return <><button onClick={()=>navigate(`/project/${destination.split('/')[0]}/jobs/${destination.split('/')[1]}/story?tab=execution`)}>Switch receiver</button><JobStoryPage projectId={projectId!}/></>;}
-  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story?tab=execution']}><Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<Host/>}/></Routes></MemoryRouter>);
+  function Host(){const {projectId}=useParams();const navigate=useNavigate();return <><button onClick={()=>navigate(`/project/${destination.split('/')[0]}/jobs/${destination.split('/')[1]}?tab=execution`)}>Switch receiver</button><JobStoryPage projectId={projectId!}/></>;}
+  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job?tab=execution']}><Routes><Route path="/project/:projectId/jobs/:jobId" element={<Host/>}/></Routes></MemoryRouter>);
   fireEvent.click(await screen.findByRole('tab',{name:'Inbox (1)'}));fireEvent.click(await screen.findByRole('button',{name:'value.txt',exact:true}));
   await waitFor(()=>expect(signal).toBeDefined());
   fireEvent.click(screen.getByRole('button',{name:'Switch receiver',hidden:true}));
@@ -1909,10 +1908,10 @@ function mountArchive(search = '', state?: Record<string, unknown>) {
     return Promise.reject(new Error(`Unexpected fetch: ${init?.method ?? 'GET'} ${url}`));
   });
   vi.stubGlobal('fetch', requests);
-  render(<MemoryRouter initialEntries={[{ pathname: '/project/tenant/jobs/job/story', search, state }]}>
+  render(<MemoryRouter initialEntries={[{ pathname: '/project/tenant/jobs/job', search, state }]}>
     <ArchiveLocation />
     <Routes>
-      <Route path="/project/:projectId/jobs/:jobId/story" element={<JobStoryPage projectId="tenant" />} />
+      <Route path="/project/:projectId/jobs/:jobId" element={<JobStoryPage projectId="tenant" />} />
       <Route path="/project/:projectId/goals" element={<JobInboxProvider tenant="tenant"><JobsListPage projectId="tenant" /></JobInboxProvider>} />
       <Route path="/project/:projectId/jobs" element={<JobInboxProvider tenant="tenant"><JobsListPage projectId="tenant" /></JobInboxProvider>} />
     </Routes>
@@ -1937,7 +1936,7 @@ it('AR-001,003,005 archives only the selected job and waits for success before r
   archiveWrites.mockReturnValue(pending.promise);
   await startArchive();
   await screen.findByText('Archiving jobs…');
-  expect(screen.getByTestId('archive-location')).toHaveTextContent('/project/tenant/jobs/job/story');
+  expect(screen.getByTestId('archive-location')).toHaveTextContent('/project/tenant/jobs/job');
   expect(screen.queryByText('Archived 1 job')).toBeNull();
   expect(archiveWrites).toHaveBeenCalledTimes(1);
   expect(archiveWrites).toHaveBeenCalledWith(expect.stringMatching(/\/projects\/tenant\/jobs\/job$/), expect.objectContaining({ method: 'DELETE' }));
@@ -1956,7 +1955,7 @@ it('AR-004 keeps unfinished jobs when confirmation is dismissed', async () => {
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close composer' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(requests).not.toHaveBeenCalled();
-  expect(screen.getByTestId('archive-location')).toHaveTextContent('/project/tenant/jobs/job/story');
+  expect(screen.getByTestId('archive-location')).toHaveTextContent('/project/tenant/jobs/job');
   expect(screen.queryByText('Archived 1 job')).toBeNull();
 });
 
@@ -1987,7 +1986,7 @@ it.each(['network', 404, 501, 503])('AR-009 retains the story and retry after ar
   await startArchive();
   await screen.findByText('1 job operation failed');
   expect(screen.getByText('Archive unavailable', { exact: false })).toBeVisible();
-  expect(screen.getByTestId('archive-location')).toHaveTextContent('/project/tenant/jobs/job/story');
+  expect(screen.getByTestId('archive-location')).toHaveTextContent('/project/tenant/jobs/job');
   expect(screen.queryByText('Archived 1 job')).toBeNull();
   const retry = within(screen.getByRole('dialog')).getByRole('button', { name: 'Send', exact: true });
   await waitFor(() => expect(retry).not.toHaveClass('ant-btn-loading'));
@@ -2051,7 +2050,7 @@ it('AR-002,010,011 retains accepted cancellation on failure and returns to Goals
   fireEvent.click(within(dialog).getByRole('button',{name: 'Send',exact:true}));
   await screen.findByText(/only archiving remains/);
   expect(within(dialog).getByLabelText('Cancellation message (optional)')).toBeDisabled();
-  expect(screen.getByTestId('archive-location')).toHaveTextContent('/project/tenant/jobs/job/story');
+  expect(screen.getByTestId('archive-location')).toHaveTextContent('/project/tenant/jobs/job');
   expect(screen.queryByText('Archived 1 job')).toBeNull();
   const before=vi.mocked(getJob).mock.calls.length;
   const retry = within(dialog).getByRole('button',{name: 'Send',exact:true});
@@ -2072,8 +2071,8 @@ it.each(['restart','archive'].flatMap(action=>['job','tenant'].flatMap(change=>[
   const requests=vi.fn((url:string, init?:RequestInit)=>init?.method ? pending.promise : Promise.resolve({ok:true,json:async()=>data.restart_scopes}));
   vi.stubGlobal('fetch',requests);
   vi.mocked(getJob).mockImplementation(async (tenant,id)=>metadata({job_id:id,tenant_id:tenant,status:action==='restart'?'COMPLETED':'RUNNING',store:'ACTIVE'}));
-  function Host(){const {projectId}=useParams(); const navigate=useNavigate(); return <><button onClick={()=>navigate(change==='job'?'/project/tenant/jobs/new/story':'/project/other/jobs/job/story')}>Switch identity</button><JobStoryPage projectId={projectId!}/><output data-testid="path">{useLocation().pathname}</output></>;}
-  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story']}><Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<Host/>}/></Routes></MemoryRouter>);
+  function Host(){const {projectId}=useParams(); const navigate=useNavigate(); return <><button onClick={()=>navigate(change==='job'?'/project/tenant/jobs/new':'/project/other/jobs/job')}>Switch identity</button><JobStoryPage projectId={projectId!}/><output data-testid="path">{useLocation().pathname}</output></>;}
+  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job']}><Routes><Route path="/project/:projectId/jobs/:jobId" element={<Host/>}/></Routes></MemoryRouter>);
   await screen.findByRole('region',{name:'Job prompt'});
   fireEvent.click(screen.getByRole('button',{name:action==='restart'?'Restart':'Archive',exact:true}));
   const dialog=screen.getByRole('dialog');
@@ -2087,7 +2086,7 @@ it.each(['restart','archive'].flatMap(action=>['job','tenant'].flatMap(change=>[
   await screen.findByRole('region',{name:'Job prompt'});
   const before=vi.mocked(getJob).mock.calls.length;
   await act(async()=>outcome==='success'?pending.resolve(new Response(JSON.stringify({job_id:'restarted'}))):pending.reject(new Error('obsolete operation')));
-  expect(screen.getByTestId('path')).toHaveTextContent(change==='job'?'/project/tenant/jobs/new/story':'/project/other/jobs/job/story');
+  expect(screen.getByTestId('path')).toHaveTextContent(change==='job'?'/project/tenant/jobs/new':'/project/other/jobs/job');
   expect(getJob).toHaveBeenCalledTimes(before);
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(requests.mock.calls.filter(([,init])=>init?.method).map(([url])=>url)).toEqual([expect.stringContaining('/projects/tenant/jobs/job')]);
@@ -2099,8 +2098,8 @@ it.each(['restart','archive'].flatMap(action=>['job','tenant'].flatMap(change=>[
 
 it('JS-004,006 initial Trace deep links recover through StrictMode effect replay', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok:true,json:async()=>story }));
-  render(<StrictMode><MemoryRouter initialEntries={['/project/tenant/jobs/job/story?nodeId=n_40']}><Routes>
-    <Route path="/project/:projectId/jobs/:jobId/story" element={<JobStoryPage projectId="tenant" />} />
+  render(<StrictMode><MemoryRouter initialEntries={['/project/tenant/jobs/job?nodeId=n_40']}><Routes>
+    <Route path="/project/:projectId/jobs/:jobId" element={<JobStoryPage projectId="tenant" />} />
   </Routes></MemoryRouter></StrictMode>);
   await recordedTask('Development.Design.Task 3.2');
   expect(screen.getByRole('heading',{name:'Run Summary'})).toBeVisible();
@@ -2109,8 +2108,8 @@ it('JS-004,006 initial Trace deep links recover through StrictMode effect replay
 it('JS-008 restart points resolve when leaving Trace', async () => {
   const pending=deferred<Response>();
   const requests=vi.fn().mockReturnValue(pending.promise);vi.stubGlobal('fetch',requests);
-  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story?tab=execution']}><Routes>
-    <Route path="/project/:projectId/jobs/:jobId/story" element={<JobStoryPage projectId="tenant" />} />
+  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job?tab=execution']}><Routes>
+    <Route path="/project/:projectId/jobs/:jobId" element={<JobStoryPage projectId="tenant" />} />
   </Routes></MemoryRouter>);
   fireEvent.click(screen.getByRole('button',{name:'Restart',exact:true}));
   fireEvent.click(screen.getByRole('tab',{name:'Thread',exact:true}));
@@ -2346,7 +2345,7 @@ describe('C1 source recovery',()=>{
     expect(postCalls()).toHaveLength(1);
     cleanup();
     vi.mocked(getJob).mockResolvedValue(metadata({tenant_id:change==='tenant'?'other':'tenant',job_id:change==='job'?'other':'job',status:'ACTIVE',store:'ACTIVE'}));
-    render(<MemoryRouter initialEntries={[`/project/${change==='tenant'?'other':'tenant'}/jobs/${change==='job'?'other':'job'}/story`]}><Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<JobStoryPage projectId={change==='tenant'?'other':'tenant'} />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={[`/project/${change==='tenant'?'other':'tenant'}/jobs/${change==='job'?'other':'job'}`]}><Routes><Route path="/project/:projectId/jobs/:jobId" element={<JobStoryPage projectId={change==='tenant'?'other':'tenant'} />} /></Routes></MemoryRouter>);
     await act(async()=>outcome==='success'?pending.resolve(new Response(JSON.stringify({job_id:'obsolete-successor'}))):pending.reject(new Error('obsolete restart')));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByText('obsolete restart')).toBeNull();
@@ -2361,7 +2360,7 @@ it('R19 late ordinary source refresh cannot affect a newly selected job',async()
   fireEvent.click(within(dialog).getByRole('button',{name:'Refresh source'}));
   cleanup();
   vi.mocked(getJob).mockResolvedValue(metadata({job_id:'other',status:'ACTIVE',store:'ACTIVE'}));
-  render(<MemoryRouter initialEntries={['/project/tenant/jobs/other/story']}><Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<JobStoryPage projectId="tenant" />} /></Routes></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/project/tenant/jobs/other']}><Routes><Route path="/project/:projectId/jobs/:jobId" element={<JobStoryPage projectId="tenant" />} /></Routes></MemoryRouter>);
   await act(async()=>old.resolve(metadata()));
   expect(postCalls()).toHaveLength(0);
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -2376,7 +2375,7 @@ it.each(['job','tenant'].flatMap(change=>['success','failure'].map(outcome=>({ch
  cleanup();
  const tenant=change==='tenant'?'other':'tenant',id=change==='job'?'other':'job';
  vi.mocked(getJob).mockResolvedValue(metadata({tenant_id:tenant,job_id:id,status:'ACTIVE',store:'ACTIVE'}));
- render(<MemoryRouter initialEntries={[`/project/${tenant}/jobs/${id}/story`]}><Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<JobStoryPage projectId={tenant}/>} /></Routes></MemoryRouter>);
+ render(<MemoryRouter initialEntries={[`/project/${tenant}/jobs/${id}`]}><Routes><Route path="/project/:projectId/jobs/:jobId" element={<JobStoryPage projectId={tenant}/>} /></Routes></MemoryRouter>);
  await screen.findByRole('region',{name:'Job prompt'});const reads=vi.mocked(getJob).mock.calls.length;
  await act(async()=>outcome==='success'?pending.resolve():pending.reject(new Error('obsolete cancellation')));
  expect(getJob).toHaveBeenCalledTimes(reads);expect(postCalls()).toHaveLength(0);
@@ -2528,10 +2527,10 @@ it.each(['job', 'tenant'])('ENV-22 clears Env and ignores late metadata across %
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('No extra reads')));
   let navigate!: ReturnType<typeof useNavigate>;
   function Host() { navigate = useNavigate(); return <JobStoryPage projectId={useParams().projectId!} />; }
-  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job/story?tab=env']}><Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<Host />} /></Routes></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/project/tenant/jobs/job?tab=env']}><Routes><Route path="/project/:projectId/jobs/:jobId" element={<Host />} /></Routes></MemoryRouter>);
   await screen.findByText('original-env');
   fireEvent.click(screen.getByRole('button', { name: /Refresh$/ }));
-  act(() => navigate(change === 'job' ? '/project/tenant/jobs/new/story?tab=env' : '/project/other/jobs/job/story?tab=env'));
+  act(() => navigate(change === 'job' ? '/project/tenant/jobs/new?tab=env' : '/project/other/jobs/job?tab=env'));
   expect(screen.queryByText('original-env')).toBeNull();
   await act(async () => pending.resolve(metadata({ execution: execution('obsolete-env') })));
   expect(screen.queryByText('obsolete-env')).toBeNull();
@@ -2542,8 +2541,8 @@ it.each(['job', 'tenant'])('ENV-22 clears Env and ignores late metadata across %
 it('ENV-26 keeps the originating list filters on the Env return link across tab changes', async () => {
   const returnTo = '/project/tenant/jobs?executionState=cells-v1&scope=roots&status=READY&q=report&sort=submitted&order=descend';
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => story }));
-  render(<MemoryRouter initialEntries={[{ pathname: '/project/tenant/jobs/job/story', search: '?tab=env', state: { goalsReturnTo: returnTo } }]}>
-    <Routes><Route path="/project/:projectId/jobs/:jobId/story" element={<JobStoryPage projectId="tenant" />} /></Routes>
+  render(<MemoryRouter initialEntries={[{ pathname: '/project/tenant/jobs/job', search: '?tab=env', state: { goalsReturnTo: returnTo } }]}>
+    <Routes><Route path="/project/:projectId/jobs/:jobId" element={<JobStoryPage projectId="tenant" />} /></Routes>
   </MemoryRouter>);
   expect(screen.getByRole('link', { name: 'Back to inbox', exact: true })).toHaveAttribute('href', returnTo);
   fireEvent.click(screen.getByRole('tab', { name: 'Trace', exact: true }));

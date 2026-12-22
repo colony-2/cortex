@@ -1,3 +1,4 @@
+import { jobThreadPath } from '../utils/jobThreadPath';
 import { requirementSummary } from '../utils/executionRequirements';
 import GoalPrompt from './GoalPrompt';
 import JobLeaseTimeline from './JobLeaseTimeline';
@@ -40,7 +41,7 @@ export default function JobListDetails({ job, inspection, projectId, showPrompt 
     }
   };
   const jobLink = (id: string, tenant = projectId, label = 'View execution') => (
-    <Link className="compact-touch-link" key={id} state={{ goalsReturnTo: navigationState?.goalsReturnTo || location.pathname + location.search }} to={`/project/${encodeURIComponent(tenant)}/jobs/${encodeURIComponent(id)}/story${tenant === projectId ? jobFilterSearch(searchParams) : ''}`}>{label}</Link>
+    <Link className="compact-touch-link" key={id} state={{ goalsReturnTo: navigationState?.goalsReturnTo || location.pathname + location.search }} to={`${jobThreadPath(tenant, id)}${tenant === projectId ? jobFilterSearch(searchParams) : ''}`}>{label}</Link>
   );
   add('Recipe', job.recipe);
   add('Cell', job.cell_name);

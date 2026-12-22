@@ -25,7 +25,7 @@ test.beforeEach(async({page,context,baseURL})=>{
  });
 });
 test('CX-IN-01,02,05,07,12,13,15 actual tabs, stored/value previews and keyboard restoration',async({page})=>{
- await page.goto('/project/demo/jobs/job/story?tab=execution');
+ await page.goto('/project/demo/jobs/job?tab=execution');
  await page.getByText('Inspect selected inputs',{exact:false}).first().click();
  await expect(page.getByRole('tab',{name:'Overview',exact:true})).toHaveAttribute('aria-selected','true');
  const tabs=page.getByRole('tablist').last();
@@ -52,7 +52,7 @@ test('CX-IN-01,02,05,07,12,13,15 actual tabs, stored/value previews and keyboard
 });
 test('phone Inbox remains readable and selectable',async({page})=>{
  await page.setViewportSize({width:390,height:844});
- await page.goto('/project/demo/jobs/job/story?tab=execution');
+ await page.goto('/project/demo/jobs/job?tab=execution');
  await page.getByText('Inspect selected inputs',{exact:false}).first().click();
  await page.getByRole('tab',{name:'Inbox (3)'}).click();
  await expect(page.getByRole('tab',{name:'Inbox (3)'})).toHaveAttribute('aria-selected','true');

@@ -1,3 +1,4 @@
+import { jobThreadPath } from '../utils/jobThreadPath';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { RecipeJobSummary } from '@colony2/shared/types';
 import { requirementSummary } from '../utils/executionRequirements';
@@ -13,7 +14,7 @@ export default function JobExecutionRequirements({ job, projectId, navigationSta
   if (!summary) return null;
   const query = new URLSearchParams(jobFilterSearch(params));
   query.set('tab', 'runtime');
-  return <Link className="job-requirements-summary" to={`/project/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(job.job_id)}/story?${query}`}
+  return <Link className="job-requirements-summary" to={`${jobThreadPath(projectId, job.job_id)}?${query}`}
     title={summary}
     state={{ ...navigationState, goalsReturnTo: navigationState?.goalsReturnTo || location.pathname + location.search }}>
     <span>{summary}</span>

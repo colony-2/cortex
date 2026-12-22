@@ -70,7 +70,7 @@ async function patch(dialog:ReturnType<Page['getByRole']>){
 
 test('R17 R18 restart of a running job reaches the service, retains conflict draft and replays unchanged after reload',async({page})=>{
  const f=await fixture(page);await page.setViewportSize({width:1280,height:1100});
- await page.goto('/project/recovery/jobs/source/story');
+ await page.goto('/project/recovery/jobs/source');
  const dialog=await open(page);await patch(dialog);
  await expect(dialog.getByRole('button',{name:'Restart',exact:true})).toBeEnabled();
  await expect(dialog.getByText('Restart as an independent job')).toBeVisible();
@@ -106,7 +106,7 @@ test('R17 R18 restart of a running job reaches the service, retains conflict dra
  await reloaded.getByPlaceholder('e.g. "james@example.com"').fill('different editor draft');
  const replayReads=f.reads.length;f.restart('success');
  await reloaded.getByRole('button',{name:'Retry saved request'}).click();
- await expect(page).toHaveURL(/jobs\/accepted-successor\/story/);
+ await expect(page).toHaveURL(/jobs\/accepted-successor(?:[?#]|$)/);
  expect(f.posts).toHaveLength(2);expect(f.posts[1]).toBe(saved);
  expect(f.reads.length).toBe(replayReads);
  expect(f.cancellations).toEqual(['/api/projects/recovery/jobs/source/cancel']);
@@ -116,7 +116,7 @@ test('R17 R18 restart of a running job reaches the service, retains conflict dra
 for (const entry of ['header','chapter'] as const) {
 test(`R18 accepted fresh restart of a running job from ${entry} navigates without cancellation`,async({page})=>{
  const f=await fixture(page);f.restart('success');
- await page.goto('/project/recovery/jobs/source/story');
+ await page.goto('/project/recovery/jobs/source');
  let dialog;
  if(entry==='header') dialog=await open(page);
  else {
@@ -131,7 +131,7 @@ test(`R18 accepted fresh restart of a running job from ${entry} navigates withou
  }
  const reads=f.reads.length;
  await dialog.getByRole('button',{name:'Restart',exact:true}).click();
- await expect(page).toHaveURL(/jobs\/accepted-successor\/story/);
+ await expect(page).toHaveURL(/jobs\/accepted-successor(?:[?#]|$)/);
  await expect(dialog).toBeHidden();
  expect(f.posts).toHaveLength(1);
  expect(JSON.parse(f.posts[0])).toMatchObject({scope_id:'retained-boundary',intent: 'independent'});
@@ -143,7 +143,7 @@ test(`R18 accepted fresh restart of a running job from ${entry} navigates withou
 
 test('R06 R09 denied details permit explicit independent restart and lost responses retain the draft',async({page})=>{
  const f=await fixture(page);await page.setViewportSize({width:1280,height:1100});
- await page.goto('/project/recovery/jobs/source/story');const dialog=await open(page);await patch(dialog);
+ await page.goto('/project/recovery/jobs/source');const dialog=await open(page);await patch(dialog);
  f.cancelError(403);await dialog.getByRole('button',{name:'Cancel source'}).click();
  const confirmation=page.getByRole('dialog',{name:'Cancel job'});
  await expect(confirmation).not.toHaveClass(/ant-zoom/);
@@ -166,7 +166,7 @@ test('R06 R09 denied details permit explicit independent restart and lost respon
 
 test('C1-M01 M05 M06 M08 X02 X03 V03 inbox return, recorded identity and explicit goal-link retirement',async({page})=>{
  await fixture(page);await page.setViewportSize({width:1280,height:900});
- await page.goto('/project/recovery/jobs/source/story');
+ await page.goto('/project/recovery/jobs/source');
  // Supply remembered former membership through browser navigation state.
  await page.evaluate(()=>{history.replaceState({usr:{goalId:'former-A',goalsReturnTo:'/project/recovery/jobs?view=all'},key:'fixture'},'',location.href);});
  await page.reload();
@@ -174,7 +174,7 @@ test('C1-M01 M05 M06 M08 X02 X03 V03 inbox return, recorded identity and explici
  await page.getByRole('tab',{name:'Graph',exact:true}).click();
  await page.getByRole('button',{name:'Related jobs'}).click();
  await expect(page.getByRole('region',{name:'Other attempts at this goal'})).toHaveCount(0);
- await expect(page.getByRole('link',{name:'Job · recorded-parent'})).toHaveAttribute('href','/project/recorded-tenant/jobs/recorded-parent/story');
+ await expect(page.getByRole('link',{name:'Job · recorded-parent'})).toHaveAttribute('href','/project/recorded-tenant/jobs/recorded-parent');
  await expect(page.getByRole('link',{name:'Goal · former-A'})).toHaveCount(0);
  await capture(page,'11-returned-primary-navigation');
  await page.goto('/project/recovery/goals/former-A');
@@ -222,14 +222,14 @@ for (const phone of [false, true]) {
   const loadMore = page.getByRole('button', { name: 'Load more jobs', exact: true });
   const retainedLink = rows.getByRole('link', { name: 'platform: Recover release validation', exact: true });
   await expect(rows).toHaveCount(1);
-  await expect(retainedLink).toHaveAttribute('href', '/project/recovery/jobs/source/story');
+  await expect(retainedLink).toHaveAttribute('href', '/project/recovery/jobs/source');
   await expect(page).toHaveURL('/project/recovery/jobs');
   await expect(loadMore).toBeEnabled();
   expect(reads).toEqual([visibleStart]);
   await loadMore.click();
   await expect(loadMore).toHaveCount(0);
   await expect(rows).toHaveCount(1);
-  await expect(retainedLink).toHaveAttribute('href', '/project/recovery/jobs/source/story');
+  await expect(retainedLink).toHaveAttribute('href', '/project/recovery/jobs/source');
   expect(reads).toEqual([visibleStart, visibleSuffix]);
   await capture(page, phone ? '16-retained-inbox-phone' : '15-retained-inbox-desktop');
   // A direct old cursor URL and reload must stay explicit: never reinterpret
@@ -244,7 +244,7 @@ for (const phone of [false, true]) {
   if (phone) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
   await page.getByRole('navigation', { name: 'Inboxes' }).getByRole('link', { name: 'Archive', exact: true }).click();
   await expect(rows).toHaveCount(1);
-  await expect(rows.getByRole('link', { name: 'platform: Hidden validation', exact: true })).toHaveAttribute('href', '/project/recovery/jobs/hidden/story?inbox=archive');
+  await expect(rows.getByRole('link', { name: 'platform: Hidden validation', exact: true })).toHaveAttribute('href', '/project/recovery/jobs/hidden?inbox=archive');
   await expect(loadMore).toHaveCount(0);
   await expect(page).toHaveURL('/project/recovery/jobs?inbox=archive');
   expect(reads.slice(3)).toEqual([
@@ -257,7 +257,7 @@ for (const width of [1280, 390, 320]) {
  test(`compact story actions remain reachable without overlap at ${width}px`, async ({ page }) => {
   await fixture(page,true);
   await page.setViewportSize({ width, height: 900 });
-  await page.goto('/project/recovery/jobs/source/story');
+  await page.goto('/project/recovery/jobs/source');
   await page.getByRole('tab',{name:'Execution',exact:true}).click();
   const actions = page.getByRole('group', { name: 'Job actions', exact: true });
   const refresh = actions.getByRole('switch', { name: 'Auto-refresh', exact: true });

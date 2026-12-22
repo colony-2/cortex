@@ -23,8 +23,8 @@ for (const width of [1440, 390]) test(`legacy goal detail explains retirement an
   await expect(page.locator('.goal-overview-content')).toHaveCount(0);
   await page.getByRole('link',{name:'Open All jobs'}).click();
   await expect(page).toHaveURL('/project/retirement/jobs');
-  await expect(page.getByRole('link',{name:'platform: Preserve the recorded result producer'})).toHaveAttribute('href','/project/retirement/jobs/consumer-A/story');
-  await expect(page.getByRole('link',{name:'platform: Another recorded producer'})).toHaveAttribute('href','/project/retirement/jobs/consumer-B/story');
+  await expect(page.getByRole('link',{name:'platform: Preserve the recorded result producer'})).toHaveAttribute('href','/project/retirement/jobs/consumer-A');
+  await expect(page.getByRole('link',{name:'platform: Another recorded producer'})).toHaveAttribute('href','/project/retirement/jobs/consumer-B');
   await expect(page.getByText('STALE-SECONDARY')).toHaveCount(0);
   expect(reads.some(path=>path.includes('/goals/') || path === 'goal-filter' || path.includes('/jobs/consumer-'))).toBe(false);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

@@ -2,7 +2,7 @@ import { Alert, Descriptions, Space, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { StoryNode } from '../utils/storyTree';
-import { jobPath } from './JobWaitLinks';
+import { jobThreadPath } from '../utils/jobThreadPath';
 
 function field(value: unknown, ...path: string[]): unknown {
   for (const key of path) {
@@ -86,7 +86,7 @@ const childActions = new Map([
 
 function childInfo(task: StoryNode, project: string): Summary | undefined {
   const { title, input, output } = task;
-  const job = (id: string | undefined, tenant = project) => id ? <Link to={jobPath(tenant, id)}>{id}</Link> : 'Not recorded';
+  const job = (id: string | undefined, tenant = project) => id ? <Link to={jobThreadPath(tenant, id)}>{id}</Link> : 'Not recorded';
   if (title === 'parallel-launch') {
     return { title: 'Start parallel child job', facts: [
       ['Branch', text(input, 'branch_id') ?? 'Not recorded'],

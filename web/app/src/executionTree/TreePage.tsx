@@ -1,4 +1,4 @@
-import { jobPath } from '../components/JobWaitLinks';
+import { jobThreadPath } from '../utils/jobThreadPath';
 import { JobActionIcons } from '../components/JobActionIcons';
 import RestartJobDialog from '../components/RestartJobDialog';
 import { Button, Modal, Tooltip } from 'antd';
@@ -241,7 +241,7 @@ export function TreeWorkspace({tenant,entry,active=true,embedded=false,onCloseGr
             <JobActionIcons graph={dagPath(tenant, detail.job_id, detail.job_type)} onRefresh={() => controller?.refresh()}
               onRestart={() => setAction({job:detail, type:'restart'})} onArchive={() => setAction({job:detail, type:'archive'})}
               onCancel={cancellation.eligible(detail) ? () => cancellation.open(detail) : undefined} />
-            <Tooltip title="Open thread" trigger={['hover','focus']}><Link className="tree-detail-action" aria-label="Open thread" to={jobPath(tenant,detail.job_id)} state={{treeReturnTo:returnTo}}><CommentOutlined/></Link></Tooltip>
+            <Tooltip title="Open thread" trigger={['hover','focus']}><Link className="tree-detail-action" aria-label="Open thread" to={jobThreadPath(tenant,detail.job_id)} state={{treeReturnTo:returnTo}}><CommentOutlined/></Link></Tooltip>
           </div>}
         </div>}
         {detail?.prompt && <TreePrompt key={detail.job_id} prompt={detail.prompt} />}

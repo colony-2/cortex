@@ -399,7 +399,7 @@ for (const width of [1920, 2560]) test(`review workspace and composer fill the t
   await expect(page.getByRole('heading', {name: 'Reviews', exact: true})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Collapse navigation'})).toBeVisible();
   await page.goto(`${target}&requestId=native-one`);
-  await expect(page).toHaveURL(/\/project\/v2\/jobs\/one\/story\?/);
+  await expect(page).toHaveURL(/\/v2\/jobs\/one\?/);
   await expect(page.getByRole('button', {name: 'Collapse navigation'})).toBeVisible();
 });
 

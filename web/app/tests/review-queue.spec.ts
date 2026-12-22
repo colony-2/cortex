@@ -33,7 +33,7 @@ for (const width of [1440, 390]) test(`Reviews inbox search, sorting, and live u
   await page.route('**/api/projects/queue/user-inputs/pending', route => route.fulfill({ json: rows }));
   await page.route('**/api/projects/other/user-inputs/pending', route => route.fulfill({ json: [] }));
   await page.route('**/jobs?*', route => route.fulfill({ json: { jobs: [] } }));
-  await page.route('**/jobs/first', route => route.fulfill({ json: { ...first, status: 'READY', store: 'ACTIVE' } }));
+  await page.route('**/api/projects/queue/jobs/first', route => route.fulfill({ json: { ...first, status: 'READY', store: 'ACTIVE' } }));
   await page.route('**/jobs/first/conversation?*', route => route.fulfill({ json: {
     tenant_id: 'queue', job_id: 'first', entries: [], snapshot_token: 'snapshot', snapshot_revision: 1, completeness: 'complete',
   } }));
@@ -70,7 +70,7 @@ for (const width of [1440, 390]) test(`Reviews inbox search, sorting, and live u
 
   await expect(page.getByRole('link', { name: 'platform: First project review' })).toBeVisible();
   await page.getByRole('link', { name: 'platform: First project review' }).click();
-  await expect(page).toHaveURL(/\/project\/queue\/jobs\/first\/story\?/);
+  await expect(page).toHaveURL(/\/queue\/jobs\/first\?/);
   await page.getByRole('textbox', { name: 'Confirm the request?' }).fill('Yes');
   await page.getByRole('button', { name: 'Submit', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Confirm the request?' })).toHaveCount(0);

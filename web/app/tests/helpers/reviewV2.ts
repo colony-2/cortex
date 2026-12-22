@@ -21,7 +21,7 @@ export async function reviewV2BrowserFixture(page:Page, compactDocument=false) {
  await page.route('**/api/projects/v2',r=>r.fulfill({json:{id:'v2',name:'v2'}}));
  await mockCells(page,['platform']);
  await page.route('**/user-inputs/pending',r=>r.fulfill({json:state.pending?[{...jobIdentity,id:'one',client_payload_revision:state.native==='native-one'?1:2,request_id:state.native}]:[]}));
- await page.route(/\/jobs\/one(?:\?.*)?$/,r=>r.fulfill({json:activity()}));
+ await page.route(/\/api\/projects\/v2\/jobs\/one(?:\?.*)?$/,r=>r.fulfill({json:activity()}));
  await page.route('**/jobs/one/children?*',r=>r.fulfill({json:{jobs:[]}}));
  await page.route('**/tree-node',r=>{const id=new URL(r.request().url()).pathname.split('/').slice(-2)[0];return r.fulfill({json:{node:{tenant_id:'v2',job_id:id,job_type:'build',status:'ACTIVE',...(id==='one'?{title:'Review viewer usability',parent_job_id:'parent'}:id==='parent'?{prompt:'Improve the review reading and response flow',parent_job_id:'root'}:{title:'Build a useful job workspace',store:'ARCHIVED'})},observed_at:'now'}});});
  await page.route('**/user-inputs/one',r=>{state.details++;return r.fulfill(state.pending?{json:{jobId:'one',status:'pending',startTime:'2026-11-16T12:00:00Z',form:{...form(),request:{...state.request,review_id:state.liveReviewId||state.request.review_id}}}}:{status:204,body:''});});

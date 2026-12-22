@@ -30,7 +30,7 @@ async function inboxFixture(page: Page, withRequirements = false) {
   });
   const state = { jobs, submissions: [] as any[], submittedFilenames: [] as string[][], jobReads: [] as URLSearchParams[], withoutReviews: new Set<string>() };
   if (withRequirements) Object.assign(jobs[0], { last_lease_updated_at: '2026-11-22T14:00:00Z' });
-  await page.route(/\/jobs\/one(?:\?.*)?$/, route => route.fulfill({ json: jobs[0] }));
+  await page.route(/\/api\/projects\/v2\/jobs\/one(?:\?.*)?$/, route => route.fulfill({ json: jobs[0] }));
   await page.route(/\/api\/projects\/v2\/cells(?:\/[^/?]+)?(?:\?.*)?$/, route => {
     const selected = new URL(route.request().url()).pathname.split('/')[5];
     return route.fulfill({ json: selected ? cells.find(cell => cell.id === selected) : { cells } });
@@ -387,7 +387,7 @@ test('the header aligns search with the thread list and preserves sorting when a
   expect(new URL(page.url()).searchParams.get('sort')).toBe('subject');
   await rows.first().getByRole('link', { name: 'platform: Make reviews easier to read' }).click();
   await search.fill('workflow');
-  await expect(page).toHaveURL(/\/one\/story/);
+  await expect(page).toHaveURL(/\/one(?:[?#]|$)/);
   await search.press('Enter');
   await expect(rows).toHaveCount(43);
 });
@@ -515,7 +515,7 @@ test('embedded review preserves draft through sidebar expansion and Settings, an
   await page.setViewportSize({ width: 1440, height: 1000 });
   const fixture = await inboxFixture(page);
   await page.route('**/api/projects/v2/admin*', route => route.fulfill({ json: { revision: '1', hooks: [], configs: [], git: [], secretReferences: [], secretWrites: false } }));
-  await page.goto('/project/v2/jobs/one/story');
+  await page.goto('/project/v2/jobs/one');
   await expect(page.getByRole('button', { name: 'Collapse navigation' })).toBeVisible({ timeout: 45_000 });
   await expect(page.locator('.inbox-history-message[open] > summary').filter({ hasText: 'Make reviews easier to read' })).toBeVisible();
   await v2Selected(page, 0);
@@ -559,7 +559,7 @@ test('embedded review preserves draft through sidebar expansion and Settings, an
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('link', { name: 'Drafts', exact: true }).click();
   await page.getByRole('link', { name: /Review response · Keep this response/ }).click();
-  await expect(page).toHaveURL(/\/jobs\/one\/story\?/);
+  await expect(page).toHaveURL(/\/jobs\/one\?/);
   await v2Selected(page, 0);
   await expect(editor).toHaveValue('Keep this response while I inspect the cell list.');
   await page.getByRole('tab', { name: 'Execution', exact: true }).click();
@@ -598,7 +598,7 @@ test('opens a closed review inline and retains its attachment preview across thr
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/conversation') || path.endsWith('/conversation/entry')) reads.push(path);
   });
-  await page.goto('/project/v2/jobs/one/story');
+  await page.goto('/project/v2/jobs/one');
   await expect(page.getByRole('heading', { name: fixture.jobs[0].prompt, exact: true })).toBeVisible();
   await expect(page.locator('.inbox-original > summary')).toContainText('author@example.com');
   const latest = page.locator('.inbox-history-message[data-occurrence="entry"]');
@@ -673,7 +673,7 @@ test('attachment drops in inline and popped-out replies survive navigation', asy
   await expect(docked.getByText(/maximized\.txt/)).toBeVisible();
   await docked.getByRole('button', { name: 'Restore composer size', exact: true }).click();
   await docked.getByRole('button', { name: 'Return reply to thread', exact: true }).click();
-  await expect(page).toHaveURL(/\/jobs\/one\/story\?/);
+  await expect(page).toHaveURL(/\/jobs\/one\?/);
   await expect(docked).toHaveCount(0);
   await first.getByRole('button', { name: 'Minimize composer' }).click();
   await expect(inline.getByLabel(field, { exact: true })).toHaveValue(feedback);
@@ -696,7 +696,7 @@ test('old review links redirect to the inbox and the matching thread document', 
   await expect(page.getByRole('heading', { name: 'Reviews', exact: true })).toBeVisible();
   const query = new URLSearchParams({ review_id: fixture.state.request.review_id, document_id: 'review/source.txt' });
   await page.goto(`/project/v2/reviews/one?${query}`);
-  await expect(page).toHaveURL(/\/project\/v2\/jobs\/one\/story\?/);
+  await expect(page).toHaveURL(/\/v2\/jobs\/one\?/);
   await v2Selected(page, 2);
 });
 
@@ -712,7 +712,7 @@ test('a recorded review question aligns with other thread messages and shows its
   await page.route('**/jobs/producer/stored-document?*', route =>
     new URL(route.request().url()).searchParams.get('name') === 'review/note.md'
       ? route.fulfill({ contentType: 'text/markdown', body: '# Retained note' }) : route.fallback());
-  await page.goto('/project/v2/jobs/one/story');
+  await page.goto('/project/v2/jobs/one');
   const request = page.locator('details.inbox-history-message[data-occurrence="entry"]').filter({ hasText: fixture.state.request.title });
   const response = page.locator('details.inbox-history-message[data-occurrence="entry"]').filter({ hasText: 'Please read the retained note.' });
   await page.getByText('4 earlier messages', {exact:true}).click();
@@ -747,8 +747,8 @@ test('a waiting thread uses listed job titles and looks up missing dependencies'
   await page.goto('/project/v2/jobs');
   await page.getByRole('link', { name: 'platform: Make reviews easier to read', exact: true }).click();
   const dependencies = page.getByRole('list', { name: 'Jobs this thread is waiting for' });
-  await expect(dependencies.getByRole('link', { name: 'Cached prerequisite' })).toHaveAttribute('href', '/project/v2/jobs/job-1/story');
-  await expect(dependencies.getByRole('link', { name: 'Run the unlisted prerequisite first.' })).toHaveAttribute('href', '/project/v2/jobs/unlisted/story');
+  await expect(dependencies.getByRole('link', { name: 'Cached prerequisite' })).toHaveAttribute('href', '/project/v2/jobs/job-1');
+  await expect(dependencies.getByRole('link', { name: 'Run the unlisted prerequisite first.' })).toHaveAttribute('href', '/project/v2/jobs/unlisted');
   expect(reads.filter(path => /\/(job-1|unlisted)\/tree-node$/.test(path))).toEqual(['/api/projects/v2/jobs/unlisted/tree-node']);
 });
 
@@ -770,7 +770,7 @@ test('opens a single original message and presents its inputs as attachments', a
   } }));
   await page.route('**/jobs/one/tasks/0/artifacts/brief.md', route =>
     route.fulfill({ contentType: 'text/plain', body: '# Attached brief' }));
-  await page.goto('/project/v2/jobs/one/story');
+  await page.goto('/project/v2/jobs/one');
   const original = page.locator('.inbox-original');
   await expect(original).toHaveCount(1);
   await expect(original).toHaveAttribute('open', '');
@@ -847,7 +847,7 @@ for (const width of [390, 1440]) test(`archive confirmation uses the correct lay
   const fixture = await inboxFixture(page);
   Object.assign(fixture.jobs[24], { completion_status: 'success' });
   const archived: string[] = [];
-  await page.route(/\/jobs\/(one|job-24)$/, route => {
+  await page.route(/\/api\/projects\/v2\/jobs\/(one|job-24)$/, route => {
     if (route.request().method() !== 'DELETE') return route.fallback();
     const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
     archived.push(id);
@@ -895,7 +895,7 @@ for (const width of [390, 1440]) test(`Cancel and Archive composers use exact ta
   Object.assign(fixture.jobs[1], { status: 'ACTIVE', title: 'Update the release report' });
   Object.assign(fixture.jobs[24], { completion_status: 'failed_timeout', title: 'Finished validation' });
   const operations: { method: string; id: string; body: string | null }[] = [];
-  await page.route(/\/jobs\/(one|job-1|job-24)(?:\/cancel)?$/, async route => {
+  await page.route(/\/api\/projects\/v2\/jobs\/(one|job-1|job-24)(?:\/cancel)?$/, async route => {
     const request = route.request();
     if (request.method() === 'GET') return route.fallback();
     const id = new URL(request.url()).pathname.split('/')[5];
@@ -1220,7 +1220,7 @@ test('Drafts badge counts distinct persisted jobs, not draft rows', async ({ pag
   await expect(list.getByRole('listitem')).toHaveCount(3);
   for (const [feedback, reviewId] of [[first, firstReviewId], [second, 'rollout-review']]) {
     const query = new URLSearchParams({ input: '1', review_id: reviewId });
-    await expect(list.getByRole('link', { name: `Review response · ${feedback}`, exact: true })).toHaveAttribute('href', `/project/v2/jobs/one/story?${query}`);
+    await expect(list.getByRole('link', { name: `Review response · ${feedback}`, exact: true })).toHaveAttribute('href', `/project/v2/jobs/one?${query}`);
   }
   await expectSingleJob();
   await page.screenshot({ path: testInfo.outputPath('drafts-three-rows-one-job.png'), animations: 'disabled' });
@@ -1317,7 +1317,7 @@ for (const width of [1440, 768]) test(`upstream runner access and job requiremen
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath(`inbox-upstream-${width}.png`), animations: 'disabled' });
   await requirements.click();
-  await expect(page).toHaveURL(/jobs\/one\/story\?.*tab=runtime/);
+  await expect(page).toHaveURL(/jobs\/one\?.*tab=runtime/);
   await expect(page.getByRole('tab', { name: 'Execution', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('region', { name: 'Execution requirements' })).toContainText('4 cores');
   await page.getByRole('link', { name: 'Back to inbox', exact: true }).click();
@@ -1351,7 +1351,7 @@ test('Trace2 preselects the recorded task boundary and loads patch context on de
     await route.fulfill({json:{project_id:'v2', job_id:'one', scope_id:'build', chapter_ordinal:7, job:{}, visible:{}, redacted_paths:[]}});
   });
   await page.route('**/jobs/one/restart', route => route.fulfill({json:{job_id:'restarted'}}));
-  await page.goto('/project/v2/jobs/one/story?tab=trace2');
+  await page.goto('/project/v2/jobs/one?tab=trace2');
   const table = page.getByRole('table', {name:'Recorded tasks'});
   await expect(table.getByRole('columnheader')).toHaveText(['Time', 'Name', 'Duration']);
   const shortTasks = page.getByRole('switch', {name:'Show < 10s'});
@@ -1404,7 +1404,7 @@ test('Trace2 shows chapter output status immediately before the op name', async 
     started_at:`2026-11-21T12:0${index}:00Z`, finished_at:`2026-11-21T12:0${index + 1}:00Z`,
   }));
   await page.route('**/jobs/one/recorded-trace', route => route.fulfill({json:{terminal:true, tasks}}));
-  await page.goto('/project/v2/jobs/one/story?tab=trace2');
+  await page.goto('/project/v2/jobs/one?tab=trace2');
   const table = page.getByRole('table', {name:'Recorded tasks'});
   const review = table.getByRole('button', {name:'ready review:codex', exact:true});
   await expect(review.locator(':scope > span')).toHaveText(['ready', 'review:codex']);
@@ -1423,7 +1423,7 @@ test('Trace2 filters sub-ten-second tasks and dates the visible user waits acros
     {id:'prepare', title:'run', status:'succeeded', started_at:'2026-03-01T23:59:58', finished_at:'2026-03-02T00:00:07.999'},
     {id:'wait', path:['prompt'], op_type:'input', title:'input:collect_user_input', status:'succeeded', started_at:'2026-03-02T00:01:03', finished_at:'2026-03-02T00:01:13'},
   ]}}));
-  await page.goto('/project/v2/jobs/one/story?tab=trace2');
+  await page.goto('/project/v2/jobs/one?tab=trace2');
   const table = page.getByRole('table', {name:'Recorded tasks'});
   const times = table.locator('time');
   const wait = table.getByRole('button', {name:'wait for user', exact:true});
@@ -1456,7 +1456,7 @@ test('Trace2 uses worker measurements and shows estimated idle time even when sh
     {id:'after', title:'verify', started_at:'2026-11-01T12:04:05', finished_at:'2026-11-01T12:04:15'},
   ].map(task => ({...task, status:'succeeded', attempt:1}));
   await page.route('**/jobs/one/recorded-trace', route => route.fulfill({json:{terminal:true, tasks}}));
-  await page.goto('/project/v2/jobs/one/story?tab=trace2');
+  await page.goto('/project/v2/jobs/one?tab=trace2');
   const table = page.getByRole('table', {name:'Recorded tasks'});
   const gap = table.getByRole('row').filter({hasText:'waiting for resources'});
   await expect(gap.getByRole('cell')).toHaveText(['12:00','waiting for resources','1m0s']);
@@ -1485,11 +1485,11 @@ test('Trace2 uses worker measurements and shows estimated idle time even when sh
 
 test('Execution shows the recorded Git recipe path and full commit', async ({page}) => {
   const fixture = await inboxFixture(page);
-  await page.route(/\/jobs\/one(?:\?.*)?$/, route => route.fulfill({json:{...fixture.jobs[0], job_type:'recipe'}}));
+  await page.route(/\/api\/projects\/v2\/jobs\/one(?:\?.*)?$/, route => route.fulfill({json:{...fixture.jobs[0], job_type:'recipe'}}));
   const path = 'https://example.org/recipes.git//.c2/recipes/build.yaml';
   const commit = '7fe41a14a5f604f51b206e5de123a6f68d6eb602';
   await page.route('**/jobs/one/recipe-source', route => route.fulfill({json:{path, commit}}));
-  await page.goto('/project/v2/jobs/one/story?tab=runtime');
+  await page.goto('/project/v2/jobs/one?tab=runtime');
   const source = page.getByRole('region', {name:'Recipe source'});
   await expect(source.getByText(path, {exact:true})).toBeVisible();
   await expect(source.getByText(commit, {exact:true})).toBeVisible();
@@ -1509,7 +1509,7 @@ test('independent restart ignores stale saves and retries exactly the confirmed 
   });
   const key = 'json-patch-v2:cortex:restart:v2:one';
   const readStorage = () => page.evaluate(storageKey => sessionStorage.getItem(storageKey), key);
-  await page.goto('/project/v2/jobs/one/story');
+  await page.goto('/project/v2/jobs/one');
   const open = async () => {
     const restart = page.getByRole('button', { name: 'Restart', exact: true });
     if (!await restart.isVisible()) await page.locator('.inbox-story-more > summary').click();
@@ -1568,7 +1568,7 @@ test('independent restart ignores stale saves and retries exactly the confirmed 
   await expect(dialog.getByRole('button', { name: 'Retry saved request' })).toBeEnabled();
   await capture('valid-saved-retry');
   await dialog.getByRole('button', { name: 'Retry saved request' }).click();
-  await expect(page).toHaveURL(/\/jobs\/restarted\/story/);
+  await expect(page).toHaveURL(/\/jobs\/restarted(?:[?#]|$)/);
   expect(posts).toEqual([posts[0], posts[0]]);
   expect(await readStorage()).toBeNull();
 });

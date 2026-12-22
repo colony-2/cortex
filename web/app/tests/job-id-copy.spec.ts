@@ -93,7 +93,7 @@ test.describe('desktop inbox', () => {
     const unchanged = async () => {
       expect(page.url()).toBe(initialURL); expect(reads()).toEqual(initialReads);
       await expect(checkbox).toBeChecked();
-      await expect(row.locator('.inbox-job-link')).toHaveAttribute('href', `/project/copy/jobs/${id}/story`);
+      await expect(row.locator('.inbox-job-link')).toHaveAttribute('href', `/project/copy/jobs/${id}`);
       await expect(page.getByRole('list', { name: 'Jobs', exact: true }).getByRole('listitem')).toHaveCount(2);
       await expect(row.getByRole('status')).toHaveText('Job ID copied');
       expect(errors).toEqual([]); expect(await page.evaluate(() => (window as any).copyProhibitedCalls)).toEqual([]);
@@ -201,5 +201,5 @@ test('JC-12 retired goal detail links lead to All with exact-job navigation', as
   await expect(all).toHaveAttribute('href', '/project/copy/jobs');
   await expect(page.getByRole('button', { name: /^Copy job ID / })).toHaveCount(0);
   await all.click();
-  await expect(page.getByRole('link', { name: `platform: ${title}`, exact: true })).toHaveAttribute('href', `/project/copy/jobs/${id}/story`);
+  await expect(page.getByRole('link', { name: `platform: ${title}`, exact: true })).toHaveAttribute('href', `/project/copy/jobs/${id}`);
 });

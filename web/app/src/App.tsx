@@ -35,6 +35,7 @@ import InboxDraftsPage from './components/InboxDraftsPage';
 import ProjectsPage, { projectHome } from './components/ProjectsPage';
 import { JobInboxProvider } from './hooks/useJobInbox';
 import { reviewInboxPath } from './utils/reviewDocumentLocation';
+import { jobThreadPath, jobThreadRoute, legacyJobThreadRoute } from './utils/jobThreadPath';
 import './inbox.css';
 
 const { Header, Content, Sider } = Layout;
@@ -51,13 +52,13 @@ function App() {
 }
 
 function routeProject(pathname: string): string {
-  const encoded = pathname.match(/^\/project\/([^/]+)/)?.[1];
+  const encoded = pathname.match(/^\/project\/([^/]+)/)?.[1] ?? matchPath(shortJobThreadRoute, pathname)?.params.projectId;
   if (!encoded) return 'c2';
   try { return decodeURIComponent(encoded); } catch { return encoded; }
 }
 
 const reviewDetailPath = '/project/:projectId/reviews/:jobId';
-const storyPath = '/project/:projectId/jobs/:jobId/story';
+const shortJobThreadRoute = '/:projectId/jobs/:jobId';
 const loadingStoryThread: ThreadSnapshot = { refresh: async () => {} };
 type DockEntry = { id:string; tenant:string; review?:ReviewReplyTarget; fromNavigationDrawer?:boolean };
 const sidebarWidth = 256;
@@ -91,7 +92,7 @@ function InboxShell({ tenantId, dock }: { tenantId: string; dock: ReturnType<typ
   const compact = useCompact();
   const location = useLocation();
   const selectors = new URLSearchParams(location.search);
-  const storyRoute = useMatch(storyPath);
+  const storyRoute = useMatch(jobThreadRoute);
   const [storyThread, setStoryThread] = useState<StoryThread>();
   const replyThread = (target: ReviewReplyTarget) => {
     if (storyRoute?.params.projectId !== target.tenant || storyRoute.params.jobId !== target.job ||
@@ -258,7 +259,9 @@ function InboxShell({ tenantId, dock }: { tenantId: string; dock: ReturnType<typ
             <Route path="/project/:projectId/goals" element={<Navigate to={`/project/${encodeURIComponent(tenantId)}/jobs`} replace />} />
             <Route path="/project/:projectId/goals/:goalId" element={<Alert type="info" message="Goal links have been retired" description={<Link to={`/project/${encodeURIComponent(tenantId)}/jobs`}>Open All jobs</Link>} />} />
             <Route path="/project/:projectId/jobs/:jobId/tree" element={<TreePage />} />
-            <Route path={storyPath} element={<StoryRoute fallbackProjectId={tenantId} onThreadChange={setStoryThread} />} />
+            <Route path={jobThreadRoute} element={<StoryRoute fallbackProjectId={tenantId} onThreadChange={setStoryThread} />} />
+            <Route path={shortJobThreadRoute} element={<JobThreadRedirect />} />
+            <Route path={legacyJobThreadRoute} element={<JobThreadRedirect />} />
             <Route path={planningQuestionsRoute} element={<PlanningQuestionsRoute />} />
             <Route path="/reviews" element={<LegacyReviewRedirect fallbackProjectId={tenantId} />} />
             <Route path="/project/:projectId/reviews" element={<LegacyReviewRedirect fallbackProjectId={tenantId} />} />
@@ -302,7 +305,13 @@ function LegacyReviewRedirect({ fallbackProjectId }: { fallbackProjectId: string
   const path = `/project/${encodeURIComponent(projectId)}/jobs`;
   if (jobId) selectors.set('input','1'); else selectors.set('inbox','reviews');
   const state = jobId ? { inboxReturnTo: reviewInboxPath(projectId, location.search), ...location.state } : location.state;
-  return <Navigate replace state={state} to={{pathname:jobId ? `${path}/${encodeURIComponent(jobId)}/story` : path, search:`?${selectors}`, hash:location.hash}} />;
+  return <Navigate replace state={state} to={{pathname:jobId ? jobThreadPath(projectId, jobId) : path, search:`?${selectors}`, hash:location.hash}} />;
+}
+
+function JobThreadRedirect() {
+  const { projectId, jobId } = useParams();
+  const { search, hash, state } = useLocation();
+  return <Navigate replace to={{ pathname: jobThreadPath(projectId!, jobId!), search, hash }} state={state} />;
 }
 
 function CellsRoute({ fallbackProjectId }: { fallbackProjectId: string }) {

@@ -66,7 +66,7 @@ test('TREE-015,016 keyboard opens and closes the phone job details', async ({pag
  await page.keyboard.press('Enter');
  const details = page.getByRole('complementary',{name:'Selected job details'});
  await expect(details).toContainText('Generic job summary');
- await expect(details.getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/demo/jobs/middle/story');
+ await expect(details.getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/demo/jobs/middle');
  await expect(diagram).toBeHidden();
  const back = details.getByRole('button',{name:'Back to graph'});
  await expect(back).toBeFocused();
@@ -90,12 +90,12 @@ test('TREE-015,018 story opens and returns to original tree entry',async({page})
  await page.goto('/project/demo/jobs/entry/tree');
  await expect(page.getByText('Discovery finished',{exact:false})).toBeVisible();
  await page.getByRole('complementary',{name:'Selected job details'}).getByRole('link',{name:'Open thread'}).click();
- await expect(page).toHaveURL(/entry\/story$/);
- await expect(await storyLink(page,'Graph')).toHaveAttribute('href','/project/demo/jobs/entry/story?tab=dag');
+ await expect(page).toHaveURL(/entry$/);
+ await expect(await storyLink(page,'Graph')).toHaveAttribute('href','/project/demo/jobs/entry?tab=dag');
  const returnLink = await storyLink(page,'Return to Graph');
  if(process.env.CORTEX_TREE_SCREENSHOTS){mkdirSync(process.env.CORTEX_TREE_SCREENSHOTS,{recursive:true});await page.screenshot({path:process.env.CORTEX_TREE_SCREENSHOTS+'/dag-story-actions.png',fullPage:true,animations:'disabled'});}
  await returnLink.click();
- await expect(page).toHaveURL(/entry\/story\?tab=dag$/);
+ await expect(page).toHaveURL(/entry\?tab=dag$/);
  await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('4 loaded jobs');
 });
 
@@ -104,7 +104,7 @@ test('TREE-010,012 node limits retain loaded jobs and expose branch entry',async
  await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('1000 loaded jobs');
  const details=page.getByRole('complementary',{name:'Selected job details'});
  await expect(details).toContainText('Node limit; page records omitted');
- await expect(details.getByRole('link',{name:'Open branch as entry'})).toHaveAttribute('href','/project/demo/jobs/root/story?tab=dag');
+ await expect(details.getByRole('link',{name:'Open branch as entry'})).toHaveAttribute('href','/project/demo/jobs/root?tab=dag');
  await expect(page.getByText('Partial discovery',{exact:true})).toBeVisible();
 });
 test('TREE-005,012 repeated empty continuation is incomplete rather than empty exhaustion',async({page})=>{
@@ -142,11 +142,11 @@ test('DAG-01,02,04,05,08,15 embedded DAG discovers lazily and retains local stat
   if (new URL(request.url()).pathname.endsWith('/jobs/entry/tree-node')) entryReads++;
  });
  longPrompt = true;
- await page.goto('/project/demo/jobs/entry/story');
+ await page.goto('/project/demo/jobs/entry');
  await expect(page.getByRole('tab',{name:'Thread',exact:true})).toHaveAttribute('aria-selected','true');
  expect(discoveries).toBe(0);
  await page.getByRole('tab',{name:'Graph',exact:true}).click();
- await expect(page).toHaveURL(/story\?tab=dag$/);
+ await expect(page).toHaveURL(/\/demo\/jobs\/entry\?tab=dag$/);
  await expect(page.getByText('Discovery finished',{exact:false})).toBeVisible();
  expect(discoveries).toBeGreaterThan(0);
  const panel = page.getByRole('tabpanel',{name:'Graph',exact:true});
@@ -171,8 +171,8 @@ test('DAG-01,02,04,05,08,15 embedded DAG discovers lazily and retains local stat
  await expect(relationships).toBeHidden();
  await expect(panel.getByRole('link',{name:'Back to jobs'})).toHaveCount(0);
  await panel.getByLabel('Execution diagram').getByRole('button',{name:'Review graph changes · root',exact:false}).click();
- await expect(page).toHaveURL(/entry\/story\?tab=dag$/);
- await expect(detail.getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/demo/jobs/sibling/story');
+ await expect(page).toHaveURL(/entry\?tab=dag$/);
+ await expect(detail.getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/demo/jobs/sibling');
  await panel.getByRole('button',{name:'Zoom in'}).click();
  await panel.getByRole('button',{name:'Toggle branch Plan the DAG improvements'}).click();
  await panel.getByRole('searchbox').fill('c2j');
@@ -215,7 +215,7 @@ test('DAG-06 interrupted entry aborts on tab departure and resumes', async ({pag
   await route.fulfill({json:{node,observed_at:at}}).catch(()=>{});
   if(interrupted) obsoleteSettled();
  });
- await page.goto('/project/demo/jobs/entry/story?tab=dag');
+ await page.goto('/project/demo/jobs/entry?tab=dag');
  await expect.poll(()=>calls).toBe(1);
  const initialCalls=calls;
  await page.getByRole('tab',{name:'Trace',exact:true}).click();
@@ -233,17 +233,17 @@ test('DAG-06 interrupted entry aborts on tab departure and resumes', async ({pag
 });
 
 test('DAG-07 identity changes dispose loaded state; DAG-09,10 recipe returns target original entry',async({page})=>{
- await page.goto('/project/demo/jobs/entry/story?tab=dag');
+ await page.goto('/project/demo/jobs/entry?tab=dag');
  await expect(page.getByText('Discovery finished',{exact:false})).toBeVisible();
  await page.getByLabel('Execution diagram').getByRole('button',{name:'Plan the DAG improvements · cortex',exact:false}).click();
  await page.getByRole('complementary',{name:'Selected job details'}).getByRole('link',{name:'Open thread'}).click();
- await expect(page).toHaveURL(/root\/story$/);
+ await expect(page).toHaveURL(/root$/);
  await (await storyLink(page,'Graph')).click();
  await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('4 loaded jobs');
  await expect(page.getByRole('complementary',{name:'Selected job details'}).locator('dd').nth(1)).toHaveText('root');
  await expect(page.getByLabel('Zoom',{exact:true})).toHaveText('100%');
  await (await storyLink(page,'Return to Graph')).click();
- await expect(page).toHaveURL(/entry\/story\?tab=dag$/);
+ await expect(page).toHaveURL(/entry\?tab=dag$/);
  await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('4 loaded jobs');
 });
 
@@ -255,7 +255,7 @@ test('DAG-07 identity changes dispose loaded state; DAG-09,10 recipe returns tar
    tenant_id:'demo',job_id:'entry',entries:[],snapshot_token:'dag-entry',completeness:'complete',input_artifacts:[],
    activity:{availability:'available',value:job},
   }}));
-  await page.goto('/project/demo/jobs/entry/story?tab=summary');
+  await page.goto('/project/demo/jobs/entry?tab=summary');
   const summary=page.getByRole('tabpanel',{name:'Trace',exact:true});
   await expect(summary.getByRole('heading',{name:'Run Summary'})).toBeVisible();
   await expect(summary.locator('details')).toHaveCount(0);
@@ -287,11 +287,11 @@ test('DAG-09,10 generic entry keeps standalone return navigation',async({page})=
 test('DAG-07 a tenant history change starts a fresh workspace',async({page})=>{
  await page.route('**/projects/other/jobs/entry/tree-node',route=>route.fulfill({json:{node:{tenant_id:'other',job_id:'entry',job_type:'recipe',status:'READY'},observed_at:at}}));
  await page.route('**/projects/other/jobs/entry/tree-children?*',route=>route.fulfill({json:{nodes:[],observed_at:at}}));
- await page.goto('/project/demo/jobs/entry/story?tab=dag');
+ await page.goto('/project/demo/jobs/entry?tab=dag');
  await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('4 loaded jobs');
  await page.getByRole('button',{name:'Zoom in'}).click();
  await page.getByRole('searchbox',{name:'Search loaded jobs'}).fill('saved');
- await page.evaluate(()=>{history.pushState(null,'','/project/other/jobs/entry/story?tab=dag');dispatchEvent(new PopStateEvent('popstate'));});
+ await page.evaluate(()=>{history.pushState(null,'','/project/other/jobs/entry?tab=dag');dispatchEvent(new PopStateEvent('popstate'));});
  await expect(page.getByRole('region',{name:'Discovery coverage'})).toContainText('1 loaded jobs');
  await expect(page.getByRole('complementary',{name:'Selected job details'}).locator('dd').first()).toHaveText('other');
  await expect(page.getByLabel('Zoom',{exact:true})).toHaveText('100%');
@@ -348,7 +348,7 @@ for(const size of [{width:1600,height:1000},{width:844,height:390}]) {
   expect((await checkGeometry(page)).edges).toBe(3);
   const fill=await entry.evaluate(e=>getComputedStyle(e).backgroundColor);
   expect(fill).toBe('rgb(230, 244, 255)');
-  await expect(details.getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/demo/jobs/entry/story');
+  await expect(details.getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/demo/jobs/entry');
   await expect(details.getByRole('link',{name:'Open thread'})).toHaveClass('tree-detail-action');
   await page.getByRole('button',{name:'Fit',exact:true}).click();await checkGeometry(page);
   await capture(page,`dag-${size.width}`);
@@ -418,7 +418,7 @@ for(const stage of ['ancestor','child-page']) {
    pending++;if(!resumed)await gate;
    await route.fulfill({json:stage==='ancestor'?{node:nodes[0],observed_at:at}:{nodes:[nodes[3]],observed_at:at}}).catch(()=>{});
   });
-  await page.goto('/project/demo/jobs/entry/story?tab=dag');await expect.poll(()=>pending).toBe(1);
+  await page.goto('/project/demo/jobs/entry?tab=dag');await expect.poll(()=>pending).toBe(1);
   const entry=page.locator('.tree-card[data-job-id="entry"]');await entry.locator('.tree-card-select').click();
   await page.getByRole('tab',{name:'Trace',exact:true}).click();resumed=true;
   await page.getByRole('tab',{name:'Graph',exact:true}).click();
@@ -484,7 +484,7 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
    const id=new URL(r.request().url()).pathname.split('/').at(-2);
    return r.fulfill({json:{nodes:nodes.filter(n=>n.parent_job_id===id).map(n=>n.job_id==='entry'?{...n,status:'ACTIVE'}:n),observed_at:at}});
   });
-  await page.goto('/project/demo/jobs/entry/'+route);
+  await page.goto(route === 'tree' ? '/project/demo/jobs/entry/tree' : '/project/demo/jobs/entry?tab=dag');
   if (width < 768) await entryFace(page).click();
   await expect(page.getByText('Discovery finished',{exact:false})).toBeVisible();
   const details=page.getByRole('complementary',{name:'Selected job details'});
@@ -492,7 +492,7 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
   const actions=details.getByRole('group',{name:'Selected job actions'});
   const cancel=actions.getByRole('button',{name:'Cancel job',exact:true});
   const thread=actions.getByRole('link',{name:'Open thread',exact:true});
-  await expect(thread).toHaveAttribute('href','/project/demo/jobs/entry/story');
+  await expect(thread).toHaveAttribute('href','/project/demo/jobs/entry');
   expect(await details.locator('dl').evaluate(dl=>!!(dl.compareDocumentPosition(document.querySelector('.tree-detail-actions')!)&Node.DOCUMENT_POSITION_PRECEDING))).toBe(true);
   const measured=[details,actions,cancel,thread];
   // Async discovery can briefly replace the pane; measure a complete visible frame.
@@ -533,7 +533,7 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
   await cancel.hover();await expect(page.getByRole('tooltip',{name:'Cancel job',exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
   await thread.focus();
-  await page.keyboard.press('Enter');await expect(page).toHaveURL('/project/demo/jobs/entry/story');
+  await page.keyboard.press('Enter');await expect(page).toHaveURL('/project/demo/jobs/entry');
  });
 }
 
@@ -563,7 +563,7 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
    mutations.push({tenant:path.split('/')[3],job:path.split('/').at(-2)!,reason:r.request().postDataJSON().reason});
    submitted=true;await r.fulfill({status:204});
   });
-  await page.goto('/project/demo/jobs/entry/'+route);
+  await page.goto(route === 'tree' ? '/project/demo/jobs/entry/tree' : '/project/demo/jobs/entry?tab=dag');
   const phone = width < 768;
   const card=page.locator('.tree-card[data-job-id="middle"]');
   if (phone) await card.getByRole('button',{name:'Toggle branch Validate compact records'}).click();
@@ -571,7 +571,7 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
   await card.locator('.tree-card-select').click();
   const details=page.getByRole('complementary',{name:'Selected job details'});
   await expect(details).toContainText(width===390?'Waiting':'Job keeps failing');
-  await expect(details.getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/demo/jobs/middle/story');
+  await expect(details.getByRole('link',{name:'Open thread'})).toHaveAttribute('href','/project/demo/jobs/middle');
   if (!phone) await card.getByRole('button',{name:'Toggle branch Validate compact records'}).click();
   await page.getByRole('searchbox',{name:'Search loaded jobs'}).fill('Review');
   if (!phone) await page.getByRole('button',{name:'Zoom in'}).click();
@@ -687,7 +687,7 @@ async function recursiveFixture(page:Page,{dense=false,cycle=false,partial=false
 for(const width of [1280,390,320])for(const route of ['tree','story?tab=dag']){
  test(`DB01–05 recursive mixed waits, full details, local routes and keyboard ${width} ${route}`,async({page})=>{
   await page.setViewportSize({width,height:1000});const f=await recursiveFixture(page,{cycle:true});
-  await page.goto('/project/demo/jobs/entry/'+route);
+  await page.goto(route === 'tree' ? '/project/demo/jobs/entry/tree' : '/project/demo/jobs/entry?tab=dag');
   await expect(page.locator('.tree-card')).toHaveCount(5);await expect(page.getByText('Discovering…',{exact:true})).toHaveCount(0);
   expect(f.reads).not.toContain('node:outside');expect(f.reads.filter(s=>s==='waits:dependency')).toHaveLength(1);
   const target=page.locator('[data-job-id="dependency"] .tree-card-select');await expect(target).toContainText('Prepare the shared dependency');await expect(target).toContainText('platform');await expect(target).toContainText('Wait target');await expect(target).toContainText('UTC');
@@ -695,7 +695,7 @@ for(const width of [1280,390,320])for(const route of ['tree','story?tab=dag']){
   if(width>=768) await expect(target).toBeFocused();
   const pane=page.getByRole('complementary',{name:'Selected job details'});await expect(pane).toContainText('Full dependency prompt 雪 <script>literal</script>');await expect(pane).toContainText('Runtime parent');await expect(pane).toContainText('outside');await expect(pane).toContainText('Waiting job: entry');
   await expect(pane.getByRole('region',{name:'Discovery coverage'})).toContainText('cycle boundaries');
-  await expect(pane.getByRole('button',{name:'Cancel job',exact:true})).toBeAttached();await expect(pane.getByRole('link',{name:'Open thread',exact:true})).toHaveAttribute('href','/project/demo/jobs/dependency/story');
+  await expect(pane.getByRole('button',{name:'Cancel job',exact:true})).toBeAttached();await expect(pane.getByRole('link',{name:'Open thread',exact:true})).toHaveAttribute('href','/project/demo/jobs/dependency');
   expect(f.reads.length).toBe(before);await expect(page.locator('.tree-card')).toHaveCount(5);
   await capture(page,`recursive-details-${width}-${route.startsWith('story')?'embedded':'standalone'}`);
   if(width<768){
@@ -786,13 +786,13 @@ for (const scenario of ['cancel', 'archive', 'archive-failure', 'header-archive'
    if (endpoint === 'tree-children') return route.fulfill({json:{nodes:jobs.filter(job => 'parent_job_id' in job && job.parent_job_id === id),observed_at:at}});
    return route.fallback();
   });
-  if (headerSearch) await page.route(`**/jobs/${openedId}`, async route => {
+  if (headerSearch) await page.route(`**/api/projects/demo/jobs/${openedId}`, async route => {
     if (route.request().method() !== 'GET') return route.fallback();
     const status = !mutationSettled ? {status:matchStatus,store:'ACTIVE'} : readySearch ? {status:'CANCELLED',store:'ACTIVE'} :
      {status:'COMPLETED',completion_status:'cancelled',archived_at:at,store:'ARCHIVED'};
     return route.fulfill({json:{...jobIdentity,tenant_id:'demo',job_id:openedId,job_type:'recipe',...status}});
   });
-  await page.route(`**/jobs/${targetId}${archive ? '' : '/cancel'}`, async route => {
+  await page.route(`**/api/projects/demo/jobs/${targetId}${archive ? '' : '/cancel'}`, async route => {
    if (route.request().method() !== (archive ? 'DELETE' : 'POST')) return route.fallback();
    mutationStarted = true;
    await requestGate.promise;
@@ -800,7 +800,7 @@ for (const scenario of ['cancel', 'archive', 'archive-failure', 'header-archive'
    return route.fulfill(failed ? {status:500,json:{error:'Archive retry required',code:'archive_failed_after_cancel'}} : {status:204});
   });
 
-  const path = scenario === 'cancel' ? `/project/demo/jobs/${openedId}/tree` : `/project/demo/jobs/${openedId}/story?tab=dag`;
+  const path = scenario === 'cancel' ? `/project/demo/jobs/${openedId}/tree` : `/project/demo/jobs/${openedId}?tab=dag`;
   await page.goto(path);
   await expect(page.getByText('Discovery finished',{exact:true})).toBeVisible();
   await expect(page.locator('.tree-card')).toHaveCount(61);
@@ -934,7 +934,7 @@ test('Graph tab stays in place when header archive precedes initial discovery', 
   }
   return route.fallback();
  });
- await page.route('**/jobs/entry', route => {
+ await page.route('**/api/projects/demo/jobs/entry', route => {
   if (route.request().method() === 'DELETE') {
    archived = true;
    return route.fulfill({status:204});
@@ -942,7 +942,7 @@ test('Graph tab stays in place when header archive precedes initial discovery', 
   const status = archived ? {status:'COMPLETED',completion_status:'cancelled',archived_at:at,store:'ARCHIVED'} : {status:'ACTIVE',store:'ACTIVE'};
   return route.fulfill({json:{...jobIdentity,tenant_id:'demo',job_id:id,job_type:'recipe',...status}});
  });
- const path = '/project/demo/jobs/entry/story?tab=dag';
+ const path = '/project/demo/jobs/entry?tab=dag';
  await page.goto(path);
  const viewport = page.getByLabel('Execution diagram');
  const card = viewport.locator('[data-job-id="entry"]');
@@ -966,12 +966,12 @@ test('Graph tab stays in place when header archive precedes initial discovery', 
 });
 
 test('DB07 exact wait job DAG and execution return preserve the original destination',async({page})=>{
- await recursiveFixture(page);await page.goto('/project/demo/jobs/entry/tree');await page.locator('[data-job-id="dependency"] .tree-card-select').click();const pane=page.getByRole('complementary',{name:'Selected job details'});await pane.locator('a[href="/project/demo/jobs/dependency/tree"]').click();await expect(page).toHaveURL('/project/demo/jobs/dependency/tree');await expect(page.getByRole('link',{name:'Back to waiting job graph'})).toHaveAttribute('href','/project/demo/jobs/entry/story?tab=dag');
+ await recursiveFixture(page);await page.goto('/project/demo/jobs/entry/tree');await page.locator('[data-job-id="dependency"] .tree-card-select').click();const pane=page.getByRole('complementary',{name:'Selected job details'});await pane.locator('a[href="/project/demo/jobs/dependency/tree"]').click();await expect(page).toHaveURL('/project/demo/jobs/dependency/tree');await expect(page.getByRole('link',{name:'Back to waiting job graph'})).toHaveAttribute('href','/project/demo/jobs/entry?tab=dag');
 });
 test('DB08 embedded reads start on activation, pause on departure, resume once and reject obsolete pages',async({page})=>{
  const f=await recursiveFixture(page);let release!:()=>void,reads=0;const gate=new Promise<void>(r=>release=r);
  await page.route('**/jobs/entry/tree-waits?*',async r=>{const current=++reads;if(current===1)await gate;await r.fulfill({json:waitsPage('entry',current===1?[waitJob('obsolete')]:[waitJob('dependency')])}).catch(()=>{});});
- await page.goto('/project/demo/jobs/entry/story');expect(f.reads).toEqual([]);await page.getByRole('tab',{name:'Graph',exact:true}).click();await expect.poll(()=>reads).toBe(1);await page.getByRole('tab',{name:'Trace',exact:true}).click();await page.getByRole('tab',{name:'Graph',exact:true}).click();await expect(page.locator('[data-job-id="leaf"]')).toBeAttached();release();await expect(page.getByText('Discovering…',{exact:true})).toHaveCount(0);expect(reads).toBe(2);await expect(page.getByRole('button',{name:'Job wait target · obsolete',exact:true})).toHaveCount(0);const count=f.reads.length;await page.clock.runFor(60000);expect(f.reads.length).toBe(count);
+ await page.goto('/project/demo/jobs/entry');expect(f.reads).toEqual([]);await page.getByRole('tab',{name:'Graph',exact:true}).click();await expect.poll(()=>reads).toBe(1);await page.getByRole('tab',{name:'Trace',exact:true}).click();await page.getByRole('tab',{name:'Graph',exact:true}).click();await expect(page.locator('[data-job-id="leaf"]')).toBeAttached();release();await expect(page.getByText('Discovering…',{exact:true})).toHaveCount(0);expect(reads).toBe(2);await expect(page.getByRole('button',{name:'Job wait target · obsolete',exact:true})).toHaveCount(0);const count=f.reads.length;await page.clock.runFor(60000);expect(f.reads.length).toBe(count);
 });
 async function checkWaitGeometry(page:Page,fitted=false){
  const intersections=await page.evaluate(fitted=>{
@@ -988,7 +988,7 @@ async function checkWaitGeometry(page:Page,fitted=false){
 }
 
 const standaloneGraph = '/project/demo/jobs/entry/tree';
-const storyPage = '/project/demo/jobs/entry/story';
+const storyPage = '/project/demo/jobs/entry';
 const embeddedGraph = `${storyPage}?tab=dag`;
 const closeGraph = (page: Page) => page.getByRole('button', {name:'Close graph'});
 const diagram = (page: Page) => page.getByLabel('Execution diagram');
@@ -1100,7 +1100,7 @@ test.describe('touch-first phone', () => {
    expect((await graphPosition(page)).zoom).toBe(smaller.zoom);
    await captureGraph(page, `${name}-phone-landscape-graph`);
    await closeGraph(page).tap();
-   await expect(page).toHaveURL(route === standaloneGraph ? /\/project\/demo\/jobs$/ : /\/story\?tab=conversation$/);
+   await expect(page).toHaveURL(route === standaloneGraph ? '/project/demo/jobs' : '/project/demo/jobs/entry?tab=conversation');
    if (route === embeddedGraph) await expect(page.getByRole('tab',{name:'Thread',exact:true})).toBeFocused();
    else await expect(page.getByRole('heading',{level:1})).toBeFocused();
   });

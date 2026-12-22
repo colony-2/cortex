@@ -28,8 +28,8 @@ function mount(path='/project/tenant/jobs') {render(<MemoryRouter initialEntries
 it('renders individual job rows without goal grouping and opens exact Conversation links', async () => {
   mount(); const links=await screen.findAllByRole('link',{name:'platform: Same title'});
   expect(links).toHaveLength(2);
-  expect(links[0]).toHaveAttribute('href','/project/tenant/jobs/one/story');
-  expect(links[1]).toHaveAttribute('href','/project/tenant/jobs/two/story');
+  expect(links[0]).toHaveAttribute('href','/project/tenant/jobs/one');
+  expect(links[1]).toHaveAttribute('href','/project/tenant/jobs/two');
   for (const link of links) expect(link.querySelector('time')).toHaveAttribute('datetime', '2026-11-18T00:00:00Z');
   fireEvent.click(links[0]);
   expect(localStorage.getItem(inboxReadKey(getUserEmail() ?? '', 'tenant', 'one'))).not.toBeNull();
@@ -42,7 +42,7 @@ it('shows Date unavailable even with a submission and a pending review timestamp
 it('renders only explicitly hidden jobs in Archive and always as read', async () => {
   mount('/project/tenant/jobs?inbox=archive');
   const links=await screen.findAllByRole('link',{name:'platform: Same title'});expect(links).toHaveLength(1);
-  expect(links[0]).toHaveAttribute('href','/project/tenant/jobs/hidden/story?inbox=archive');
+  expect(links[0]).toHaveAttribute('href','/project/tenant/jobs/hidden?inbox=archive');
   expect(document.querySelector('.inbox-job-row.unread')).toBeNull();
 });
 it('searches subsequent visible pages and leaves source pending counts alone', async () => {
@@ -80,7 +80,7 @@ it('ENV-15–17 retains per-job requirement summaries and replaces removed execu
   mount('/project/tenant/jobs?inbox=cell&cellId=cell-platform&q=Same');
   const summary=await screen.findByRole('link',{name:'req: linux 4c/8g'});
   const url=new URL(summary.getAttribute('href')!,'http://localhost');
-  expect(url.pathname).toBe('/project/tenant/jobs/one/story');
+  expect(url.pathname).toBe('/project/tenant/jobs/one');
   expect(url.searchParams.get('tab')).toBe('runtime');
   expect(summary.closest('a.inbox-job-link')).toBeNull();
   for(const status of ['in_flight','not_waiting']) {
@@ -102,6 +102,6 @@ it('ENV-15–17 retains per-job requirement summaries and replaces removed execu
 it('ENV-15,16 exposes each attempt requirement without goal grouping', async () => {
   vi.mocked(listJobs).mockResolvedValue({jobs:jobs.map((job,index)=>({...job,execution:{status:'specified',source:'submission',published:false,demand:{effective:{base:index?'new-base':'old-base'}}}}))} as any);
   mount();
-  expect(await screen.findByRole('link',{name:'req: old-base'})).toHaveAttribute('href',expect.stringContaining('/jobs/one/story?'));
-  expect(screen.getByRole('link',{name:'req: new-base'})).toHaveAttribute('href',expect.stringContaining('/jobs/two/story?'));
+  expect(await screen.findByRole('link',{name:'req: old-base'})).toHaveAttribute('href',expect.stringContaining('/jobs/one?'));
+  expect(screen.getByRole('link',{name:'req: new-base'})).toHaveAttribute('href',expect.stringContaining('/jobs/two?'));
 });

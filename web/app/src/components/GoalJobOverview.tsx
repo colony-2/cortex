@@ -8,7 +8,8 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { RecipeJobSummary } from '@colony2/shared/types';
 import { jobTime } from './JobListDetails';
 import SelectedJobDetails from './SelectedJobDetails';
-import JobWaitLinks, { jobPath } from './JobWaitLinks';
+import JobWaitLinks from './JobWaitLinks';
+import { jobThreadPath } from '../utils/jobThreadPath';
 import { latestActiveJob, newestFirst } from '../utils/goalPresentation';
 import { jobStatus } from '../utils/jobStatus';
 import JobCompletionMessage from './JobCompletionMessage';
@@ -38,7 +39,7 @@ export default function GoalJobOverview({ jobs, projectId, navigationState, requ
     next.delete('inspect'); [...other, job.job_id].forEach(id => next.append('inspect', id));
     return next;
   }, { replace: true, state: location.state });
-  const storyLink = (job: RecipeJobSummary) => jobPath(projectId, job.job_id);
+  const storyLink = (job: RecipeJobSummary) => jobThreadPath(projectId, job.job_id);
   return <div className="goal-overview-content">
     {showPrompt && <div className="goal-full-prompt">{prompt && promptOwner ? <GoalPrompt projectId={projectId} jobId={promptOwner.job_id} text={prompt} /> : 'No prompt provided'}</div>}
     {jobs.length > 1 && <section aria-label="Attempts">{compact ? <div className="compact-cards">
@@ -74,7 +75,7 @@ export default function GoalJobOverview({ jobs, projectId, navigationState, requ
       ]} />}</section>}
     <Card size="small" className="goal-attempt-detail" title={<Space wrap>
       <Typography.Text>{selectedId}</Typography.Text>{selected && <><AttemptStatus job={selected} /><Typography.Text type="secondary">{jobTime(selected.submitted_at || selected.created_at)}</Typography.Text></>}
-    </Space>} extra={<Link className="compact-touch-link" to={jobPath(projectId, selectedId)} state={navigationState}>Open execution</Link>}>
+    </Space>} extra={<Link className="compact-touch-link" to={jobThreadPath(projectId, selectedId)} state={navigationState}>Open execution</Link>}>
       <SelectedJobDetails inspectionRequests={inspectionRequests} key={JSON.stringify([projectId, selectedId])} summary={selected} jobId={selectedId} projectId={projectId} refresh={refresh} prompt={prompt} promptJobId={promptOwner?.job_id} navigationState={navigationState} />
     </Card>
   </div>;

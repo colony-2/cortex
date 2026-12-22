@@ -19,7 +19,7 @@ import { parseReviewV2 } from '@colony2/shared';
 import ThreadMessageLabel, { reviewContributionLabel, type MessageLabel } from './ThreadMessageLabel';
 import ThreadMessageTime from './ThreadMessageTime';
 import ThreadDependencies from './ThreadDependencies';
-import { jobPath } from './JobWaitLinks';
+import { jobThreadPath } from '../utils/jobThreadPath';
 function Time({value, reported = false}: {value: HistoryValue; reported?: boolean}) {
   const time = recordedTime(value);
   return <span title={time.title}>{reported ? 'Reported time: ' : ''}{time.text}</span>;
@@ -193,7 +193,7 @@ export function FoldedConversationTimeline({
         state === 'CANCELLED' ? 'Wait ended — no result received (cancelled)' : state ? 'Wait outcome not recorded' : '';
       const heading = child.kind === 'result' ? 'Reviewed Child Job Result' : state === 'PENDING' ? 'Awaiting Child Job' : 'Started Child Job';
       items.push({key: JSON.stringify(['child', child.id]), ordinal:child.ordinal, sender:heading, subject:'', time:{value:child.at},
-        childHeading: <>{heading}: <Link onClick={event => event.stopPropagation()} to={jobPath(tenant, child.job_id)}>{child.title}</Link></>, node:<>
+        childHeading: <>{heading}: <Link onClick={event => event.stopPropagation()} to={jobThreadPath(tenant, child.job_id)}>{child.title}</Link></>, node:<>
           {waitText && <p>{waitText}</p>}
           {child.completion && <p><strong>Child completion</strong></p>}
           {child.result?.type && <p>Status: {child.result.type}</p>}

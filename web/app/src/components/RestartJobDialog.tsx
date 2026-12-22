@@ -1,3 +1,4 @@
+import { jobThreadPath } from '../utils/jobThreadPath';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Empty, Input, List, Modal, Select, Space, Switch, Typography, message } from 'antd';
 import { Link, useNavigate } from 'react-router-dom';
@@ -118,7 +119,7 @@ export default function RestartJobDialog({ projectId, jobId, node: restartNode, 
     setSavedRestart(null);
     message.success('Restarted job');
     onClose();
-    navigate(`/project/${projectId}/jobs/${data.job_id}/story${filterSearch}`);
+    navigate(`${jobThreadPath(projectId, data.job_id)}${filterSearch}`);
   };
 
   const submitRestart = async (replay = false) => {

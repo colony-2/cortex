@@ -16,7 +16,7 @@ it('C01/C02 shows cell and oldest-first linked titles with normalized Unicode pr
  expect(screen.getByText('cortex')).toBeVisible();
  const links=within(screen.getByRole('navigation',{name:'Job ancestors'})).getAllByRole('link');
  expect(links.map(l=>l.textContent)).toEqual(['<script>title</script>','🌳'.repeat(75)+'...','Untitled job','Current']);
- expect(links[0]).toHaveAttribute('href','/project/t/jobs/a/story');expect(links[3]).toHaveAttribute('aria-current','page');
+ expect(links[0]).toHaveAttribute('href','/project/t/jobs/a');expect(links[3]).toHaveAttribute('aria-current','page');
  expect(document.querySelector('script')).toBeNull();
 });
 it('C04 context failures remain explicit and independently retryable',()=>{

@@ -21,7 +21,7 @@ it.each([
   [{ job_id: 'p /?', goal_id: 'g /?' }, 'tenant'],
 ])('REL-002,009 parent links use encoded parent identity without inspection %#', async (parent, tenant) => {
   mount({ ...job, parent });
-  expect(screen.getByRole('link', { name: 'Job · p /?' })).toHaveAttribute('href', `/project/${encodeURIComponent(tenant)}/jobs/p%20%2F%3F/story`);
+  expect(screen.getByRole('link', { name: 'Job · p /?' })).toHaveAttribute('href', `/project/${encodeURIComponent(tenant)}/jobs/p%20%2F%3F`);
   expect(screen.queryByRole('link', { name: 'Goal · g /?' })).toBeNull();
   await screen.findByText('No child jobs recorded in this tenant');
   expect(api).toHaveBeenCalledTimes(1);
@@ -39,7 +39,7 @@ it('REL-005,006,007,008,017 renders distinct child identities, statuses, shared 
   mount();
   await screen.findByRole('link', { name: 'Job · First' });
   expect(screen.getByText('one · platform')).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Job · two' })).toHaveAttribute('href','/project/tenant/jobs/two/story');
+  expect(screen.getByRole('link', { name: 'Job · two' })).toHaveAttribute('href','/project/tenant/jobs/two');
   expect(screen.queryByRole('link', {name:/Goal ·/})).toBeNull();
   expect(screen.queryByText('Other attempts at this goal')).toBeNull();
   expect(listJobs).not.toHaveBeenCalled();

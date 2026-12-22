@@ -1,3 +1,4 @@
+import { jobThreadPath } from './jobThreadPath';
 import type { ReviewDocumentMetadata } from '@colony2/shared';
 import { reviewReturnSearch } from './reviewFilters';
 
@@ -17,7 +18,7 @@ export function reviewReturnPath(tenant: string, search: string, state?: { inbox
 export function reviewThreadPath(tenant: string, job: string, request?: string, kind: 'review_id' | 'request_id' = 'review_id') {
   const params = new URLSearchParams({ input: '1' });
   if (request !== undefined) params.set(kind, request);
-  return `/project/${encodeURIComponent(tenant)}/jobs/${encodeURIComponent(job)}/story?${params}`;
+  return `${jobThreadPath(tenant, job)}?${params}`;
 }
 
 const utf8 = new TextEncoder();

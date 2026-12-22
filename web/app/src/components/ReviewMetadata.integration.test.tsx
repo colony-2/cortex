@@ -102,7 +102,7 @@ it('REL-001,030,031 preserves parent context and review draft through child fail
   expect(heading).toBeVisible();
   expect(heading.closest('details')).toBeNull();
   await screen.findByText('Child jobs unavailable');
-  expect(screen.getByRole('link',{name:'Job · parent'})).toHaveAttribute('href','/project/tenant/jobs/parent/story');
+  expect(screen.getByRole('link',{name:'Job · parent'})).toHaveAttribute('href','/project/tenant/jobs/parent');
   expect(screen.queryByRole('link',{name:'Goal · parent-goal'})).toBeNull();
   await userEvent.click(screen.getByRole('button',{name:'Approve',exact:true}));
   await userEvent.type(screen.getByLabelText('Feedback'),'Retained draft');

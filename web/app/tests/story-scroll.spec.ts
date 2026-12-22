@@ -31,7 +31,7 @@ test.beforeEach(async ({ page, context, baseURL }) => {
   await page.route('**/api/projects/*/jobs/one/story', route => { reads++; return route.fulfill({ json: fixture(append) }); });
 });
 async function open(page: Page) {
-  await page.goto('/project/phone/jobs/one/story');
+  await page.goto('/project/phone/jobs/one');
   await page.getByRole('tab', { name: 'Trace', exact: true }).click();
   await page.getByRole('button', { name: 'Expand all', exact: true }).click();
   await expect(page.getByRole('treeitem')).toHaveCount(132);
@@ -184,7 +184,7 @@ for (const state of ['empty', 'failed', 'loading']) {
       if (state === 'loading') return; // Pending request is released when the test context closes.
       return route.fulfill({ json: { ...jobIdentity, status: 'completed', root: null } });
     });
-    await page.goto('/project/phone/jobs/one/story');
+    await page.goto('/project/phone/jobs/one');
     await page.getByRole('tab', { name: 'Trace', exact: true }).click();
     if (state === 'failed') await expect(page.getByText('Failed to load job story')).toBeVisible();
     else if (state === 'empty') {
@@ -307,7 +307,7 @@ for (const width of [390, 1440]) {
     });
     test('JS-SC-023 fitting short tree', async ({page}, info) => {
       await page.route('**/api/projects/*/jobs/one/story', route => route.fulfill({json:{...jobIdentity,job_id:'one',status:'completed',root:{id:'root',kind:'recipe',title:'root',path:['root'],attempt:1,status:'completed',children:[]}}}));
-      await page.goto('/project/phone/jobs/one/story');
+      await page.goto('/project/phone/jobs/one');
       await page.getByRole('tab', { name: 'Trace', exact: true }).click();
       const region=page.locator('#execution-story-tree'); await expect(region.getByRole('treeitem')).toHaveCount(1);
       expect(await region.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
@@ -352,7 +352,7 @@ for (const size of [{width:320,height:568},{width:768,height:1024},{width:1100,h
   test(`JS-SC-023 fitting short tree ${size.width}x${size.height}`, async ({page}) => {
     await page.setViewportSize(size);
     await page.route('**/api/projects/*/jobs/one/story',route=>route.fulfill({json:{...jobIdentity,job_id:'one',status:'completed',root:{id:'root',kind:'recipe',title:'root',path:['root'],attempt:1,status:'completed',children:[]}}}));
-    await page.goto('/project/phone/jobs/one/story');
+    await page.goto('/project/phone/jobs/one');
     await page.getByRole('tab', { name: 'Trace', exact: true }).click();
     const region=page.locator('#execution-story-tree'); await expect(region.getByRole('treeitem')).toHaveCount(1);
     expect(await region.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
@@ -374,7 +374,7 @@ for (const width of [1280, 390, 320]) {
       input_artifacts: [],
       activity: { availability: 'available', value: job },
     } }));
-    await page.goto('/project/phone/jobs/one/story');
+    await page.goto('/project/phone/jobs/one');
     const cell = page.getByLabel('Job cell', { exact: true });
     await expect(cell).toHaveText(cell_name);
     const request = await originalRequest(page);
@@ -414,7 +414,7 @@ for (const width of [1280, 390, 320]) {
 test('REV-017 story artifact modal keeps bounded scrolling',async({page})=>{
   await page.route('**/api/projects/*/jobs/one/story',r=>r.fulfill({json:{...jobIdentity,job_id:'one',status:'completed',root:{id:'root',kind:'op',title:'Artifact',path:[],attempt:1,status:'completed',artifact_keys:[{taskOrdinal:1,name:'long.md'}]}}}));
   await page.route('**/jobs/one/tasks/1/artifacts/long.md',r=>r.fulfill({contentType:'text/markdown',body:'# Story artifact\n\n'+'Paragraph.\n\n'.repeat(200)}));
-  await page.goto('/project/phone/jobs/one/story?nodeId=root');
+  await page.goto('/project/phone/jobs/one?nodeId=root');
   await page.getByRole('tab',{name:'Outbox (1)',exact:true}).click();
   await page.getByRole('link',{name:'long.md',exact:true}).click();
   const modal=page.getByRole('dialog');

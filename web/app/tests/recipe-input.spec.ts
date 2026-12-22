@@ -24,7 +24,7 @@ async function openPendingInput(page: Page) {
 }
 
 function reviewJobLink(page: Page, tenant: string, jobID: string) {
-  return page.getByRole('link').and(page.locator(`a[href="/project/${tenant}/jobs/${jobID}/story?inbox=reviews"]`));
+  return page.getByRole('link').and(page.locator(`a[href="/project/${tenant}/jobs/${jobID}?inbox=reviews"]`));
 }
 
 function threadPath(tenant: string, jobID: string) {
@@ -203,12 +203,12 @@ const test = mergeTests(base, fixtureProjectTest).extend<{
         status: 200,
         body: expect.arrayContaining([expect.objectContaining({ id: jobID })]),
       });
-      await expect(observer.locator(`.inbox-job-link[href*='/jobs/${jobID}/story']`)).toBeVisible({ timeout: 30_000 });
+      await expect(observer.locator(`.inbox-job-link[href*='/jobs/${jobID}']`)).toBeVisible({ timeout: 30_000 });
       const otherTenant = await request.get(`/api/projects/other-${tenant}/user-inputs/pending`);
       expect(await otherTenant.json()).toEqual([]);
 
       await page.getByRole('button', { name: 'Refresh inbox', exact: true }).click();
-      await expect(page.locator(`.inbox-job-link[href*="/jobs/${jobID}/story"]`)).toBeVisible();
+      await expect(page.locator(`.inbox-job-link[href*="/jobs/${jobID}"]`)).toBeVisible();
       await use({ tenant, jobID, observer, startWorker, stopWorker });
       expect(errors).toEqual([]);
     } catch (error) {
@@ -299,7 +299,7 @@ for (const multiField of [false, true]) {
       // in JobDB and be picked up by a fresh worker, not an in-process promise.
       await stopWorker();
       if (!multiField) await page.setViewportSize({ width: 390, height: 844 });
-      await page.locator(`.inbox-job-link[href*="/jobs/${jobID}/story"]`).click();
+      await page.locator(`.inbox-job-link[href*="/jobs/${jobID}"]`).click();
       await openPendingInput(page);
       const question = multiField ? 'Release note' : 'What should the recipe publish?';
       await expect(page.getByLabel(question)).toBeVisible();
@@ -329,22 +329,22 @@ for (const multiField of [false, true]) {
         status: 'completed',
         output: multiField ? { answer, decision: 'approve' } : { answer },
       });
-      if (!multiField) await page.goto(`/project/${tenant}/jobs/${jobID}/story`);
+      if (!multiField) await page.goto(`/project/${tenant}/jobs/${jobID}`);
       await page.getByRole('tab', { name: 'Thread', exact: true }).click();
       await expect(page.getByRole('region', { name: 'Job completion', exact: true })).toContainText('Succeeded');
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(`/project/${tenant}/jobs`);
       await expect(page.getByRole('heading', { name: 'All', exact: true })).toBeVisible();
-      await expect(page.locator(`.inbox-job-link[href*="/jobs/${jobID}/story"]`)).toBeVisible();
+      await expect(page.locator(`.inbox-job-link[href*="/jobs/${jobID}"]`)).toBeVisible();
       const jobs = await (await request.get(`/api/projects/${tenant}/jobs?status=all`)).json();
       expect(jobs.jobs.find((job: { job_id: string }) => job.job_id === jobID)).toMatchObject({ status: 'COMPLETED', completion_status: 'success' });
-      const row = page.locator('.inbox-job-row').filter({has:page.locator(`.inbox-job-link[href*="/jobs/${jobID}/story"]`)});
+      const row = page.locator('.inbox-job-row').filter({has:page.locator(`.inbox-job-link[href*="/jobs/${jobID}"]`)});
       await expect(row.getByText('Succeeded', { exact: true })).toBeVisible();
 
       if (!multiField) {
         await stopWorker();
         const storyResponse = page.waitForResponse(r => r.url().endsWith(`/jobs/${jobID}/story`));
-        await page.locator(`.inbox-job-link[href*="/jobs/${jobID}/story"]`).click();
+        await page.locator(`.inbox-job-link[href*="/jobs/${jobID}"]`).click();
         await expect(page.getByRole('tab', { name: 'Thread', exact: true })).toHaveAttribute('aria-selected', 'true');
         await page.getByRole('tab', { name: 'Trace', exact: true }).click();
         const story = await (await storyResponse).json();
@@ -363,7 +363,7 @@ for (const multiField of [false, true]) {
         const expectedScope = task.restart_scope_id;
         expect(expectedScope).toBeTruthy();
         expect(story.restart_scopes.some((scope: { chapter_ordinal: number }) => scope.chapter_ordinal === expectedChapter)).toBe(true);
-        await page.goto(`/project/${tenant}/jobs/${jobID}/story?nodeId=${encodeURIComponent(task.id)}`);
+        await page.goto(`/project/${tenant}/jobs/${jobID}?nodeId=${encodeURIComponent(task.id)}`);
         await page.getByRole('button', { name: 'Restart job', exact: true }).click();
         await expect(restartDialog.getByRole('button', { name: 'Restart', exact: true })).toBeEnabled();
         await expect(restartDialog.getByText(`· Chapter ${expectedChapter} ·`, { exact: false })).toBeVisible();
@@ -419,9 +419,9 @@ for (const multiField of [false, true]) {
         expect(restartResponse.request().postDataJSON()).toEqual({ scope_id: expectedScope, request_id: expect.any(String), intent: 'independent', patch: preview });
         const newJobID = (await restartResponse.json()).job_id;
         expect(newJobID).not.toBe(jobID);
-        await expect(page).toHaveURL(new RegExp(`/jobs/${newJobID}/story(?:\\?executionState=cells-v1)?$`));
+        await expect(page).toHaveURL(new RegExp(`/jobs/${newJobID}(?:\\?executionState=cells-v1)?$`));
         startWorker(newJobID);
-        await expect(observer.locator(`.inbox-job-link[href*='/jobs/${newJobID}/story']`)).toBeVisible();
+        await expect(observer.locator(`.inbox-job-link[href*='/jobs/${newJobID}']`)).toBeVisible();
         const accepted = await request.post(`/api/projects/${tenant}/user-inputs/${newJobID}/respond`, { data: { fields: { response: 'restarted answer' }, response: 'restarted answer' } });
         expect(accepted.status(), await accepted.text()).toBe(200);
         await expect.poll(async () => {
@@ -482,7 +482,7 @@ for (const multiField of [false, true]) {
         expect(exactInspection.status(), await exactInspection.text()).toBe(200);
         const exactSnapshot = parseJobJSON(await exactInspection.text()) as any;
         expect(stringifyJobJSON(exactSnapshot.visible.sequence.seed.outputs.exact)).toBe('{"array":[9007199254740993,9007199254740995],"decimal":1.23000000000000000001,"n":9007199254740993,"untouched":184467440737095516170}');
-        await page.goto(`/project/${tenant}/jobs/${exactJob}/story?nodeId=${encodeURIComponent(capture.id)}`);
+        await page.goto(`/project/${tenant}/jobs/${exactJob}?nodeId=${encodeURIComponent(capture.id)}`);
         await page.getByRole('button', { name: 'Restart job', exact: true }).click();
         await restartDialog.getByRole('switch').click();
         await expect(restartDialog.getByRole('region', { name: 'Context before patching' })).toContainText('184467440737095516170');
@@ -536,7 +536,7 @@ for (const multiField of [false, true]) {
           expect(JSON.stringify(failedStory)).not.toContain('"value":"must not leak"');
           await stopWorker();
           if (failure.op === 'test') {
-            await page.goto(`/project/${tenant}/jobs/${failedJob}/story?tab=execution`);
+            await page.goto(`/project/${tenant}/jobs/${failedJob}?tab=execution`);
             await expect(page.getByRole('dialog')).toHaveCount(0);
             await page.getByRole('tab', { name: 'Thread', exact: true }).click();
             await expect(page.getByRole('region', { name: 'Job completion', exact: true })).toContainText('test failed');
@@ -552,7 +552,7 @@ for (const multiField of [false, true]) {
 
 test('cancellation removes a pending prompt in open tabs and rejects late answers', async ({ page, request, recipeRun }, testInfo) => {
   const { tenant, jobID, observer, stopWorker, startWorker } = recipeRun;
-  await page.locator(`.inbox-job-link[href*="/jobs/${jobID}/story"]`).click();
+  await page.locator(`.inbox-job-link[href*="/jobs/${jobID}"]`).click();
   await openPendingInput(page);
   await expect(page.getByLabel('What should the recipe publish?')).toBeVisible();
   await stopWorker();
@@ -615,8 +615,8 @@ test.describe('sequential prompts', () => {
     const { tenant, jobID, observer, stopWorker, startWorker } = recipeRun;
     const answer = `release-${randomUUID()}`;
     const reviewer = `reviewer-${randomUUID()}`;
-    const jobLink = page.locator(`.inbox-job-link[href*="/jobs/${jobID}/story"]`);
-    const announcedJob = observer.getByRole('link').and(observer.locator(`a[href="/project/${tenant}/jobs/${jobID}/story?inbox=reviews"]`));
+    const jobLink = page.locator(`.inbox-job-link[href*="/jobs/${jobID}"]`);
+    const announcedJob = observer.getByRole('link').and(observer.locator(`a[href="/project/${tenant}/jobs/${jobID}?inbox=reviews"]`));
     const emptyReviews = observer.getByText('No jobs in this inbox', { exact: true });
     await jobLink.click();
 
@@ -664,7 +664,7 @@ test.describe('input timeout', () => {
   test.use({ recipeFixture: 'browser-input-timeout' });
   test('expires an unanswered input and clears open browser prompts', async ({ page, request, recipeRun }) => {
     const { tenant, jobID, observer } = recipeRun;
-    await page.locator(`.inbox-job-link[href*="/jobs/${jobID}/story"]`).click();
+    await page.locator(`.inbox-job-link[href*="/jobs/${jobID}"]`).click();
     await openPendingInput(page);
     await expect(page.getByLabel('What should the recipe publish?')).toBeVisible();
 
@@ -700,8 +700,8 @@ for (const clarification of [false, true]) {
       });
       const job = `/api/projects/${tenant}/jobs/${jobID}`;
       const review = `/api/projects/${tenant}/reviews/${jobID}`;
-      await page.locator(`.inbox-job-link[href*="/jobs/${jobID}/story"]`).click();
-      await expect(page).toHaveURL(new RegExp(`/jobs/${jobID}/story`));
+      await page.locator(`.inbox-job-link[href*="/jobs/${jobID}"]`).click();
+      await expect(page).toHaveURL(new RegExp(`/jobs/${jobID}`));
       await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
       const before = await request.get(`/api/projects/${tenant}/user-inputs/${jobID}`);
       expect(before.ok(), await before.text()).toBeTruthy();
@@ -730,7 +730,7 @@ for (const clarification of [false, true]) {
       const details = await (await request.get(`/api/projects/${tenant}/user-inputs/${jobID}`)).json();
       await page.bringToFront();
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto(`/project/${tenant}/jobs/${jobID}/story?filter=mine`);
+      await page.goto(`/project/${tenant}/jobs/${jobID}?filter=mine`);
       // Story opens the complete native review inline, without a second link.
       const inline = page.locator('.embedded-review');
       await expect(inline.getByRole('heading', { name: 'Review the release' })).toBeVisible();
@@ -1035,7 +1035,7 @@ test.describe('multi-format review viewers', () => {
     await page.bringToFront();
     const fetched: string[]=[]; const external: string[]=[];
     page.on('request',r=>{if(r.url().includes('/stored-document?'))fetched.push(r.url());if(r.url().includes('blocked.invalid'))external.push(r.url());});
-    const storyPath = `/project/${tenant}/jobs/${jobID}/story`;
+    const storyPath = `/project/${tenant}/jobs/${jobID}`;
     const reviewLink = page.getByRole('link').and(page.locator(`a[href="${storyPath}?inbox=reviews"]`));
     await page.goto(`/project/${tenant}/reviews`);
     await expect(page).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
@@ -1274,7 +1274,7 @@ test.describe('review/v2 continuous discussion',()=>{
   test('returns to the list after acceptance even when the next history read is delayed',async({page,recipeRun},testInfo)=>{
     const {tenant,jobID,stopWorker}=recipeRun;
     await stopWorker();
-    await page.goto(`/project/${tenant}/jobs/${jobID}/story`);
+    await page.goto(`/project/${tenant}/jobs/${jobID}`);
     const inline=page.locator('.embedded-review');
     await expect(inline).toContainText('Keep unsent drafts');
     await expect(inline).toContainText('Approve this direction so detailed planning can begin?');
@@ -1282,7 +1282,7 @@ test.describe('review/v2 continuous discussion',()=>{
     await page.screenshot({path:testInfo.outputPath('review-v2-story-desktop.png'),fullPage:true});
     await page.setViewportSize({width:390,height:844});
     await expect(inline.getByRole('button',{name:'Ask a question',exact:true})).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`/jobs/${jobID}/story`));
+    await expect(page).toHaveURL(new RegExp(`/jobs/${jobID}`));
     await page.screenshot({path:testInfo.outputPath('review-v2-story-phone.png'),fullPage:true});
     await expect(page.getByText('Original material remains readable while questions are answered.',{exact:true})).toBeVisible();
     await page.screenshot({path:testInfo.outputPath('review-v2-direct-reader-phone.png'),fullPage:true});
@@ -1591,7 +1591,7 @@ test.describe('embedded story review layout', () => {
       const form = { ...current.form, title, fields: current.form.fields.map((field: { id: string }) => field.id === 'decision' ? { ...field, question: instruction } : field) };
       await route.fulfill({ response, json: { ...body, current_input: { ...current, form } } });
     });
-    await page.goto(`/project/${tenant}/jobs/${jobID}/story`);
+    await page.goto(`/project/${tenant}/jobs/${jobID}`);
     const inline = page.locator('.embedded-review');
     for (const width of [1440, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });

@@ -4,7 +4,7 @@ import { getTreeNode, getTreeWaits, type RecipeJob } from '@colony2/shared';
 import { useOptionalJobInbox } from '../hooks/useJobInbox';
 import { normalizeWaits, WAIT_LIMITS } from '../executionTree/waits';
 import { messagePreview } from '../utils/jobInbox';
-import { jobPath } from './JobWaitLinks';
+import { jobThreadPath } from '../utils/jobThreadPath';
 
 function DependencyLink({ tenant, id, known }: { tenant: string; id: string; known?: string }) {
   const [label, setLabel] = useState<string>();
@@ -21,7 +21,7 @@ function DependencyLink({ tenant, id, known }: { tenant: string; id: string; kno
     });
     return () => abort.abort();
   }, [tenant, id, known]);
-  return <Link title={id} to={jobPath(tenant, id)}>{known || label || id}</Link>;
+  return <Link title={id} to={jobThreadPath(tenant, id)}>{known || label || id}</Link>;
 }
 
 export default function ThreadDependencies({ tenant, job, details, fromHistory = false }: { tenant: string; job: string; details?: RecipeJob; fromHistory?: boolean }) {

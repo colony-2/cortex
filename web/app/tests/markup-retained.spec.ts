@@ -34,7 +34,7 @@ async function fixture(page:Page,files:Files,viewer:'review'|'story',width=1280)
     else if(url.pathname.includes('/events'))return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
     return route.fulfill({json:body});
   });
-  await page.goto(viewer==='review'?'/project/tenant/reviews/job':'/project/tenant/jobs/job/story?nodeId=root');
+  await page.goto(viewer==='review'?'/project/tenant/reviews/job':'/project/tenant/jobs/job?nodeId=root');
   if(viewer==='story')await page.getByRole('tab',{name:`Outbox (${names.length})`}).click();
   const open=async(name:string)=>{
     if(viewer==='review') await page.getByRole('button',{name:/^(Show|Hide) documents$/}).waitFor();

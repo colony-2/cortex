@@ -1,3 +1,4 @@
+import { jobThreadPath } from '../utils/jobThreadPath';
 import { hasThreadInput, useThreadInput, ThreadSnapshotContext } from '../hooks/useThreadInput';
 import { useContext } from 'react';
 import { clearReviewDraft } from '../hooks/useReviewDraft';
@@ -147,7 +148,7 @@ export function InputRequestReader({ projectId, embedded = false, metadata }: In
             description={jobError || selectedInput.error || selectedInput.discovery.error}
             type={jobError || selectedInput.error ? 'error' : selectedInput.discovery.status === 'unavailable' ? 'warning' : 'info'} showIcon
             action={<Button onClick={refresh}>Refresh</Button>} />
-          {jobId && <Button onClick={() => navigate(`/project/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(jobId)}/story`)}>Open job</Button>}
+          {jobId && <Button onClick={() => navigate(jobThreadPath(projectId, jobId))}>Open job</Button>}
         </Space>
       </div>
     );
