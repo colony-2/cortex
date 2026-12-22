@@ -97,6 +97,9 @@ func TestConversationInspectThenWaitSQLite(t *testing.T) {
 					if _, err := call("start-child", start, nil); err != nil {
 						return nil, err
 					}
+					if _, err := inspectJob("inspect-running-child", child.JobId, "current_status"); err != nil {
+						return nil, err
+					}
 					if _, err := inspectJob("read-child", child.JobId, "terminal"); err != nil {
 						return nil, err
 					}
@@ -123,11 +126,8 @@ func TestConversationInspectThenWaitSQLite(t *testing.T) {
 			const recorded = "  Release cancelled.\n\nKeep the original text.  \n"
 			wantChildLists := 0
 			if scenario.mixed {
-				run(child.JobId)
-				require.NoError(t, runtime.CancelJob(ctx, jobdb.CancelJobRequest{JobKey: child, Reason: recorded}))
 				wantChildLists = 1
 			}
-			status := run("prerequisite")
 			counts := &threadReadCounts{Engine: engine, JobRunReader: runtime}
 			history, err := input.NewHistoryService(input.HistoryConfig{Reader: conversationHistoryReader{HistoryReader: control, runtime: counts}})
 			require.NoError(t, err)
@@ -151,14 +151,27 @@ func TestConversationInspectThenWaitSQLite(t *testing.T) {
 					Value jobWithExecutionRequirements `json:"value"`
 				} `json:"activity"`
 			}
+			if scenario.mixed {
+				run(child.JobId)
+				pending := poll("", http.StatusOK, 1)
+				require.NoError(t, json.Unmarshal(pending.Body.Bytes(), &page))
+				require.NotNil(t, page.Child)
+				require.Len(t, page.Child.Messages, 2, "the running inspection is not a result read: %+v", page.Child.Messages)
+				require.Equal(t, "submission", page.Child.Messages[0].Kind)
+				require.Equal(t, "wait", page.Child.Messages[1].Kind)
+				require.Equal(t, "PENDING", page.Child.Messages[1].State)
+				require.NoError(t, runtime.CancelJob(ctx, jobdb.CancelJobRequest{JobKey: child, Reason: recorded}))
+			}
+			status := run("prerequisite")
 			first := poll("", http.StatusOK, 1)
 			require.NoError(t, json.Unmarshal(first.Body.Bytes(), &page))
 			require.Equal(t, status.BlockingWait, page.Activity.Value.BlockingWait)
 			if scenario.mixed {
 				require.NotNil(t, page.Child)
-				require.Len(t, page.Child.Messages, 3)
+				require.Len(t, page.Child.Messages, 3, "the earlier inspection stays absent after the child finishes: %+v", page.Child.Messages)
 				require.Equal(t, "submission", page.Child.Messages[0].Kind)
 				require.Equal(t, "wait", page.Child.Messages[1].Kind)
+				require.Equal(t, "SATISFIED", page.Child.Messages[1].State)
 				result := page.Child.Messages[2]
 				require.Equal(t, "result", result.Kind)
 				require.Equal(t, child.JobId, result.JobID)

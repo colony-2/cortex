@@ -89,6 +89,7 @@ func (t *threadObservation) childActivity(ctx context.Context, messages []childM
 
 type recordedChild struct {
 	TenantID string `json:"tenant_id"`
+	Terminal *bool  `json:"terminal"`
 	Result   struct {
 		Job string `json:"job"`
 	} `json:"result"`
@@ -179,6 +180,9 @@ func (h *childHistory) addOutput(taskType, identity string, ordinal int64, at ti
 		"recipe.run_and_get_result:await_replacement", "recipe.await_result:await_replacement", "recipe.await_result_soft:await_replacement":
 		var child recordedChild
 		if json.Unmarshal(payload.Output, &child) == nil {
+			if taskType == "recipe.await_result_soft:inspect" && child.Terminal != nil && !*child.Terminal {
+				return
+			}
 			addResult(child, strings.HasPrefix(taskType, "recipe.await_result_soft:"))
 		}
 	case "recipe.child_group.run_and_get_result:collect":

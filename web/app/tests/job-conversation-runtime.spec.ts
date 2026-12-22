@@ -182,7 +182,7 @@ test('a cancelled parent keeps its child launch when manual refresh supersedes e
     expect(await bundle.getByRole('link').getAttribute('href')).toBe(href);
     await expect(bundle).toContainText('Started Child Job: Build release bundle');
     await expect(bundle).toContainText('Wait outcome not recorded');
-    await expect(bundle).not.toContainText('Result received');
+    await expect(bundle).not.toContainText('Wait completed');
   } finally {
     await control('flush');
   }
@@ -315,7 +315,9 @@ for (const [device, width] of [['desktop', 1280], ['mobile', 390]] as const) {
       await expect(bundle).toContainText('Awaiting result');
       await expect(bundle.getByRole('link')).toHaveAttribute('href', `${path.replace(/\/release-[^/]+\/story$/, '')}/release-${device}-bundle/story`);
       const signatures = thread.locator('.thread-message').filter({has:page.getByRole('link', {name:'Check release signatures', exact:true})});
-      await expect(signatures).toContainText('Result received');
+      await expect(signatures).toHaveCount(1);
+      await expect(signatures).toContainText('Started Child Job: Check release signatures');
+      await expect(signatures.getByText('Wait completed', {exact:true})).toBeVisible();
       const reviewed = thread.locator('.thread-message').filter({hasText:'Reviewed Child Job Result: Run deployment smoke tests'});
       await expect(reviewed).toContainText('Status: passed');
       expect(await reviewed.locator('.thread-completion-text').textContent()).toBe('  Smoke tests passed.\nAll deployment regions responded.  \n');
@@ -340,8 +342,8 @@ for (const [device, width] of [['desktop', 1280], ['mobile', 390]] as const) {
       await revealEarlier();
       await expect(bundle).toHaveCount(1);
       await expect(bundle).toContainText('Started Child Job: Build release bundle');
-      await expect(bundle).toContainText('Result received');
-      if (device === 'mobile') await page.screenshot({path:info.outputPath('mobile-release-bundle-result-received.png'), fullPage:true, animations:'disabled'});
+      await expect(bundle.getByText('Wait completed', {exact:true})).toBeVisible();
+      if (device === 'mobile') await page.screenshot({path:info.outputPath('mobile-release-bundle-wait-completed.png'), fullPage:true, animations:'disabled'});
 
       await control('fail');
       await expect(thread.getByText('Child activity coverage is incomplete.', {exact:false})).toBeVisible();

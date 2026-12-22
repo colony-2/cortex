@@ -56,7 +56,7 @@ for (const width of [1280, 390]) {
     await (await storyAction(page, 'Refresh')).click();
     await expect(launch).toHaveCount(1);
     await expect(launch).toContainText('Started Child Job: Validate release evidence');
-    await expect(launch).toContainText('Result received');
+    await expect(launch.getByText('Wait completed', {exact:true})).toBeVisible();
     await expandHistory(page);
     const reads = message('Reviewed Child Job Result:');
     await expect(reads).toHaveCount(2);

@@ -187,7 +187,7 @@ export function FoldedConversationTimeline({
       if (child.kind === 'wait') continue;
       const wait = launches.get(child.job_id) === 1 ? waits.get(child.job_id) : undefined;
       const state = child.kind === 'submission' && wait && wait.ordinal >= child.ordinal ? wait.state : undefined;
-      const waitText = state === 'PENDING' ? 'Awaiting result' : state === 'SATISFIED' ? 'Result received' :
+      const waitText = state === 'PENDING' ? 'Awaiting result' : state === 'SATISFIED' ? 'Wait completed' :
         state === 'FAILED' ? 'Wait ended — no result received (failed)' : state === 'TIMED_OUT' ? 'Wait ended — no result received (timed out)' :
         state === 'CANCELLED' ? 'Wait ended — no result received (cancelled)' : state ? 'Wait outcome not recorded' : '';
       const heading = child.kind === 'result' ? 'Reviewed Child Job Result' : state === 'PENDING' ? 'Awaiting Child Job' : 'Started Child Job';
