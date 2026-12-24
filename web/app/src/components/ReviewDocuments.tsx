@@ -12,8 +12,8 @@ import { loadDocument, type DocumentData } from './review/document';
 export interface DocumentSource { identity: string; contentIdentity?: (id: string) => string; url: (id: string) => string; onError?: (error: unknown) => void }
 export type ReaderDocument = { name?: string; stored?: ReviewDocument['stored']; sizeBytes?: number; details?: ReactNode; unavailableReason?: string; hideIdentifier?: boolean };
 export interface ReviewDocumentLayout { navigationVisible: boolean; stacked: boolean; navigationId: string; separator: ReactNode }
-interface DocumentSelection { documentId: string | undefined; onSelect: (id: string, options?: { replace?: boolean }) => void }
-interface Props { changes?: ReactNode; layout?: ReviewDocumentLayout; attachmentLayout?: 'primary' | 'attachments'; attachmentsLabel?: string; primaryActions?: ReactNode; navigationDefault?: boolean; stackNavigation?: boolean; source?: DocumentSource; projectId: string; jobId: string; requestId: string; documents: Record<string, ReaderDocument>; documentMetadata?: Record<string, ReviewDocumentMetadata>; overviewDocumentId?: string; response?: ReactNode; selection?: DocumentSelection }
+interface DocumentSelection { documentId: string | undefined; onSelect: (id: string, options?: { replace?: boolean }) => void; onClosePreview?: () => void }
+interface Props { changes?: ReactNode; layout?: ReviewDocumentLayout; attachmentLayout?: 'primary' | 'attachments' | 'preview'; attachmentsLabel?: string; primaryActions?: ReactNode; navigationDefault?: boolean; stackNavigation?: boolean; source?: DocumentSource; projectId: string; jobId: string; requestId: string; documents: Record<string, ReaderDocument>; documentMetadata?: Record<string, ReviewDocumentMetadata>; overviewDocumentId?: string; response?: ReactNode; selection?: DocumentSelection }
 type DocumentIntent = NavigationIntent & { documentId: string };
 interface ReaderProps extends Props {
   bare?: boolean;
@@ -88,7 +88,8 @@ function ReviewAttachmentReader({ changes, selection, documents, documentMetadat
   const close = () => {
     setShowChanges(false);
     setIntent(undefined);
-    if (attachment && primary !== undefined) select(primary, { replace: true });
+    if (attachment && selection?.onClosePreview) selection.onClosePreview();
+    else if (attachment && primary !== undefined) select(primary, { replace: true });
     else setPicked(undefined);
   };
   const restoreFocus = () => {
@@ -127,7 +128,7 @@ function ReviewAttachmentReader({ changes, selection, documents, documentMetadat
   return <div ref={track} className="review-reading-track">
     {primary !== undefined && <ReviewReader {...reader} primary primaryActions={primaryActions} selection={{ documentId: primary, onSelect: select }}
       linkedIntent={intent?.documentId === primary ? intent : undefined} />}
-    {(attachments.length > 0 || changes) && <section className="review-attachments" aria-label={attachmentsLabel}>
+    {attachmentLayout !== 'preview' && (attachments.length > 0 || changes) && <section className="review-attachments" aria-label={attachmentsLabel}>
       <Typography.Title level={5}>Attachments</Typography.Title>
       <nav aria-label={attachmentsLabel ?? 'Review attachments'}>
         {attachments.map(id => {

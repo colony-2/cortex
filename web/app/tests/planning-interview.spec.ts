@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { parseReviewV2 } from '../../shared/src/reviewV2';
-import { authorizeV2, reviewV2BrowserFixture, v2Path } from './helpers/reviewV2';
+import { authorizeV2, reviewV2BrowserFixture, v2Ids, v2Path } from './helpers/reviewV2';
 import { jobIdentity } from './helpers/cells';
 
 const presenter = JSON.parse(readFileSync(new URL('./fixtures/planning/presenter-form.json', import.meta.url), 'utf8'));
@@ -16,7 +16,7 @@ const handle = (page: Page) => page.locator('.planning-interview .ask-practice-b
 const launch = (page: Page) => page.getByRole('link', { name: 'Open questions' });
 const other = (page: Page) => page.getByRole('textbox', { name: `Other — ${second} (optional)` });
 
-async function setup(page: Page, baseURL: string, width: number, mode = 'planning') {
+async function setup(page: Page, baseURL: string, width: number, mode = 'planning', responseSchema?: object) {
   await authorizeV2(page, baseURL);
   await page.addInitScript(() => {
     const draftWrites: [string, unknown][] = [];
@@ -43,7 +43,7 @@ async function setup(page: Page, baseURL: string, width: number, mode = 'plannin
     });
   });
   await page.setViewportSize({ width, height: 900 });
-  const fixture = await reviewV2BrowserFixture(page, true);
+  const fixture = await reviewV2BrowserFixture(page, true, responseSchema);
   const plan = parseReviewV2(presenter.request);
   if (mode !== 'ordinary') fixture.state.request = { ...fixture.state.request, title: plan.title,
     question: plan.question, directions: structuredClone(plan.directions), feedback: plan.feedback,
@@ -449,6 +449,156 @@ test('a concurrent answer wins and the late submit cannot answer its replacement
 });
 
 const askMeExample = parseReviewV2(JSON.parse(readFileSync(new URL('./fixtures/planning/askme-review-example.json', import.meta.url), 'utf8')));
+const adaptive5Forms = (['original', 'updated'] as const).map(variant => ({
+  variant,
+  form: JSON.parse(readFileSync(new URL(`./fixtures/planning/adaptive5-${variant}-form.json`, import.meta.url), 'utf8')),
+  direction: variant === 'original' ? 'submit' : 'send',
+}));
+
+for (const { variant, form, direction } of adaptive5Forms) {
+  test(`Adaptive5 ${variant} form links its documents and submits its declared action`, async ({ page, baseURL }, testInfo) => {
+    const { state } = await setup(page, baseURL!, variant === 'original' ? 1280 : 390, 'ordinary', form.response_schema);
+    const review = state.request = parseReviewV2(form.request);
+    const question = (index: number) => review.settings![2 * index].label;
+    const producer = review.documents['plan/index.md'].stored.key.jobId;
+    const files = new Map([
+      ['plan/index.md', 'Plan preview fixture'],
+      ['plan/contract.md', 'Contract notes preview fixture'],
+    ]);
+    const storedReads: string[] = [];
+    await page.route(`**/jobs/${producer}/stored-document?*`, route => {
+      const name = new URL(route.request().url()).searchParams.get('name') ?? '';
+      storedReads.push(name);
+      const content = files.get(name);
+      return content ? route.fulfill({ contentType: 'text/markdown', body: `# ${content}` }) : route.fulfill({ status: 404 });
+    });
+
+    const thread = `/project/v2/jobs/one/story?inbox=reviews&review_id=${review.review_id}`;
+    const supporting = page.locator('.review-evidence');
+    const message = page.getByRole('region', { name: 'Review message' });
+    await page.goto(thread);
+    await expect(message).toContainText('Wrote the plan and contract notes.');
+    await expect(heading(page, question(0))).toBeInViewport();
+    await expect(supporting).toHaveJSProperty('open', false);
+    await expect(supporting.locator('.review-reading-track')).toHaveCount(0);
+    expect(storedReads).toEqual([]);
+    await expect(launch(page)).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath(`${variant}-first-question.png`), animations: 'disabled' });
+    if (variant === 'updated') {
+      await page.locator('.planning-interview').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath('updated-mobile-choices.png'), animations: 'disabled' });
+    }
+
+    await page.goto(`${thread}&document_id=plan%2Fcontract.md`);
+    await expect(supporting).toHaveJSProperty('open', true);
+    await expect(heading(page, 'Contract notes preview fixture')).toBeVisible();
+    expect(new Set(storedReads)).toEqual(new Set(['plan/contract.md']));
+    await page.goto(thread);
+
+    await choice(page, review.settings![0].choices![1].label).click();
+    await expect(heading(page, question(1))).toBeFocused();
+    const interviewURL = page.url();
+    const dialog = page.getByRole('dialog');
+    for (const [name, id, exit] of [
+      ['plan', 'plan/index.md', 'close'], ['contract notes', 'plan/contract.md', 'close'],
+      ['plan', 'plan/index.md', 'back'], ['contract notes', 'plan/contract.md', 'back'],
+    ]) {
+      storedReads.length = 0;
+      await message.getByRole('link', { name, exact: true }).click();
+      await expect.poll(() => new URL(page.url()).searchParams.get('document_id')).toBe(id);
+      const preview = dialog.getByRole('heading', { name: files.get(id)!, exact: true });
+      await expect(preview).toBeVisible();
+      await expect(supporting).toHaveJSProperty('open', false);
+      await expect(supporting.locator('.review-reading-track')).toHaveCount(0);
+      expect(new Set(storedReads)).toEqual(new Set([id]));
+      if (name === 'plan' && exit === 'close') {
+        await page.screenshot({ path: testInfo.outputPath(`${variant}-plan-preview.png`), animations: 'disabled' });
+      }
+      if (exit === 'close') await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+      else await page.goBack();
+      await expect(dialog).toBeHidden();
+      await expect(page).toHaveURL(interviewURL);
+      await expect(supporting).toHaveJSProperty('open', false);
+      await expect(supporting.locator('.review-reading-track')).toHaveCount(0);
+      expect(new Set(storedReads)).toEqual(new Set([id]));
+      await expect(heading(page, question(1))).toBeVisible();
+      if (name === 'plan' && exit === 'close') {
+        await heading(page, question(1)).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: testInfo.outputPath(`${variant}-after-preview-close.png`), animations: 'disabled' });
+      }
+    }
+
+    for (let index = 1; index < 4; index++) {
+      await expect(heading(page, question(index))).toBeVisible();
+      await action(page, 'Skip').click();
+    }
+    await expect(heading(page, question(4))).toBeVisible();
+    await choice(page, 'Accept raw model names').click();
+    await expect(heading(page, question(5))).toBeFocused();
+    await choice(page, 'Other').click();
+    const obsolete = page.getByRole('textbox', { name: `Other — ${question(5)} (optional)` });
+    await obsolete.fill('An obsolete answer.');
+    await action(page, 'Use Other').click();
+    await expect(heading(page, question(6))).toBeFocused();
+    await action(page, 'Back').click();
+    await action(page, 'Back').click();
+    await choice(page, 'Reject raw model names').click();
+    await expect(heading(page, question(6))).toBeFocused();
+    await action(page, 'Back').click();
+    await choice(page, 'Accept raw model names').click();
+    await expect(heading(page, question(5))).toBeFocused();
+    await choice(page, 'Other').click();
+    await expect(obsolete).toHaveValue('');
+    await action(page, 'Back').click();
+    await choice(page, 'Reject raw model names').click();
+
+    for (let index = 6; index < 12; index++) {
+      await expect(heading(page, question(index))).toBeVisible();
+      await action(page, 'Skip').click();
+    }
+    await expect(heading(page, 'Review your answers')).toBeFocused();
+    const submitted = page.waitForResponse('**/reviews/one/respond');
+    await action(page, 'Send my answers').click();
+    const reply = await submitted;
+    expect(reply.ok(), await reply.text()).toBe(true);
+    expect(state.submits).toHaveLength(1);
+    expect(state.submits[0]).toMatchObject({ request_id: 'native-one' });
+    expect(state.submits[0].response).toEqual({ direction, feedback: '', attachments: [], settings: { q0: '0', q4: '0' } });
+  });
+}
+
+test('review summary links do not reach outside the active document catalog', async ({ page, baseURL }) => {
+  const { state } = await setup(page, baseURL!, 1280, 'ordinary');
+  const review = state.request = parseReviewV2(adaptive5Forms[0].form.request);
+  review.question += '\n\n[external](https://example.com) [mail](mailto:review@example.com) [unknown](plan/missing.md) '
+    + '[unrelated](another-review.md) [wrong ID](PLAN/index.md) [script](javascript:alert%281%29) [network path](//example.com) '
+    + '[encoded scheme](javascript%3Ablocked) [encoded network path](%2F%2Fexample.com) [invalid UTF-8](%FF.md)';
+  for (const id of ['javascript:blocked', '//example.com']) review.documents[id] = review.documents['plan/index.md'];
+  await page.goto(`/project/v2/jobs/one/story?review_id=${review.review_id}`);
+  const message = page.getByRole('region', { name: 'Review message' });
+  await expect(message.getByRole('link', { name: 'external' })).toHaveAttribute('href', 'https://example.com');
+  await expect(message.getByRole('link', { name: 'external' })).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(message.getByRole('link', { name: 'mail' })).toHaveAttribute('href', 'mailto:review@example.com');
+  for (const label of ['unknown', 'unrelated', 'wrong ID', 'script', 'network path', 'encoded scheme', 'encoded network path', 'invalid UTF-8']) {
+    await expect(message.getByText(`${label} (link unavailable)`, { exact: true })).toBeVisible();
+  }
+});
+
+test('an encoded summary link opens the exact review document ID', async ({ page, baseURL }, testInfo) => {
+  const { state } = await setup(page, baseURL!, 1280);
+  const id = v2Ids[1];
+  state.request.question = `See the [acceptance checks](<${id}>).`;
+  state.request.question_dependencies = {};
+  await page.goto(`/project/v2/jobs/one/story?input=1&review_id=${encodeURIComponent(state.request.review_id)}`);
+  const message = page.getByRole('region', { name: 'Review message' });
+  await expect(page.locator('.review-evidence')).toHaveJSProperty('open', false);
+  await message.getByRole('link', { name: 'acceptance checks' }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get('document_id')).toBe(id);
+  const preview = page.getByRole('dialog', { name: 'Acceptance checks' });
+  await expect(preview.getByRole('heading', { name: 'Acceptance checks' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('encoded-summary-link-preview.png'), animations: 'disabled' });
+});
+
 const alertsQuestion = 'How soon should alerts arrive?';
 const immediateQuestion = 'Where should immediate alerts appear?';
 const digestQuestion = 'When should the daily digest arrive?';

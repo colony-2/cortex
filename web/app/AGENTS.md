@@ -51,3 +51,10 @@ Primary routes:
 Use `@colony2/shared` for API calls and input activity state.
 
 The current-model job execution tree (with selected-job cancellation) is permitted at `/project/:projectId/jobs/:jobId/tree`. Runtime parentage defines its edges.
+
+## Review compatibility
+
+- Resolve summary document links only against the active review's exact document IDs. Use the review viewer route; never use a decoded Markdown target as a navigation or fetch URL.
+- When changing a renderer for issued `review/v2` forms, keep the producer's declared action and test offline with retained fixtures. Stub stored-file reads, and validate the actual submission against the fixture's saved `response_schema` rather than accepting any JSON payload.
+
+See [review decisions](../../memory/decisions.md) and [testing lessons](../../memory/lessons.md).

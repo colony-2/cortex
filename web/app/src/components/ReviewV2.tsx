@@ -36,10 +36,12 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
   const selection=view&&requestDocuments?resolveReviewDocumentLocation(location.search,reviewId,requestDocuments,view.request.document_metadata,view.request.overview_document_id,'review_id'):undefined;
   const branching = !!(view?.request.question_dependencies && planningInterview(view.request));
   const explicitDocument = new URLSearchParams(location.search).get('document_id');
+  const summaryPreview = branching && explicitDocument !== null && location.state?.reviewSummaryPreview === replyKey;
   const evidenceRef = useRef<HTMLDetailsElement>(null);
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
   useEffect(() => {
-    if (explicitDocument && evidenceRef.current) evidenceRef.current.open = true;
-  }, [explicitDocument, branching, reviewId, selection?.kind]);
+    if (evidenceRef.current) evidenceRef.current.open = explicitDocument !== null && !summaryPreview;
+  }, [explicitDocument, summaryPreview, branching, reviewId, selection?.kind, location.key]);
   useEffect(()=>{
     if(selection?.kind!=='selected')return;
     if(selection.unavailable)setUnavailableDocument(true);
@@ -52,16 +54,20 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
   const {request}=view;
   const documents=request.documents;
   const hasDocuments=Object.keys(documents).length>0;
+  const documentLocation = (id: string) => ({
+    pathname: location.pathname, search: reviewDocumentSearch(location.search, reviewId, id, 'review_id'), hash: location.hash,
+  });
   const source = {
     identity: reviewId,
     contentIdentity: (id: string) => stringifyJobJSON(documents[id]?.stored) ?? id,
     url: (id: string) => documents[id]?.stored ? storedDocumentURL(tenant, documents[id].stored.key) : '',
   };
-  const evidence = selection?.kind === 'selected' && <ReviewDocuments attachmentLayout="primary" changes={<ReviewChanges projectId={tenant} jobId={job} selection={view.diffSelection}/>} projectId={tenant} jobId={job} requestId={reviewId}
+  const evidence = selection?.kind === 'selected' && <ReviewDocuments attachmentLayout={summaryPreview ? 'preview' : 'primary'}
+        changes={summaryPreview ? undefined : <ReviewChanges projectId={tenant} jobId={job} selection={view.diffSelection}/>} projectId={tenant} jobId={job} requestId={reviewId}
         source={source} documents={documents} documentMetadata={request.document_metadata} overviewDocumentId={request.overview_document_id}
-        selection={{ documentId: selection.documentId, onSelect: (id, options) => navigate({
-          pathname: location.pathname, search: reviewDocumentSearch(location.search, reviewId, id, 'review_id'), hash: location.hash,
-        }, { ...options, state: location.state }) }} />;
+        selection={{ documentId: selection.documentId,
+          onSelect: (id, options) => navigate(documentLocation(id), { replace: summaryPreview || options?.replace, state: location.state }),
+          onClosePreview: summaryPreview ? () => navigate(-1) : undefined }} />;
   return <div className={`review-page review-v2${embedded?' embedded-review':''}`}>
     {!embedded && <header className="review-v2-heading">
       <div className="review-v2-heading-links">
@@ -74,9 +80,15 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
     {unavailableDocument&&<Alert type="warning" message="The linked document is unavailable. Showing the starting document."/>}
     {!validSelection?<Alert type="warning" message={selection?.kind==='invalid'?'This review link is malformed':'This linked review is unavailable'} action={<Button onClick={()=>navigate({pathname:location.pathname,search:reviewDocumentSearch(location.search,reviewId,undefined,'review_id'),hash:location.hash})}>Open selected review</Button>}/>:<>
     <div className="review-v2-layout">
-      <ReviewMessageBody request={request} tenant={tenant} hasDocument={hasDocuments && !branching} />
+      <ReviewMessageBody request={request} tenant={tenant} hasDocument={hasDocuments && !branching}
+        documentLinks={{ state: branching && !evidenceOpen && explicitDocument === null
+          ? { ...location.state, reviewSummaryPreview: replyKey } : location.state,
+          to: id => Object.prototype.hasOwnProperty.call(documents, id) ? documentLocation(id) : undefined }} />
       {hasDocuments && (branching
-        ? <details className="review-evidence" ref={evidenceRef}><summary>Supporting documents ({Object.keys(documents).length})</summary>{evidence}</details>
+        ? <><details className="review-evidence" ref={evidenceRef} onToggle={event => setEvidenceOpen(event.currentTarget.open)}>
+            <summary>Supporting documents ({Object.keys(documents).length})</summary>
+            {!summaryPreview && (evidenceOpen || explicitDocument !== null) && evidence}
+          </details>{summaryPreview && evidence}</>
         : evidence)}
     </div>
     {!error && reviewV2AnswerPending(view) && <p role="status" className="review-v2-pending">Response pending</p>}

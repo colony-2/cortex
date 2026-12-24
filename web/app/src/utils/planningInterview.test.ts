@@ -53,6 +53,10 @@ describe('planning interview compatibility', () => {
     'duplicate label': review => { review.settings![0].choices![2].label = review.settings![0].choices![1].label; },
     'attachments': review => { review.directions[0].allow_attachments = true; },
     'approval': review => { review.directions[0].id = 'approve'; },
+    'legacy action with a mismatched setting': review => {
+      review.directions[0].id = 'submit';
+      review.settings!.slice(1).forEach(setting => { setting.applies_to = ['submit']; });
+    },
     'continuation': review => { review.directions[0].continues_review = true; },
     'required note': review => { review.directions[0].feedback_mode = 'required'; },
   };

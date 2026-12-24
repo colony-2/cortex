@@ -1,11 +1,13 @@
 import { expect, type Page } from '@playwright/test';
+import Ajv2020 from 'ajv/dist/2020.js';
 import { amendedReviewV2Fixture } from '../../../shared/src/test/reviewV2Fixture';
 import type { ReviewV2Output } from '../../../shared/src/reviewV2';
 import { jobIdentity, mockCells } from './cells';
 
 export const v2Path='/project/v2/reviews/one';
 export const v2Ids=['review/plan.md','checks/雪 &+%.md','review/source.txt','review/change.patch','review/image.png'];
-export async function reviewV2BrowserFixture(page:Page, compactDocument=false) {
+export async function reviewV2BrowserFixture(page:Page, compactDocument=false, responseSchema?: object) {
+ const validateResponse=responseSchema && new Ajv2020().compile(responseSchema);
  const request=amendedReviewV2Fixture();request.title='Make reviews easier to read';request.question='Can I proceed with these viewer improvements?';request.review_id='logical/雪 &+%';
  request.documents=Object.fromEntries(v2Ids.map((id,i)=>[id,{kind:'stored' as const,name:['plan.md','checks.md','source.txt','change.patch','image.png'][i],stored:{key:{jobId:'producer',taskOrdinal:1,name:['review/plan.md','review/checks.md','review/source.txt','review/change.patch','review/image.png'][i],sizeBytes:100}}}]));
  request.overview_document_id=v2Ids[0];
@@ -13,7 +15,7 @@ export async function reviewV2BrowserFixture(page:Page, compactDocument=false) {
  const raster=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=900;c.height=1400;const ctx=c.getContext('2d')!;ctx.fillStyle='#e6f4ff';ctx.fillRect(0,0,900,1400);ctx.fillStyle='#0958d9';ctx.font='48px sans-serif';ctx.fillText('Review layout reference',60,120);return c.toDataURL().split(',')[1];});
  const bodies=['# Viewer changes\n\nKeep documents in browser history and put responses within reach.\n\n[Open checks](checks.md#acceptance-checks)\n\n'+('Compare the material while keeping your response draft.\n\n'.repeat(compactDocument?1:65))+'FINAL DOCUMENT CONTENT', '# Acceptance checks\n\nConfirm Back and Forward preserve your notes.\n\n[Read source notes](source.txt)\n\n[Same heading](checks.md#acceptance-checks)', ('Source line with a deliberately wide value '+ 'wide '.repeat(60)+'\n').repeat(100)+'SOURCE END', '--- a/viewer\n+++ b/viewer\n@@ -1,80 +1,80 @@\n'+('-old\n+new\n'.repeat(80))+' DIFF END'];
  const state={request,liveReviewId:'',native:'native-one',pending:true,output:undefined as ReviewV2Output|undefined,submits:[] as any[],details:0,reads:[] as string[],complete:[] as string[],failures:new Map<string,number>(),holds:new Map<string,Promise<void>>(),rejected:false,historyError:false};
- const form=()=>({request_id:state.native,presentation:{type:'review/v2'},request:state.request,request_schema:{type:'object'},response_schema:{type:'object'}});
+ const form=()=>({request_id:state.native,presentation:{type:'review/v2'},request:state.request,request_schema:{type:'object'},response_schema:responseSchema ?? {type:'object'}});
  const activity=()=>({...jobIdentity,tenant_id:'v2',job_id:'one',status:'ACTIVE',store:'ACTIVE',title:'Review viewer usability'});
  const entry=()=>({entry_id:'entry',request_id:state.native,kind:'structured',title:{present:true,raw:state.request.title},summary:{present:false},requested_at:{present:false},state:state.pending?'pending':'answered',locator:{generation_ordinal:state.native==='native-one'?1:2},form_fields:form(),accepted_response:{present:!!state.output},actor:{receipt:state.output?.receipt}});
  const detail=()=>({...entry(),snapshot_token:'snapshot',raw_form:form(),raw_accepted_output:state.output,request_manifest:Object.entries(state.request.documents).map(([id,ref])=>({artifact_id:id,ref,availability:'available',associations:[]})),response_manifest:[],actionability:{actionable:state.pending}});
@@ -41,6 +43,7 @@ export async function reviewV2BrowserFixture(page:Page, compactDocument=false) {
   const body=r.request().postData()!;const match=body.match(/name="submission"\r\n\r\n([^\r]*)/);expect(match).toBeTruthy();
   const submitted=JSON.parse(match![1]);state.submits.push(submitted);
   if(state.rejected)return r.fulfill({status:503,json:{error:'Upload could not be accepted'}});
+  if(validateResponse && !validateResponse(submitted.response))return r.fulfill({status:422,json:{error:'Response failed native schema validation',details:validateResponse.errors}});
   state.output={response:submitted.response,receipt:{request_id:submitted.request_id,submission_id:submitted.submission_id}};
   state.pending=false;return r.fulfill({json:state.output});
  });

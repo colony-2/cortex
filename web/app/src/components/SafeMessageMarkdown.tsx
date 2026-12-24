@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { createContext, useContext, useRef, useState } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { Link, type To } from 'react-router-dom';
 import { copyText } from '../utils/copyText';
 import MarkdownTable from './review/MarkdownTable';
 import './reviewV2.css';
@@ -23,11 +24,33 @@ function proseBreaks() {
   };
 }
 
+type DocumentLinks = { to: (id: string) => To | undefined; state?: unknown };
+const DocumentLinkContext = createContext<DocumentLinks | undefined>(undefined);
+
+function documentId(href: string | undefined) {
+  if (!href || href.startsWith('/') || /[:?#\\\s\x00-\x1f\x7f]/.test(href)) return undefined;
+  try {
+    const id = decodeURIComponent(href);
+    if (!id.trim() || /^(?:\/|[a-z][a-z\d+.-]*:)/i.test(id.trimStart()) || /[\\\x00-\x1f\x7f]/.test(id)) return undefined;
+    return id;
+  } catch {
+    return undefined;
+  }
+}
+
+const MessageLink: NonNullable<Components['a']> = ({ children, href }) => {
+  const documents = useContext(DocumentLinkContext);
+  if (href && /^(https?:|mailto:)/i.test(href)) {
+    return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+  }
+  const id = documents && documentId(href);
+  const to = id ? documents.to(id) : undefined;
+  return to ? <Link to={to} state={documents?.state}>{children}</Link> : <span>{children} (link unavailable)</span>;
+};
+
 const components: Components = {
   table: MarkdownTable,
-  a: ({ children, href }) => /^(https?:|mailto:)/i.test(href || '')
-    ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
-    : <span>{children} (link unavailable)</span>,
+  a: MessageLink,
   img: ({ alt }) => <span>Image unavailable: {alt || 'unbound image'}</span>,
 };
 const remarkPlugins = [remarkGfm, proseBreaks];
@@ -54,8 +77,12 @@ const CopyablePre: NonNullable<Components['pre']> = ({ children }) => {
 };
 const copyableComponents = { ...components, pre: CopyablePre };
 
-export default function SafeMessageMarkdown({ children, copyable = false }: {children: string; copyable?: boolean}) {
+export default function SafeMessageMarkdown({ children, copyable = false, documentLinks }: {
+  children: string; copyable?: boolean; documentLinks?: DocumentLinks;
+}) {
   return <div className="review-v2-question-markdown">
-    <Markdown skipHtml remarkPlugins={remarkPlugins} components={copyable ? copyableComponents : components}>{children}</Markdown>
+    <DocumentLinkContext.Provider value={documentLinks}>
+      <Markdown skipHtml remarkPlugins={remarkPlugins} components={copyable ? copyableComponents : components}>{children}</Markdown>
+    </DocumentLinkContext.Provider>
   </div>;
 }

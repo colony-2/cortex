@@ -1,0 +1,1539 @@
+{
+  "title": "Plan for right now, we rely heavily on the codex op. i'd like to introduce a new op in a new cell that is a m",
+  "presentation": {
+    "type": "review/v2"
+  },
+  "request": {
+    "title": "Plan for right now, we rely heavily on the codex op. i'd like to introduce a new op in a new cell that is a m",
+    "question": "Wrote the [plan](plan/index.md) and [contract notes](plan/contract.md). The plan proposes a new `multi-agent` cell that reuses the published Codex runner and its CLIProxyAPI configuration. The new op adds canonical model and thinking tiers, and a versioned session object that keeps resumes on the stack they started with. Existing Codex sessions and recipes stay unchanged.\n\nThe plan identifies what each cell needs to deliver and makes a cross-worker resume through the deployed proxy a release gate. No cells or code were changed.",
+    "revision": 1,
+    "documents": {
+      "plan/contract.md": {
+        "kind": "stored",
+        "name": "plan/contract.md",
+        "stored": {
+          "key": {
+            "jobId": "C23NtiwcZOMlFpdogTlBTOvGtvrj1",
+            "name": "plan/contract.md",
+            "sizeBytes": 3801,
+            "taskOrdinal": 9
+          }
+        }
+      },
+      "plan/index.md": {
+        "kind": "stored",
+        "name": "plan/index.md",
+        "stored": {
+          "key": {
+            "jobId": "C23NtiwcZOMlFpdogTlBTOvGtvrj1",
+            "name": "plan/index.md",
+            "sizeBytes": 6786,
+            "taskOrdinal": 9
+          }
+        }
+      }
+    },
+    "conversation": [],
+    "feedback": {
+      "label": "Comment"
+    },
+    "settings": [
+      {
+        "id": "q0",
+        "label": "For a fresh session, how should stack selection work?",
+        "control": "choice",
+        "effect": "Plan preference",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": "skip",
+        "choices": [
+          {
+            "label": "Skip",
+            "value": "skip"
+          },
+          {
+            "label": "Default to OpenAI when omitted; reject unsupported stacks",
+            "value": "0"
+          },
+          {
+            "label": "Require an explicit supported stack; reject unsupported stacks",
+            "value": "1"
+          },
+          {
+            "label": "Default to OpenAI and run unsupported stacks on OpenAI",
+            "value": "2"
+          },
+          {
+            "label": "Other",
+            "value": "other"
+          }
+        ]
+      },
+      {
+        "id": "other0",
+        "label": "Other — For a fresh session, how should stack selection work?",
+        "control": "text",
+        "effect": "Your answer",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": ""
+      },
+      {
+        "id": "q1",
+        "label": "When resuming, what should happen if the request names a stack different from the one saved in the session?",
+        "control": "choice",
+        "effect": "Plan preference",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": "skip",
+        "choices": [
+          {
+            "label": "Skip",
+            "value": "skip"
+          },
+          {
+            "label": "Ignore the request and continue on the saved stack",
+            "value": "0"
+          },
+          {
+            "label": "Reject the resume without changing session state",
+            "value": "1"
+          },
+          {
+            "label": "Switch to the requested stack when it is supported",
+            "value": "2"
+          },
+          {
+            "label": "Other",
+            "value": "other"
+          }
+        ]
+      },
+      {
+        "id": "other1",
+        "label": "Other — When resuming, what should happen if the request names a stack different from the one saved in the session?",
+        "control": "text",
+        "effect": "Your answer",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": ""
+      },
+      {
+        "id": "q2",
+        "label": "On a resumed session, should a turn's model and thinking settings override the previous turn's values?",
+        "control": "choice",
+        "effect": "Plan preference",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": "skip",
+        "choices": [
+          {
+            "label": "Skip",
+            "value": "skip"
+          },
+          {
+            "label": "Apply them to that turn only",
+            "value": "0"
+          },
+          {
+            "label": "Keep the first turn's values for all later turns",
+            "value": "1"
+          },
+          {
+            "label": "Allow thinking changes but keep the model fixed",
+            "value": "2"
+          },
+          {
+            "label": "Other",
+            "value": "other"
+          }
+        ]
+      },
+      {
+        "id": "other2",
+        "label": "Other — On a resumed session, should a turn's model and thinking settings override the previous turn's values?",
+        "control": "text",
+        "effect": "Your answer",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": ""
+      },
+      {
+        "id": "q3",
+        "label": "When model or thinking is omitted or null, which value should apply?",
+        "control": "choice",
+        "effect": "Plan preference",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": "skip",
+        "choices": [
+          {
+            "label": "Skip",
+            "value": "skip"
+          },
+          {
+            "label": "Use medium for each omitted control",
+            "value": "0"
+          },
+          {
+            "label": "Carry forward the previous turn's value",
+            "value": "1"
+          },
+          {
+            "label": "Require both controls on every turn",
+            "value": "2"
+          },
+          {
+            "label": "Other",
+            "value": "other"
+          }
+        ]
+      },
+      {
+        "id": "other3",
+        "label": "Other — When model or thinking is omitted or null, which value should apply?",
+        "control": "text",
+        "effect": "Your answer",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": ""
+      },
+      {
+        "id": "q4",
+        "label": "How should the op handle a caller who supplies a raw provider model name instead of small, medium, or large?",
+        "control": "choice",
+        "effect": "Plan preference",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": "skip",
+        "choices": [
+          {
+            "label": "Skip",
+            "value": "skip"
+          },
+          {
+            "label": "Reject raw model names",
+            "value": "0"
+          },
+          {
+            "label": "Accept raw model names with extra handling",
+            "value": "1"
+          },
+          {
+            "label": "Other",
+            "value": "other"
+          }
+        ]
+      },
+      {
+        "id": "other4",
+        "label": "Other — How should the op handle a caller who supplies a raw provider model name instead of small, medium, or large?",
+        "control": "text",
+        "effect": "Your answer",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": ""
+      },
+      {
+        "id": "q5",
+        "label": "If raw provider model names are accepted, how should they be interpreted?",
+        "control": "choice",
+        "effect": "Plan preference",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": "skip",
+        "choices": [
+          {
+            "label": "Skip",
+            "value": "skip"
+          },
+          {
+            "label": "Allow only models mapped to the documented tiers",
+            "value": "0"
+          },
+          {
+            "label": "Pass the provider's model name through directly",
+            "value": "1"
+          },
+          {
+            "label": "Other",
+            "value": "other"
+          }
+        ]
+      },
+      {
+        "id": "other5",
+        "label": "Other — If raw provider model names are accepted, how should they be interpreted?",
+        "control": "text",
+        "effect": "Your answer",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": ""
+      },
+      {
+        "id": "q6",
+        "label": "If both thinking and reasoning_effort are provided with different values, what should the op do?",
+        "control": "choice",
+        "effect": "Plan preference",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": "skip",
+        "choices": [
+          {
+            "label": "Skip",
+            "value": "skip"
+          },
+          {
+            "label": "Reject the turn with a validation error",
+            "value": "0"
+          },
+          {
+            "label": "Use thinking and ignore reasoning_effort",
+            "value": "1"
+          },
+          {
+            "label": "Use reasoning_effort and ignore thinking",
+            "value": "2"
+          },
+          {
+            "label": "Other",
+            "value": "other"
+          }
+        ]
+      },
+      {
+        "id": "other6",
+        "label": "Other — If both thinking and reasoning_effort are provided with different values, what should the op do?",
+        "control": "text",
+        "effect": "Your answer",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": ""
+      },
+      {
+        "id": "q7",
+        "label": "If the chosen proxy fails during a turn, what should happen?",
+        "control": "choice",
+        "effect": "Plan preference",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": "skip",
+        "choices": [
+          {
+            "label": "Skip",
+            "value": "skip"
+          },
+          {
+            "label": "Fail without falling back to a direct provider",
+            "value": "0"
+          },
+          {
+            "label": "Retry the same proxy before failing",
+            "value": "1"
+          },
+          {
+            "label": "Fall back to a direct provider connection",
+            "value": "2"
+          },
+          {
+            "label": "Other",
+            "value": "other"
+          }
+        ]
+      },
+      {
+        "id": "other7",
+        "label": "Other — If the chosen proxy fails during a turn, what should happen?",
+        "control": "text",
+        "effect": "Your answer",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": ""
+      },
+      {
+        "id": "q8",
+        "label": "When should API or proxy credentials be resolved for a session?",
+        "control": "choice",
+        "effect": "Plan preference",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": "skip",
+        "choices": [
+          {
+            "label": "Skip",
+            "value": "skip"
+          },
+          {
+            "label": "Resolve fresh on each invocation",
+            "value": "0"
+          },
+          {
+            "label": "Cache once per worker and reuse it",
+            "value": "1"
+          },
+          {
+            "label": "Bind once at session start and reuse it",
+            "value": "2"
+          },
+          {
+            "label": "Other",
+            "value": "other"
+          }
+        ]
+      },
+      {
+        "id": "other8",
+        "label": "Other — When should API or proxy credentials be resolved for a session?",
+        "control": "text",
+        "effect": "Your answer",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": ""
+      },
+      {
+        "id": "q9",
+        "label": "What should the new op do if it receives an existing Codex-format session checkpoint?",
+        "control": "choice",
+        "effect": "Plan preference",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": "skip",
+        "choices": [
+          {
+            "label": "Skip",
+            "value": "skip"
+          },
+          {
+            "label": "Reject it without converting or starting fresh",
+            "value": "0"
+          },
+          {
+            "label": "Convert it to the new session format",
+            "value": "1"
+          },
+          {
+            "label": "Route it to the existing Codex op",
+            "value": "2"
+          },
+          {
+            "label": "Other",
+            "value": "other"
+          }
+        ]
+      },
+      {
+        "id": "other9",
+        "label": "Other — What should the new op do if it receives an existing Codex-format session checkpoint?",
+        "control": "text",
+        "effect": "Your answer",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": ""
+      },
+      {
+        "id": "q10",
+        "label": "How should a caller identify the exact session to resume?",
+        "control": "choice",
+        "effect": "Plan preference",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": "skip",
+        "choices": [
+          {
+            "label": "Skip",
+            "value": "skip"
+          },
+          {
+            "label": "Pass the emitted session object or reference as input",
+            "value": "0"
+          },
+          {
+            "label": "Pass sessionId and look up state by worker",
+            "value": "1"
+          },
+          {
+            "label": "Resume the most recent session for that caller or worker",
+            "value": "2"
+          },
+          {
+            "label": "Other",
+            "value": "other"
+          }
+        ]
+      },
+      {
+        "id": "other10",
+        "label": "Other — How should a caller identify the exact session to resume?",
+        "control": "text",
+        "effect": "Your answer",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": ""
+      },
+      {
+        "id": "q11",
+        "label": "How should the new op be introduced relative to the existing Codex op?",
+        "control": "choice",
+        "effect": "Plan preference",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": "skip",
+        "choices": [
+          {
+            "label": "Skip",
+            "value": "skip"
+          },
+          {
+            "label": "Keep Codex as default and pilot the new op opt-in",
+            "value": "0"
+          },
+          {
+            "label": "Make the new op the default for new sessions immediately",
+            "value": "1"
+          },
+          {
+            "label": "Other",
+            "value": "other"
+          }
+        ]
+      },
+      {
+        "id": "other11",
+        "label": "Other — How should the new op be introduced relative to the existing Codex op?",
+        "control": "text",
+        "effect": "Your answer",
+        "applies_to": [
+          "send"
+        ],
+        "schema": {
+          "type": "string"
+        },
+        "value": ""
+      }
+    ],
+    "directions": [
+      {
+        "feedback_mode": "optional",
+        "allow_attachments": false,
+        "continues_review": false,
+        "id": "send",
+        "label": "Submit"
+      }
+    ],
+    "question_dependencies": {
+      "q0": [],
+      "q1": [],
+      "q2": [],
+      "q3": [],
+      "q4": [],
+      "q5": [
+        {
+          "id": "q4",
+          "value": "1"
+        }
+      ],
+      "q6": [],
+      "q7": [],
+      "q8": [],
+      "q9": [],
+      "q10": [],
+      "q11": []
+    },
+    "review_id": "58b22bfe-332f-4982-905b-7e9669e8a481"
+  },
+  "request_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "title",
+      "question",
+      "revision",
+      "documents",
+      "conversation",
+      "feedback",
+      "settings",
+      "directions",
+      "question_dependencies",
+      "review_id"
+    ],
+    "properties": {
+      "title": {
+        "const": "Plan for right now, we rely heavily on the codex op. i'd like to introduce a new op in a new cell that is a m"
+      },
+      "question": {
+        "const": "Wrote the [plan](plan/index.md) and [contract notes](plan/contract.md). The plan proposes a new `multi-agent` cell that reuses the published Codex runner and its CLIProxyAPI configuration. The new op adds canonical model and thinking tiers, and a versioned session object that keeps resumes on the stack they started with. Existing Codex sessions and recipes stay unchanged.\n\nThe plan identifies what each cell needs to deliver and makes a cross-worker resume through the deployed proxy a release gate. No cells or code were changed."
+      },
+      "revision": {
+        "const": 1
+      },
+      "documents": {
+        "const": {
+          "plan/contract.md": {
+            "kind": "stored",
+            "name": "plan/contract.md",
+            "stored": {
+              "key": {
+                "jobId": "C23NtiwcZOMlFpdogTlBTOvGtvrj1",
+                "name": "plan/contract.md",
+                "sizeBytes": 3801,
+                "taskOrdinal": 9
+              }
+            }
+          },
+          "plan/index.md": {
+            "kind": "stored",
+            "name": "plan/index.md",
+            "stored": {
+              "key": {
+                "jobId": "C23NtiwcZOMlFpdogTlBTOvGtvrj1",
+                "name": "plan/index.md",
+                "sizeBytes": 6786,
+                "taskOrdinal": 9
+              }
+            }
+          }
+        }
+      },
+      "conversation": {
+        "const": []
+      },
+      "feedback": {
+        "const": {
+          "label": "Comment"
+        }
+      },
+      "settings": {
+        "const": [
+          {
+            "id": "q0",
+            "label": "For a fresh session, how should stack selection work?",
+            "control": "choice",
+            "effect": "Plan preference",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": "skip",
+            "choices": [
+              {
+                "label": "Skip",
+                "value": "skip"
+              },
+              {
+                "label": "Default to OpenAI when omitted; reject unsupported stacks",
+                "value": "0"
+              },
+              {
+                "label": "Require an explicit supported stack; reject unsupported stacks",
+                "value": "1"
+              },
+              {
+                "label": "Default to OpenAI and run unsupported stacks on OpenAI",
+                "value": "2"
+              },
+              {
+                "label": "Other",
+                "value": "other"
+              }
+            ]
+          },
+          {
+            "id": "other0",
+            "label": "Other — For a fresh session, how should stack selection work?",
+            "control": "text",
+            "effect": "Your answer",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": ""
+          },
+          {
+            "id": "q1",
+            "label": "When resuming, what should happen if the request names a stack different from the one saved in the session?",
+            "control": "choice",
+            "effect": "Plan preference",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": "skip",
+            "choices": [
+              {
+                "label": "Skip",
+                "value": "skip"
+              },
+              {
+                "label": "Ignore the request and continue on the saved stack",
+                "value": "0"
+              },
+              {
+                "label": "Reject the resume without changing session state",
+                "value": "1"
+              },
+              {
+                "label": "Switch to the requested stack when it is supported",
+                "value": "2"
+              },
+              {
+                "label": "Other",
+                "value": "other"
+              }
+            ]
+          },
+          {
+            "id": "other1",
+            "label": "Other — When resuming, what should happen if the request names a stack different from the one saved in the session?",
+            "control": "text",
+            "effect": "Your answer",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": ""
+          },
+          {
+            "id": "q2",
+            "label": "On a resumed session, should a turn's model and thinking settings override the previous turn's values?",
+            "control": "choice",
+            "effect": "Plan preference",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": "skip",
+            "choices": [
+              {
+                "label": "Skip",
+                "value": "skip"
+              },
+              {
+                "label": "Apply them to that turn only",
+                "value": "0"
+              },
+              {
+                "label": "Keep the first turn's values for all later turns",
+                "value": "1"
+              },
+              {
+                "label": "Allow thinking changes but keep the model fixed",
+                "value": "2"
+              },
+              {
+                "label": "Other",
+                "value": "other"
+              }
+            ]
+          },
+          {
+            "id": "other2",
+            "label": "Other — On a resumed session, should a turn's model and thinking settings override the previous turn's values?",
+            "control": "text",
+            "effect": "Your answer",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": ""
+          },
+          {
+            "id": "q3",
+            "label": "When model or thinking is omitted or null, which value should apply?",
+            "control": "choice",
+            "effect": "Plan preference",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": "skip",
+            "choices": [
+              {
+                "label": "Skip",
+                "value": "skip"
+              },
+              {
+                "label": "Use medium for each omitted control",
+                "value": "0"
+              },
+              {
+                "label": "Carry forward the previous turn's value",
+                "value": "1"
+              },
+              {
+                "label": "Require both controls on every turn",
+                "value": "2"
+              },
+              {
+                "label": "Other",
+                "value": "other"
+              }
+            ]
+          },
+          {
+            "id": "other3",
+            "label": "Other — When model or thinking is omitted or null, which value should apply?",
+            "control": "text",
+            "effect": "Your answer",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": ""
+          },
+          {
+            "id": "q4",
+            "label": "How should the op handle a caller who supplies a raw provider model name instead of small, medium, or large?",
+            "control": "choice",
+            "effect": "Plan preference",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": "skip",
+            "choices": [
+              {
+                "label": "Skip",
+                "value": "skip"
+              },
+              {
+                "label": "Reject raw model names",
+                "value": "0"
+              },
+              {
+                "label": "Accept raw model names with extra handling",
+                "value": "1"
+              },
+              {
+                "label": "Other",
+                "value": "other"
+              }
+            ]
+          },
+          {
+            "id": "other4",
+            "label": "Other — How should the op handle a caller who supplies a raw provider model name instead of small, medium, or large?",
+            "control": "text",
+            "effect": "Your answer",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": ""
+          },
+          {
+            "id": "q5",
+            "label": "If raw provider model names are accepted, how should they be interpreted?",
+            "control": "choice",
+            "effect": "Plan preference",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": "skip",
+            "choices": [
+              {
+                "label": "Skip",
+                "value": "skip"
+              },
+              {
+                "label": "Allow only models mapped to the documented tiers",
+                "value": "0"
+              },
+              {
+                "label": "Pass the provider's model name through directly",
+                "value": "1"
+              },
+              {
+                "label": "Other",
+                "value": "other"
+              }
+            ]
+          },
+          {
+            "id": "other5",
+            "label": "Other — If raw provider model names are accepted, how should they be interpreted?",
+            "control": "text",
+            "effect": "Your answer",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": ""
+          },
+          {
+            "id": "q6",
+            "label": "If both thinking and reasoning_effort are provided with different values, what should the op do?",
+            "control": "choice",
+            "effect": "Plan preference",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": "skip",
+            "choices": [
+              {
+                "label": "Skip",
+                "value": "skip"
+              },
+              {
+                "label": "Reject the turn with a validation error",
+                "value": "0"
+              },
+              {
+                "label": "Use thinking and ignore reasoning_effort",
+                "value": "1"
+              },
+              {
+                "label": "Use reasoning_effort and ignore thinking",
+                "value": "2"
+              },
+              {
+                "label": "Other",
+                "value": "other"
+              }
+            ]
+          },
+          {
+            "id": "other6",
+            "label": "Other — If both thinking and reasoning_effort are provided with different values, what should the op do?",
+            "control": "text",
+            "effect": "Your answer",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": ""
+          },
+          {
+            "id": "q7",
+            "label": "If the chosen proxy fails during a turn, what should happen?",
+            "control": "choice",
+            "effect": "Plan preference",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": "skip",
+            "choices": [
+              {
+                "label": "Skip",
+                "value": "skip"
+              },
+              {
+                "label": "Fail without falling back to a direct provider",
+                "value": "0"
+              },
+              {
+                "label": "Retry the same proxy before failing",
+                "value": "1"
+              },
+              {
+                "label": "Fall back to a direct provider connection",
+                "value": "2"
+              },
+              {
+                "label": "Other",
+                "value": "other"
+              }
+            ]
+          },
+          {
+            "id": "other7",
+            "label": "Other — If the chosen proxy fails during a turn, what should happen?",
+            "control": "text",
+            "effect": "Your answer",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": ""
+          },
+          {
+            "id": "q8",
+            "label": "When should API or proxy credentials be resolved for a session?",
+            "control": "choice",
+            "effect": "Plan preference",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": "skip",
+            "choices": [
+              {
+                "label": "Skip",
+                "value": "skip"
+              },
+              {
+                "label": "Resolve fresh on each invocation",
+                "value": "0"
+              },
+              {
+                "label": "Cache once per worker and reuse it",
+                "value": "1"
+              },
+              {
+                "label": "Bind once at session start and reuse it",
+                "value": "2"
+              },
+              {
+                "label": "Other",
+                "value": "other"
+              }
+            ]
+          },
+          {
+            "id": "other8",
+            "label": "Other — When should API or proxy credentials be resolved for a session?",
+            "control": "text",
+            "effect": "Your answer",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": ""
+          },
+          {
+            "id": "q9",
+            "label": "What should the new op do if it receives an existing Codex-format session checkpoint?",
+            "control": "choice",
+            "effect": "Plan preference",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": "skip",
+            "choices": [
+              {
+                "label": "Skip",
+                "value": "skip"
+              },
+              {
+                "label": "Reject it without converting or starting fresh",
+                "value": "0"
+              },
+              {
+                "label": "Convert it to the new session format",
+                "value": "1"
+              },
+              {
+                "label": "Route it to the existing Codex op",
+                "value": "2"
+              },
+              {
+                "label": "Other",
+                "value": "other"
+              }
+            ]
+          },
+          {
+            "id": "other9",
+            "label": "Other — What should the new op do if it receives an existing Codex-format session checkpoint?",
+            "control": "text",
+            "effect": "Your answer",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": ""
+          },
+          {
+            "id": "q10",
+            "label": "How should a caller identify the exact session to resume?",
+            "control": "choice",
+            "effect": "Plan preference",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": "skip",
+            "choices": [
+              {
+                "label": "Skip",
+                "value": "skip"
+              },
+              {
+                "label": "Pass the emitted session object or reference as input",
+                "value": "0"
+              },
+              {
+                "label": "Pass sessionId and look up state by worker",
+                "value": "1"
+              },
+              {
+                "label": "Resume the most recent session for that caller or worker",
+                "value": "2"
+              },
+              {
+                "label": "Other",
+                "value": "other"
+              }
+            ]
+          },
+          {
+            "id": "other10",
+            "label": "Other — How should a caller identify the exact session to resume?",
+            "control": "text",
+            "effect": "Your answer",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": ""
+          },
+          {
+            "id": "q11",
+            "label": "How should the new op be introduced relative to the existing Codex op?",
+            "control": "choice",
+            "effect": "Plan preference",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": "skip",
+            "choices": [
+              {
+                "label": "Skip",
+                "value": "skip"
+              },
+              {
+                "label": "Keep Codex as default and pilot the new op opt-in",
+                "value": "0"
+              },
+              {
+                "label": "Make the new op the default for new sessions immediately",
+                "value": "1"
+              },
+              {
+                "label": "Other",
+                "value": "other"
+              }
+            ]
+          },
+          {
+            "id": "other11",
+            "label": "Other — How should the new op be introduced relative to the existing Codex op?",
+            "control": "text",
+            "effect": "Your answer",
+            "applies_to": [
+              "send"
+            ],
+            "schema": {
+              "type": "string"
+            },
+            "value": ""
+          }
+        ]
+      },
+      "directions": {
+        "const": [
+          {
+            "feedback_mode": "optional",
+            "allow_attachments": false,
+            "continues_review": false,
+            "id": "send",
+            "label": "Submit"
+          }
+        ]
+      },
+      "question_dependencies": {
+        "const": {
+          "q0": [],
+          "q1": [],
+          "q2": [],
+          "q3": [],
+          "q4": [],
+          "q5": [
+            {
+              "id": "q4",
+              "value": "1"
+            }
+          ],
+          "q6": [],
+          "q7": [],
+          "q8": [],
+          "q9": [],
+          "q10": [],
+          "q11": []
+        }
+      },
+      "review_id": {
+        "const": "58b22bfe-332f-4982-905b-7e9669e8a481"
+      }
+    }
+  },
+  "response_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "direction",
+          "feedback",
+          "attachments",
+          "settings"
+        ],
+        "properties": {
+          "direction": {
+            "const": "send"
+          },
+          "feedback": {
+            "type": "string"
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "stored"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "stored"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "stored": {
+                  "type": "object",
+                  "required": [
+                    "key"
+                  ],
+                  "properties": {
+                    "key": {
+                      "type": "object",
+                      "required": [
+                        "jobId",
+                        "taskOrdinal",
+                        "name",
+                        "sizeBytes"
+                      ],
+                      "properties": {
+                        "jobId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "taskOrdinal": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "sizeBytes": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "maxItems": 0
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "q0": {
+                "type": "string",
+                "enum": [
+                  "skip",
+                  "0",
+                  "1",
+                  "2",
+                  "other"
+                ]
+              },
+              "other0": {
+                "type": "string"
+              },
+              "q1": {
+                "type": "string",
+                "enum": [
+                  "skip",
+                  "0",
+                  "1",
+                  "2",
+                  "other"
+                ]
+              },
+              "other1": {
+                "type": "string"
+              },
+              "q2": {
+                "type": "string",
+                "enum": [
+                  "skip",
+                  "0",
+                  "1",
+                  "2",
+                  "other"
+                ]
+              },
+              "other2": {
+                "type": "string"
+              },
+              "q3": {
+                "type": "string",
+                "enum": [
+                  "skip",
+                  "0",
+                  "1",
+                  "2",
+                  "other"
+                ]
+              },
+              "other3": {
+                "type": "string"
+              },
+              "q4": {
+                "type": "string",
+                "enum": [
+                  "skip",
+                  "0",
+                  "1",
+                  "other"
+                ]
+              },
+              "other4": {
+                "type": "string"
+              },
+              "q5": {
+                "type": "string",
+                "enum": [
+                  "skip",
+                  "0",
+                  "1",
+                  "other"
+                ]
+              },
+              "other5": {
+                "type": "string"
+              },
+              "q6": {
+                "type": "string",
+                "enum": [
+                  "skip",
+                  "0",
+                  "1",
+                  "2",
+                  "other"
+                ]
+              },
+              "other6": {
+                "type": "string"
+              },
+              "q7": {
+                "type": "string",
+                "enum": [
+                  "skip",
+                  "0",
+                  "1",
+                  "2",
+                  "other"
+                ]
+              },
+              "other7": {
+                "type": "string"
+              },
+              "q8": {
+                "type": "string",
+                "enum": [
+                  "skip",
+                  "0",
+                  "1",
+                  "2",
+                  "other"
+                ]
+              },
+              "other8": {
+                "type": "string"
+              },
+              "q9": {
+                "type": "string",
+                "enum": [
+                  "skip",
+                  "0",
+                  "1",
+                  "2",
+                  "other"
+                ]
+              },
+              "other9": {
+                "type": "string"
+              },
+              "q10": {
+                "type": "string",
+                "enum": [
+                  "skip",
+                  "0",
+                  "1",
+                  "2",
+                  "other"
+                ]
+              },
+              "other10": {
+                "type": "string"
+              },
+              "q11": {
+                "type": "string",
+                "enum": [
+                  "skip",
+                  "0",
+                  "1",
+                  "other"
+                ]
+              },
+              "other11": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

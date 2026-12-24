@@ -357,7 +357,7 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
             <PlanningInterview draftIdentity={draftIdentity} questions={visible} step={currentStep} setStep={setStep} drafts={drafts}
               updateDraft={updateInterviewDraft}
               feedbackLabel={request.feedback.label} feedback={feedback} setFeedback={setFeedback} focusOnMount={interview.focused} branching={branching}
-              submit={() => { if (currentStep === visible.length) void submit('send',feedback,[],planningAnswerDraft(interview.questions,drafts)); }} />
+              submit={() => { if (currentStep === visible.length) void submit(request.directions[0].id,feedback,[],planningAnswerDraft(interview.questions,drafts)); }} />
           </Suspense>
         </PlanningCardBoundary>;
   }

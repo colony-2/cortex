@@ -11,8 +11,8 @@ export type PlanningQuestion = {
   otherLabel: string;
 };
 
-function isPlainSendString(setting: ReviewV2Setting) {
-  return setting.applies_to.length === 1 && setting.applies_to[0] === 'send' &&
+function isPlainActionString(setting: ReviewV2Setting, action: string) {
+  return setting.applies_to.length === 1 && setting.applies_to[0] === action &&
     setting.schema.type === 'string' && Object.keys(setting.schema).length === 1 &&
     !('default' in setting) && !('reset_label' in setting) && !('description' in setting);
 }
@@ -20,7 +20,7 @@ function isPlainSendString(setting: ReviewV2Setting) {
 export function planningInterview(request: ReviewV2Request): PlanningQuestion[] | undefined {
   const [direction] = request.directions;
   const settings = request.settings ?? [];
-  if (request.directions.length !== 1 || direction.id !== 'send' || direction.continues_review ||
+  if (request.directions.length !== 1 || (direction.id !== 'send' && direction.id !== 'submit') || direction.continues_review ||
       'feedback_required' in direction || 'allow_attachments' in request.feedback ||
       settings.length < 2 || settings.length > (request.question_dependencies ? 32 : 16) || settings.length % 2) return;
   const policy = reviewV2DirectionPolicy(request, direction);
@@ -29,7 +29,7 @@ export function planningInterview(request: ReviewV2Request): PlanningQuestion[] 
   for (let index = 0; index < settings.length / 2; index++) {
     const [choice, other] = settings.slice(2 * index, 2 * index + 2);
     if (choice.id !== `q${index}` || other.id !== `other${index}` || !choice.label.trim() || !other.label.trim() ||
-        !isPlainSendString(choice) || !isPlainSendString(other) ||
+        !isPlainActionString(choice, direction.id) || !isPlainActionString(other, direction.id) ||
         choice.control !== 'choice' || choice.value !== 'skip' || other.control !== 'text' || other.value !== '') return;
     const choices = choice.choices ?? [];
     const values = choices.length === 4 ? ['skip', '0', '1', 'other'] : ['skip', '0', '1', '2', 'other'];
