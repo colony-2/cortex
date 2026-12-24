@@ -14,8 +14,8 @@ importers:
         specifier: ^5.5.2
         version: 5.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@askme/practice-board':
-        specifier: file:.prepared-ask-board/4c33130f7f2eefc5ffa2e31a1ebd05266eff085e
-        version: file:web/app/.prepared-ask-board/4c33130f7f2eefc5ffa2e31a1ebd05266eff085e(react@18.3.1)
+        specifier: git+https://github.com/colony-2/askme.git#7b90fbdab5c2bea3e4ad1e8e7a9b643eb6732d56&path:/packages/practice-board
+        version: https://codeload.github.com/colony-2/askme/tar.gz/7b90fbdab5c2bea3e4ad1e8e7a9b643eb6732d56#path:/packages/practice-board(react@18.3.1)
       '@colony2/shared':
         specifier: file:../shared
         version: link:../shared
@@ -181,8 +181,9 @@ packages:
   '@asamuzakjp/css-color@3.2.0':
     resolution: {integrity: sha512-K1A6z8tS3XsmCMM86xoWdn7Fkdn9m6RSVtocUrJYIwZnFVkng/PvkEoWtOWmP+Scc6saYWHWZYbndEEXxl24jw==}
 
-  '@askme/practice-board@file:web/app/.prepared-ask-board/4c33130f7f2eefc5ffa2e31a1ebd05266eff085e':
-    resolution: {directory: web/app/.prepared-ask-board/4c33130f7f2eefc5ffa2e31a1ebd05266eff085e, type: directory}
+  '@askme/practice-board@https://codeload.github.com/colony-2/askme/tar.gz/7b90fbdab5c2bea3e4ad1e8e7a9b643eb6732d56#path:/packages/practice-board':
+    resolution: {path: /packages/practice-board, tarball: https://codeload.github.com/colony-2/askme/tar.gz/7b90fbdab5c2bea3e4ad1e8e7a9b643eb6732d56}
+    version: 0.1.0
     peerDependencies:
       react: ^18.3.1
 
@@ -2335,7 +2336,7 @@ snapshots:
       '@csstools/css-tokenizer': 3.0.4
       lru-cache: 10.4.3
 
-  '@askme/practice-board@file:web/app/.prepared-ask-board/4c33130f7f2eefc5ffa2e31a1ebd05266eff085e(react@18.3.1)':
+  '@askme/practice-board@https://codeload.github.com/colony-2/askme/tar.gz/7b90fbdab5c2bea3e4ad1e8e7a9b643eb6732d56#path:/packages/practice-board(react@18.3.1)':
     dependencies:
       react: 18.3.1
 

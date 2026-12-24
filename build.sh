@@ -54,7 +54,7 @@ JS
   export PATH="$go_install/bin:$PATH"
 fi
 
-bash scripts/install-web-deps.sh
+pnpm install --frozen-lockfile
 make typecheck test build
 # Browser integration checks use the existing local JobDB/worker harness:
 # pnpm --filter @colony2/app test:e2e tests/goals.spec.ts tests/recipe-input.spec.ts --workers=2

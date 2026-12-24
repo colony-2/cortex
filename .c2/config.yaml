@@ -14,7 +14,7 @@ packages:
   - pnpm:pnpm@10.0.0
   - pnpm:playwright@1.61.1
 
-# CLI tools do not install workspace dependencies: run bash scripts/install-web-deps.sh.
+# CLI tools do not install workspace dependencies: run pnpm install --frozen-lockfile.
 # The verify hook provisions Chromium separately for each platform.
 
 self:

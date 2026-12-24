@@ -14,7 +14,7 @@ step runs:
 
 ```sh
 export CI=1
-bash scripts/install-web-deps.sh
+pnpm install --frozen-lockfile
 pnpm --filter @colony2/app test src/components/CopyJobId.test.tsx -t CT-20
 pnpm --filter @colony2/app test src/components/JobActionDialog.test.tsx
 pnpm --filter @colony2/app test src/utils/copyText.test.ts src/components/CopyJobId.test.tsx src/components/JobsListPage.test.tsx src/components/JobActionDialog.test.tsx src/components/JobStoryPage.test.tsx

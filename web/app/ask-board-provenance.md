@@ -1,18 +1,15 @@
 # Ask practice board
 
-Cortex uses `@askme/practice-board@0.1.0` from the landed `colony-2/askme`
-commit `4c33130f7f2eefc5ffa2e31a1ebd05266eff085e`. Ask Verify job
-`0zIN0vlcKePBon6zzh3DbzqboXA` (task 136) verified that revision; receiver job
-`C26Zq3VcENBCjrMx42Ni0jWXNatpT` records its landing. Reuse approval
-`d6ab7b7f-81d2-43b5-aef0-a730c76ea32c` covers this pin; confirmation
-`13fe59bb-4271-4004-a36d-15129b841957` requires no notices.
+Cortex pins `@askme/practice-board@0.1.0` to `/packages/practice-board` in
+`colony-2/askme` at commit `7b90fbdab5c2bea3e4ad1e8e7a9b643eb6732d56`. Use
+`pnpm install --frozen-lockfile` from the Cortex checkout with pnpm 10.0.0
+and scripts enabled. pnpm fetches the pinned Git source, installs the board's
+build dependencies from Ask's nested pnpm lockfile, and runs its `prepack`
+build. Cortex uses its own React 18.3.1 to load the packaged JS and CSS.
 
-From a Cortex checkout run `bash scripts/install-web-deps.sh` (Git, npm and
-pnpm required). The script verifies the detached Ask checkout's SHA, runs
-`npm ci --ignore-scripts` and `npm run build` in its package directory, and
-materializes the manifest and built exports in an ignored, SHA-specific
-directory. The build copies the shared JS and CSS from Ask's `app/static/`.
-Cortex's frozen lockfile resolves that directory with the host React 18.3.1;
-the export does not carry its build-time `node_modules`. No archive, registry
-board package, or added lifecycle permission is used. Remove
-`web/app/.prepared-ask-board/` to force a fresh fetch and build.
+The previous pin, `4c33130f7f2eefc5ffa2e31a1ebd05266eff085e`, was verified by Ask
+Verify job `0zIN0vlcKePBon6zzh3DbzqboXA` (task 136) and landed in receiver job
+`C26Zq3VcENBCjrMx42Ni0jWXNatpT`. Reuse approval
+`d6ab7b7f-81d2-43b5-aef0-a730c76ea32c` and no-notice confirmation
+`13fe59bb-4271-4004-a36d-15129b841957` were recorded for that pin. The
+new pin changes packaging and verification, not the board implementation.

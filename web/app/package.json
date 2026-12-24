@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@ant-design/icons": "^5.5.2",
-    "@askme/practice-board": "file:.prepared-ask-board/4c33130f7f2eefc5ffa2e31a1ebd05266eff085e",
+    "@askme/practice-board": "git+https://github.com/colony-2/askme.git#7b90fbdab5c2bea3e4ad1e8e7a9b643eb6732d56&path:/packages/practice-board",
     "@colony2/shared": "file:../shared",
     "@testing-library/dom": "^10.4.1",
     "antd": "^5.26.7",
