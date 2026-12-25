@@ -19,19 +19,19 @@
   overflow-wrap: anywhere;
 }
 
-.planning-interview h2,
-.planning-interview p,
-.planning-interview dl,
-.planning-interview dd {
+.planning-interview > h2,
+.planning-interview-progress,
+.planning-interview-summary,
+.planning-interview-summary dd {
   margin: 0;
 }
 
-.planning-interview h2 { font-size: 1.25rem; }
+.planning-interview > h2 { font-size: 1.25rem; }
+.planning-interview-question { display: grid; gap: 12px; min-width: 0; }
+.planning-interview-question > .planning-interview-actions { justify-content: flex-end; }
 .planning-interview-progress { color: #595959; font-size: 0.875rem; }
 .planning-interview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .planning-interview-nav { justify-content: space-between; }
-.planning-interview-other { align-items: flex-end; }
-.planning-interview-other .planning-interview-field { flex: 1 1 12rem; min-width: 0; }
 .planning-interview-actions button {
   min-height: 44px;
   height: auto;
@@ -52,3 +52,18 @@
 .planning-interview-summary div { padding: 8px 12px; border-inline-start: 3px solid #d9d9d9; }
 .planning-interview-summary dt { font-weight: 600; }
 .planning-interview-summary dd { white-space: pre-wrap; }
+
+.planning-interview-modal .ant-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+}
+
+.planning-interview-modal .ant-modal-body { min-height: 0; max-height: none; overflow: auto; }
+/* The dialog scrolls the board and Skip together within the available height. */
+.planning-interview-modal .practice-embed.practice-board-mobile:has(.practice-answer-navigation:not([hidden])) { height: auto; }
+.planning-interview-modal .practice-board-mobile .question-card { height: auto; }
+
+@media (max-width: 800px) {
+  .planning-interview-modal .ant-modal-content { padding: 16px; }
+}

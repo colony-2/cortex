@@ -216,7 +216,6 @@ export function InputRequestReader({ projectId, embedded = false, metadata }: In
           <section aria-label="Review context" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{reviewPrompt}</section>
         </Card>)}
         </div>}
-        {embedded && reviews && <Title level={4} style={{ margin: 0 }}>{details.form.title || 'Review'}</Title>}
         {reviews && selection && selection.kind !== 'selected' ? <Alert showIcon type="warning"
           message={selection.kind === 'invalid' ? 'Invalid review link' : 'This linked review is no longer current'}
           description={selection.kind === 'invalid' ? 'The link contains repeated request or document parameters.' : 'The current review has a different request. Open it deliberately to read its documents and respond.'}
@@ -228,7 +227,7 @@ export function InputRequestReader({ projectId, embedded = false, metadata }: In
           selection={{ documentId: selection?.kind === 'selected' ? selection.documentId : undefined, onSelect: selectDocument }}
           requestId={details.form.request_id!} documents={details.form.documents || {}} response={
             <Card title="Your response"><InputFormRenderer key={requestIdentity} submissionError={error} form={form} draftIdentity={requestIdentity} reviewPromptShown={!embedded && !!reviewPrompt} onSubmit={handleSubmit} onCancel={handleCancel} loading={submitting || cancelling || !selectedInput.details} /></Card>
-          } /></> : <Card title={form.title}>
+          } /></> : <Card title={embedded ? undefined : form.title}>
           {error && <Alert type="error" showIcon message={error} closable onClose={() => setError(null)} style={{ marginBottom: 16 }} />}
           <InputFormRenderer key={requestIdentity} form={form} draftIdentity={requestIdentity} reviewPromptShown={!embedded && !!reviewPrompt} onSubmit={handleSubmit} onCancel={handleCancel} loading={submitting || cancelling || !selectedInput.details} />
         </Card>}

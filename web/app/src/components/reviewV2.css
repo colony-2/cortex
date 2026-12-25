@@ -11,6 +11,8 @@
 .review-v2 .review-reading-track {gap:12px}
 .review-attachments {margin-block:8px}
 .review-attachments nav {display:flex;flex-wrap:wrap;gap:8px}
+.review-attachment {min-width:0;max-width:100%}
+.review-attachment p {margin:4px 0 0}
 .review-attachments nav .ant-btn {height:auto;min-height:32px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .review-attachments nav .ant-btn-icon {font-size:12px}
 .review-attachments nav .ant-btn:disabled .ant-btn-icon {opacity:.45}
@@ -22,6 +24,7 @@
 .review-primary-document .review-document-preview:has(> .review-markdown > :first-child:is(h1,h2,h3,h4,h5,h6)) > .review-document-options {float:inline-end;margin-inline-start:12px}
 .review-document-menu-details {margin-top:12px;padding-top:12px;border-top:1px solid #e3e7ef}
 .review-preview-modal.ant-modal {max-width:95vw;padding-bottom:0}
+.review-preview-modal .review-document-options {gap:8px}
 .review-preview-modal :is(.review-markdown,.review-markdown-source,.review-source-body,.review-diff-scroll,.review-image-scroll) {max-height:none}
 .review-v2-question-markdown {min-width:0}
 .review-v2-question-markdown pre {overflow:auto;max-width:100%;white-space:pre;padding:8px;background:#f5f7fa}

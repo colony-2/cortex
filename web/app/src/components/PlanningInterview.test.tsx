@@ -17,7 +17,9 @@ vi.mock('@askme/practice-board', () => ({
       boardHeadings.push(heading);
       return () => heading.remove();
     }, [props.prompt]);
-    return <div ref={host} />;
+    return <div ref={host}>
+      <button disabled={!props.navigation?.canBack} onClick={props.navigation?.onBack}>Back</button>
+    </div>;
   },
 }));
 
@@ -46,7 +48,8 @@ it('drops metadata and rejects invalid, duplicate and late answer intents across
   expect(questions[0]).toMatchObject(metadata);
   expect(first.topic).toBeUndefined();
   expect(first.changeReason).toBeUndefined();
-  expect(first.navigation).toBeUndefined();
+  expect(first.navigation?.canBack).toBe(false);
+  expect(first.lowerAction).toBeUndefined();
   act(() => {
     first.onSelect(intent(first, 'not-offered'));
     first.onSelect({ ...intent(first), questionId: 'q1' });

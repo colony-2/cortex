@@ -14,12 +14,13 @@ import SafeMessageMarkdown from './SafeMessageMarkdown';
 import { historicalDocuments, referenceIdentity } from './historicalDocuments';
 import { object, valueText, recordedTime, savedAnswers, reviewer } from './conversationPresentation';
 import './conversation.css';
-import ReviewMessageBody from './ReviewMessageBody';
+import ReviewMessageBody, { withAnswerAttachments } from './ReviewMessageBody';
 import { parseReviewV2 } from '@colony2/shared';
 import ThreadMessageLabel, { reviewContributionLabel, type MessageLabel } from './ThreadMessageLabel';
 import ThreadMessageTime from './ThreadMessageTime';
 import ThreadDependencies from './ThreadDependencies';
 import { jobThreadPath } from '../utils/jobThreadPath';
+import { planningInterview } from '../utils/planningInterview';
 function Time({value, reported = false}: {value: HistoryValue; reported?: boolean}) {
   const time = recordedTime(value);
   return <span title={time.title}>{reported ? 'Reported time: ' : ''}{time.text}</span>;
@@ -28,8 +29,13 @@ function acceptedTime(entry: HistoryEntry) {
   const receiptTime = object(entry.actor.receipt).submitted_at;
   return { value: receiptTime ?? object(entry.accepted_response.raw).submitted_at, reported: receiptTime == null || entry.actor.provenance === 'reported_receipt' };
 }
-export function HistoryPair({ entry, onOpen, part, inline = false, attachments }: {
-  entry: HistoryEntry; onOpen?: () => void; part?: 'request' | 'response'; inline?: boolean; attachments?:ReactNode;
+function isPlanningResponse(entry: HistoryEntry) {
+  if (!entry.accepted_response.present || object(entry.form_fields.presentation).type !== 'review/v2') return false;
+  try { return !!planningInterview(parseReviewV2(entry.form_fields.request)); }
+  catch { return false; }
+}
+export function HistoryPair({ entry, onOpen, part, inline = false, attachments, planningResponse = isPlanningResponse(entry) }: {
+  entry: HistoryEntry; onOpen?: () => void; part?: 'request' | 'response'; inline?: boolean; attachments?:ReactNode; planningResponse?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const answer = savedAnswers(entry.form_fields, entry.accepted_response.raw, true);
@@ -38,17 +44,18 @@ export function HistoryPair({ entry, onOpen, part, inline = false, attachments }
     : Array.isArray(entry.form_fields.fields) ? entry.form_fields.fields.map(field => valueText(object(field).question || object(field).id)).join(' · ') : '';
   return <div className="conversation-pair" data-occurrence={entry.entry_id}>
     {part !== 'response' && <Card size="small" variant={inline ? 'borderless' : undefined} className="conversation-step" aria-label="Recorded request step">
-      <div className="conversation-line"><strong>{entry.title?.present ? valueText(entry.title.raw) : `${entry.kind} request`}</strong>{onOpen && <Button size="small" onClick={onOpen}>{entry.kind === 'review' || object(entry.form_fields.presentation).type === 'review/v2' ? 'Open review' : 'Open recorded request'}</Button>}</div>
+      {(!inline || onOpen) && <div className="conversation-line">{!inline && <strong>{entry.title?.present ? valueText(entry.title.raw) : `${entry.kind} request`}</strong>}{onOpen && <Button size="small" onClick={onOpen}>{entry.kind === 'review' || object(entry.form_fields.presentation).type === 'review/v2' ? 'Open review' : 'Open recorded request'}</Button>}</div>}
       <div className="conversation-line">{!inline && <Time value={entry.requested_at} />}<span>State: {entry.state || 'unknown'}</span>{!entry.accepted_response.present && <span>{reviewer(entry)}</span>}</div>
       {question && <div className="conversation-question" title={question}>{question}</div>}
 
     </Card>}
     {part !== 'request' && entry.accepted_response.present && <Card size="small" variant={inline ? 'borderless' : undefined} className="conversation-step conversation-response" aria-label="Accepted response">
       {inline && !part && <div className="thread-message-meta"><ThreadMessageLabel label="Answer" /><ThreadMessageTime {...acceptedTime(entry)} /></div>}
-      <div className={expanded || inline ? 'conversation-answer expanded' : 'conversation-answer'}>{answer}</div>
+      {planningResponse ? <details><summary>Submitted answers</summary><div className="conversation-answer expanded">{answer}</div></details>
+        : <div className={expanded || inline ? 'conversation-answer expanded' : 'conversation-answer'}>{answer}</div>}
       {attachments}
       <div className="conversation-line">{!inline && <Time value={{present:Object.prototype.hasOwnProperty.call(receipt,'submitted_at'),raw:receipt.submitted_at}} reported={entry.actor.provenance === 'reported_receipt'} />}<span title={reviewer(entry)}>{reviewer(entry)}</span></div>
-      {!inline && <button className="conversation-expand" onClick={() => setExpanded(v => !v)}>{expanded ? 'Collapse feedback' : 'Expand feedback'}</button>}
+      {!inline && !planningResponse && <button className="conversation-expand" onClick={() => setExpanded(v => !v)}>{expanded ? 'Collapse feedback' : 'Expand feedback'}</button>}
     </Card>}
   </div>;
 }
@@ -93,7 +100,7 @@ export function ConversationTimeline({page, entries, onOpen}: {page?: HistoryPag
   })}</>;
 }
 const RepeatedReview = createContext(false);
-type ThreadItem = { key: string; ordinal?: number; occurrence?: string; reviewId?: string; sender: string; subject: string; expandedSubject?: string; subjectIsBodyPreview?: boolean; label?: MessageLabel; time?: { value?: unknown; reported?: boolean }; node: ReactNode; ariaLabel?: string; forceOpen?: boolean; childHeading?: ReactNode };
+type ThreadItem = { key: string; ordinal?: number; occurrence?: string; reviewId?: string; sender: string; subject: string; expandedSubject?: string; subjectIsBodyPreview?: boolean; label?: MessageLabel; time?: { value?: unknown; reported?: boolean }; node: ReactNode; ariaLabel?: string; forceOpen?: boolean; subjectLink?: { to: string; label: string } };
 type InitialMessage = Omit<ThreadItem, 'key' | 'occurrence'> & { showAttachments?: boolean; onExpand?: () => void };
 
 export function FoldedConversationTimeline({
@@ -121,7 +128,8 @@ export function FoldedConversationTimeline({
     const actor = object(object(entry.actor.receipt).actor).id
       || (entry.actor.legacy_user_id?.present ? entry.actor.legacy_user_id.raw : undefined);
     const sender = response ? (actor ? valueText(actor) : 'Unknown') : cellName || 'Cell';
-    const preview = response ? savedAnswers(fields, entry.accepted_response.raw, true) : title || prompt || `${entry.kind} request`;
+    const planningResponse = response && isPlanningResponse(entry);
+    const preview = response ? (planningResponse ? 'Planning answers' : savedAnswers(fields, entry.accepted_response.raw, true)) : title || prompt || `${entry.kind} request`;
     let label: MessageLabel = isReview ? 'Review' : 'Question';
     if (response) {
       const accepted = object(entry.accepted_response.raw);
@@ -129,7 +137,7 @@ export function FoldedConversationTimeline({
       const direction = Array.isArray(directions) ? directions.find(d => object(d).id === object(accepted.response ?? accepted).direction) : undefined;
       label = isReview ? reviewContributionLabel(direction) : 'Answer';
     }
-    items.push({key: JSON.stringify([entry.entry_id, part]), occurrence: entry.entry_id, sender, subject: messagePreview(preview), subjectIsBodyPreview: response || (!title && !!prompt),
+    items.push({key: JSON.stringify([entry.entry_id, part]), occurrence: entry.entry_id, sender, subject: messagePreview(preview), subjectIsBodyPreview: response ? !planningResponse : !title && !!prompt,
       expandedSubject: response ? undefined : title || undefined,
       reviewId: !response && typeof review?.review_id === 'string' ? review.review_id : undefined,
       time: response ? acceptedTime(entry) : { value: entry.requested_at?.present ? entry.requested_at.raw : undefined },
@@ -137,7 +145,7 @@ export function FoldedConversationTimeline({
         ? entry.review_attachments
           ? <RecordedRequest inline tenant={tenant} job={job} onError={onDocumentError} detail={threadReviewDetail(entry,page?.snapshot_token)} />
           : <HistoricalRequest inline tenant={tenant} job={job} entry={entry.entry_id} snapshotToken={page?.snapshot_token} />
-        : <HistoryPair inline entry={entry} part={part} onOpen={()=>onOpen(entry.entry_id)} attachments={response && isReview && tenant && job && <HistoryAttachments tenant={tenant} job={job} onError={onDocumentError}
+        : <HistoryPair inline entry={entry} part={part} planningResponse={planningResponse} onOpen={()=>onOpen(entry.entry_id)} attachments={response && isReview && tenant && job && <HistoryAttachments tenant={tenant} job={job} onError={onDocumentError}
           entry={entry.entry_id} snapshotToken={page?.snapshot_token} members={entry.review_attachments?.response ?? []} />}/>});
   };
   const positioned = new Set<string>();
@@ -192,8 +200,8 @@ export function FoldedConversationTimeline({
         state === 'FAILED' ? 'Wait ended — no result received (failed)' : state === 'TIMED_OUT' ? 'Wait ended — no result received (timed out)' :
         state === 'CANCELLED' ? 'Wait ended — no result received (cancelled)' : state ? 'Wait outcome not recorded' : '';
       const heading = child.kind === 'result' ? 'Reviewed Child Job Result' : state === 'PENDING' ? 'Awaiting Child Job' : 'Started Child Job';
-      items.push({key: JSON.stringify(['child', child.id]), ordinal:child.ordinal, sender:heading, subject:'', time:{value:child.at},
-        childHeading: <>{heading}: <Link onClick={event => event.stopPropagation()} to={jobThreadPath(tenant, child.job_id)}>{child.title}</Link></>, node:<>
+      items.push({key: JSON.stringify(['child', child.id]), ordinal:child.ordinal, sender:cellName || 'Job activity', subject:`${heading}:`, time:{value:child.at},
+        subjectLink: { to:jobThreadPath(tenant, child.job_id), label:child.title }, node:<>
           {waitText && <p>{waitText}</p>}
           {child.completion && <p><strong>Child completion</strong></p>}
           {child.result?.type && <p>Status: {child.result.type}</p>}
@@ -226,8 +234,8 @@ export function FoldedConversationTimeline({
   function row(item: ThreadItem) {
     const priorReview = !!item.reviewId && latestReview.get(item.reviewId) !== item.key;
     // A permalink already displays the selected request above the timeline.
-    const defaultOpen = item.forceOpen || !!item.childHeading || (item.key === lastKey && (!selectedOccurrence || item.occurrence !== selectedOccurrence));
-    return <ThreadMessage key={item.key} occurrence={item.occurrence} ariaLabel={item.ariaLabel} sender={item.sender} subject={item.subject} expandedSubject={item.expandedSubject} subjectIsBodyPreview={item.subjectIsBodyPreview} label={item.label} time={item.time} defaultOpen={defaultOpen} childHeading={item.childHeading}>
+    const defaultOpen = !!item.subjectLink || item.forceOpen || (item.key === lastKey && (!selectedOccurrence || item.occurrence !== selectedOccurrence));
+    return <ThreadMessage key={item.key} occurrence={item.occurrence} ariaLabel={item.ariaLabel} sender={item.sender} subject={item.subject} expandedSubject={item.expandedSubject} subjectIsBodyPreview={item.subjectIsBodyPreview} label={item.label} time={item.time} defaultOpen={defaultOpen} subjectLink={item.subjectLink}>
       <RepeatedReview.Provider value={priorReview}>{item.node}</RepeatedReview.Provider>
     </ThreadMessage>;
   }
@@ -247,8 +255,8 @@ export function FoldedConversationTimeline({
     {tail.map(row)}
   </div>;
 }
-function ThreadMessage({ sender, subject, expandedSubject, subjectIsBodyPreview, label, time, children, occurrence, ariaLabel, onExpand, defaultOpen = false, className = 'inbox-history-message', childHeading }: {
-  sender: string; subject: string; expandedSubject?: string; subjectIsBodyPreview?: boolean; label?: MessageLabel; time?: ThreadItem['time']; children: ReactNode; occurrence?: string; ariaLabel?: string; onExpand?: () => void; defaultOpen?: boolean; className?: string; childHeading?: ReactNode;
+function ThreadMessage({ sender, subject, expandedSubject, subjectIsBodyPreview, label, time, children, occurrence, ariaLabel, onExpand, defaultOpen = false, className = 'inbox-history-message', subjectLink }: {
+  sender: string; subject: string; expandedSubject?: string; subjectIsBodyPreview?: boolean; label?: MessageLabel; time?: ThreadItem['time']; children: ReactNode; occurrence?: string; ariaLabel?: string; onExpand?: () => void; defaultOpen?: boolean; className?: string; subjectLink?: ThreadItem['subjectLink'];
 }) {
   const [expanded, setExpanded] = useState<boolean>();
   const [visited, setVisited] = useState(false);
@@ -268,11 +276,13 @@ function ThreadMessage({ sender, subject, expandedSubject, subjectIsBodyPreview,
       setExpanded(!open);
     }}>
         <span className="thread-message-meta">
-          {childHeading ? <span className="thread-child-heading">{childHeading}</span> : <span className="thread-message-sender" title={sender}>{sender}</span>}
+          <span className="thread-message-sender" title={sender}>{sender}</span>
           {label && <ThreadMessageLabel label={label} />}
           <ThreadMessageTime {...time} />
         </span>
-        {displaySubject && !(open && subjectIsBodyPreview) && <span className="thread-message-subject" title={displaySubject}>{displaySubject}</span>}
+        {displaySubject && !(open && subjectIsBodyPreview) && <span className="thread-message-subject" title={subjectLink ? `${displaySubject} ${subjectLink.label}` : displaySubject}>
+          {subjectLink ? <span className="thread-child-heading">{displaySubject} <Link onClick={event => event.stopPropagation()} to={subjectLink.to}>{subjectLink.label}</Link></span> : displaySubject}
+        </span>}
     </summary>
     {(open || visited) && <div className="thread-message-body">{children}</div>}
   </details>;
@@ -398,7 +408,14 @@ function RecordedRequest({ tenant, job, detail, onBack, onError, error, onRetry,
   const answerFiles = answer?.role === 'agent' ? answer.attachments.map(referenceIdentity).filter((id): id is string => !!id) : [];
   const extra = recordedAttachments(tenant, job, detail.entry_id, detail.snapshot_token,
     inlineReview ? detail.request_manifest.filter(member => !shownMembers.has(member.artifact_id)) : [], catalog.documents, new Set(answerFiles));
-  const documents = {...(showDocuments ? catalog.documents : {}), ...extra.documents};
+  const requestDocuments = {...(showDocuments ? catalog.documents : {}), ...extra.documents};
+  const documents = review ? withAnswerAttachments(review, requestDocuments) : requestDocuments;
+  const collapsibleAttachments = !!(inlineReview && review?.question_dependencies && planningInterview(review));
+  const evidence = (Object.keys(documents).length > 0 || (!inlineReview && !review)) && <ReviewDocuments
+    attachmentLayout={review || inlineReview ? (!collapsibleAttachments && showDocuments && primary !== undefined ? 'primary' : 'attachments') : undefined}
+    hideAttachmentHeading={collapsibleAttachments} projectId={tenant} jobId={job} requestId={detail.request_id || detail.entry_id}
+    documents={documents} documentMetadata={catalog.metadata} overviewDocumentId={primary}
+    source={{identity:detail.entry_id,url:id => extra.urls[id] ?? (documents[id]?.stored ? storedDocumentURL(tenant,documents[id].stored.key) : catalog.members[id] ? artifactURL(catalog.members[id]) : ''),onError}} />;
   const repeatedContent = repeated && hasDocuments && <p><button type="button" className="review-repeated-content" aria-expanded={showRepeated}
     onClick={() => setShowRepeated(open => !open)}>{showRepeated ? 'Hide repeated content' : '… (repeated content)'}</button></p>;
   return <section aria-label="Recorded request" data-occurrence={detail.entry_id}>
@@ -413,16 +430,14 @@ function RecordedRequest({ tenant, job, detail, onBack, onError, error, onRetry,
     {!inlineReview && detail.summary.present && <p>{valueText(detail.summary.raw)}</p>}
     {error && <Alert type="warning" message={error} action={<Button onClick={onRetry}>Retry request</Button>} />}
     {catalog.limited && <Alert type="info" message="Limited history: the original form or document metadata was not recorded. Available documents and answers are shown below." />}
-    {review && <ReviewMessageBody request={review} tenant={tenant} hasDocument={hasDocuments && (!repeated || showRepeated)}>
+    {review && <ReviewMessageBody request={review} hasDocument={!collapsibleAttachments && hasDocuments && (!repeated || showRepeated)}>
       {repeatedContent}
     </ReviewMessageBody>}
-    {(Object.keys(documents).length > 0 || (!inlineReview && !review)) && <ReviewDocuments
-      attachmentLayout={review || inlineReview ? (showDocuments && primary !== undefined ? 'primary' : 'attachments') : undefined}
-      projectId={tenant} jobId={job} requestId={detail.request_id || detail.entry_id}
-      documents={documents} documentMetadata={catalog.metadata} overviewDocumentId={primary}
-      source={{identity:detail.entry_id,url:id => extra.urls[id] ?? (catalog.documents[id]?.stored ? storedDocumentURL(tenant,catalog.documents[id].stored.key) : catalog.members[id] ? artifactURL(catalog.members[id]) : ''),onError}} />}
+    {evidence && (collapsibleAttachments ? <details><summary>Attachments</summary>{evidence}</details> : evidence)}
     {!inlineReview && <>
-    {detail.accepted_response.present && <section aria-label="Recorded answers"><Typography.Title level={5}>Accepted response</Typography.Title><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{savedAnswers(Object.keys(form).length ? form : detail.form_fields,detail.accepted_response.raw)}</pre></section>}
+    {detail.accepted_response.present && (isPlanningResponse(detail)
+      ? <details><summary>Submitted answers</summary><pre className="conversation-answer expanded">{savedAnswers(detail.form_fields,detail.accepted_response.raw)}</pre></details>
+      : <section aria-label="Recorded answers"><Typography.Title level={5}>Accepted response</Typography.Title><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{savedAnswers(Object.keys(form).length ? form : detail.form_fields,detail.accepted_response.raw)}</pre></section>)}
     <div className="conversation-line">{!inline && <Time value={detail.requested_at} />}<span>State: {detail.state || 'unknown'}</span><span>{reviewer(detail)}</span>{!inline && detail.accepted_response.present && <Time value={{present:!!object(detail.actor.receipt).submitted_at,raw:object(detail.actor.receipt).submitted_at}} reported={detail.actor.provenance === 'reported_receipt'} />}</div>
     {([['Request documents', detail.request_manifest], ['Accepted attachments', detail.response_manifest]] as const).map(([label, members]) => <details key={label} open={!Object.keys(catalog.documents).length}>
       <summary>{label}</summary>

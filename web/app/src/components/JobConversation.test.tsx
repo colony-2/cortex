@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import JobConversation, { HistoryPair, CurrentActivity, FoldedConversationTimeline, MergeCard } from './JobConversation';
 import { APIError, getConversation, getConversationEntry, type HistoryEntry, type HistoryPage, type FinalDocuments, type RecipeJob } from '@colony2/shared';
 import { reviewV2Fixture } from '../../../shared/src/test/reviewV2Fixture';
+import planningForm from '../../tests/fixtures/planning/presenter-form.json';
 vi.mock('@colony2/shared', async () => ({ ...await vi.importActual('@colony2/shared'), getConversation: vi.fn(), getConversationEntry: vi.fn() }));
 const entry = (id = 'one'): HistoryEntry => ({entry_id:id,kind:'review',title:{present:true,raw:'Original review'},summary:{present:false},state:'answered',requested_at:{present:false},locator:{invocation_id:'invoke'},form_fields:{question:'Proceed?'},accepted_response:{present:true,raw:{decision:'approve',feedback:'Keep original'}},response_source:'autofill',actor:{provenance:'reported_receipt',receipt:{actor:{kind:'human',id:'caller'}},legacy_user_id:{present:false}}});
 const page = (entries = [entry()], next?: string) => ({tenant_id:'tenant',job_id:'job',entries,snapshot_revision:1,snapshot_token:'snapshot',observed_at:'now',completeness:'partial',next_page_token:next});
@@ -17,6 +18,24 @@ const completedPage = (fields: Partial<FinalDocuments> = {}, jobFields: Partial<
   final_documents:{availability:'available',value:{job_id:'job',state:'present',manifest_id:'attempt-five',attempt_ordinal:5,documents:[],...fields}},
 });
 const resultFile = (alias: string) => ({alias, resolution:'stored', ref:{}, producer:{jobId:'job',taskOrdinal:6,name:alias}});
+
+it('keeps submitted planning answers behind a disclosure in the thread', () => {
+  const recorded: HistoryEntry = {
+    ...entry(),
+    form_fields: planningForm,
+    accepted_response: { present: true, raw: { direction:'send', feedback:'', settings:{q0:'other', other0:'An option is missing'}, attachments:[] } },
+  };
+  render(<FoldedConversationTimeline entries={[recorded]} page={{...page([recorded]), events:[
+    { kind:'request_generation', ordinal:1, entry_id:recorded.entry_id, invocation_id:'request' },
+    { kind:'response_acceptance', ordinal:2, entry_id:recorded.entry_id, invocation_id:'reply' },
+  ]}} onOpen={vi.fn()} />);
+  expect(screen.getByText('Planning answers', {selector:'.thread-message-subject'})).toBeVisible();
+  const log = screen.getByText('Submitted answers').closest('details')!;
+  expect(log.open).toBe(false);
+  expect(within(log).getByText(/An option is missing/)).not.toBeVisible();
+  fireEvent.click(screen.getByText('Submitted answers'));
+  expect(within(log).getByText(/An option is missing/)).toBeVisible();
+});
 
 it('shows one safe Markdown result while an earlier review and attachment diagnostics stay readable', async () => {
   const summary = 'Here is the **answer**.\n\n- First item\n- Second item\n\n```sh\necho one\necho two\n```\n\n<script>injected()</script>\n\n[unsafe](javascript:alert%281%29)';

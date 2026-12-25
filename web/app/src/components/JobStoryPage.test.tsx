@@ -1518,7 +1518,7 @@ describe('Conversation tab layout', () => {
     });
     try {
       mount('?input=1&taskOrdinal=10', { ...story, root: null });
-      expect(await screen.findByRole('heading', { name: 'Current review' })).toBeVisible();
+      expect(await screen.findByText('Current review', { selector: '.thread-message-subject' })).toBeVisible();
       expect(screen.getByRole('tab', { name: 'Thread' })).toHaveAttribute('aria-selected', 'true');
       expect(screen.queryByRole('tree')).toBeNull();
       expect(read).toHaveBeenCalledWith('tenant', 'job');
@@ -2474,7 +2474,7 @@ describe('embedded current request', () => {
   });
   it('opens the full reader inside Conversation without a route transition', async () => {
     mount('', null);
-    expect(await screen.findByRole('heading', { name: 'Release design' })).toBeVisible();
+    expect(await screen.findByText('Release design', { selector: '.thread-message-subject' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'approve', exact: true })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Back to Reviews' })).toBeNull();
     expect(screen.getByTestId('location')).not.toHaveTextContent('/reviews/');

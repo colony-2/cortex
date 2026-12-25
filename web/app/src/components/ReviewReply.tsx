@@ -1,8 +1,8 @@
 import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useId, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Alert, Button, Dropdown, Input, Tooltip, message, type InputRef } from 'antd';
+import { Alert, Button, Dropdown, Input, Modal, Tooltip, message, type InputRef } from 'antd';
 import { CheckCircleOutlined, DownOutlined, EditOutlined, ExportOutlined, ImportOutlined, PaperClipOutlined, QuestionCircleOutlined, SettingOutlined } from '@ant-design/icons';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { changedReviewSettings, createSubmissionId, getUserEmail, inputActivityService, reviewV2ContributionError, reviewV2DirectionPolicy, useInputActivity, validateReviewScalar, type ReviewV2Direction, type ReviewV2Request } from '@colony2/shared';
 import { useReviewDraft, useReviewDraftRef } from '../hooks/useReviewDraft';
 import { useReviewV2 } from '../hooks/useReviewV2';
@@ -10,7 +10,7 @@ import { useCompact } from '../hooks/useCompact';
 import { reviewReplyKey, type ReviewReplyTarget } from '../hooks/useReviewReplyDock';
 import { reviewInboxPath, reviewThreadPath } from '../utils/reviewDocumentLocation';
 import { fileDropHandlers } from '../utils/fileDrop';
-import { planningAnswerDraft, planningInterview, planningQuestionsPath, reachableQuestions, updateAnswers, type PlanningQuestion } from '../utils/planningInterview';
+import { planningAnswerDraft, planningInterview, reachableQuestions, updateAnswers, type PlanningQuestion } from '../utils/planningInterview';
 import QuickReviewAction from './QuickReviewAction';
 import ComposerWindow from './ComposerWindow';
 import ReviewV2Settings from './ReviewV2Settings';
@@ -109,9 +109,9 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
   const [feedback,setFeedback]=useReviewDraft(draftIdentity,'feedback','');
   const [files,setFiles]=useReviewDraft<File[]>(draftIdentity,'files',[]);
   const [step,setStep]=useReviewDraft(draftIdentity,'planning-step',0);
-  const returnFocus=useReviewDraftRef(draftIdentity,'planning-return-focus',false);
-  const interviewSection=useRef<HTMLElement>(null);
-  const launchLink=useRef<HTMLAnchorElement>(null);
+  const launchButton=useRef<HTMLButtonElement>(null);
+  const [questionsOpen, setQuestionsOpen] = useState(false);
+  const [questionsShown, setQuestionsShown] = useState(false);
   const [composerOpen,setComposerOpen]=useReviewDraft(draftIdentity,'composer',false);
   const [openWindow, setOpenWindow] = useState(false);
   const afterSubmit = useRef(onSubmitted);
@@ -164,11 +164,14 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
   const current=view?.phase==='actionable'?view.current:undefined;
   const restoreInterviewFocus = location.state?.focusPlanningReply === interview?.requestId && !!interview;
   useLayoutEffect(() => {
-    if (!interview || interview.focused || current?.form.request_id !== interview.requestId ||
-        (!returnFocus.current && !restoreInterviewFocus)) return;
-    returnFocus.current = false;
-    (launchLink.current ?? interviewSection.current)?.focus({ preventScroll: false });
+    if (!interview || interview.focused || current?.form.request_id !== interview.requestId || !restoreInterviewFocus) return;
+    launchButton.current?.focus();
   }, [current?.form.request_id, interview?.requestId, interview?.focused, restoreInterviewFocus]);
+  useEffect(() => {
+    if (view?.phase === 'actionable' || view?.phase === 'sending') return;
+    setQuestionsOpen(false);
+    setQuestionsShown(false);
+  }, [view?.phase]);
   const latestDraft=useRef({feedback,files});
   latestDraft.current={feedback,files};
   const confirmContribution=(receipt?:Record<string,unknown>)=>{
@@ -281,6 +284,11 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
     {draftNotice&&<Alert type="warning" message={draftNotice} closable onClose={()=>setDraftNotice('')}/>}
     {phase==='other'&&<Button onClick={()=>navigate(reviewInboxPath(tenant,location.search))}>Open pending reviews</Button>}
   </>;
+  const draftAnswers = Object.entries(branchSettings ?? drafts).filter(([id,value])=>request.settings?.find(s=>s.id===id)?.value!==value);
+  const draftAnswerList = draftAnswers.map(([id,value])=>{
+    const setting=request.settings?.find(s=>s.id===id);
+    return <div key={id}>{setting?.label??id}: <code>{JSON.stringify(value)}</code> · {direction&&setting?.applies_to.includes(direction)?'Will be sent with this action':`Retained locally; applies to ${setting?.applies_to.map(id=>request.directions.find(d=>d.id===id)?.label??id).join(', ')}`}</div>;
+  });
   const standardForm=<>
     <fieldset disabled={!ready} hidden={!ready && phase !== 'unavailable'} style={{border:0,padding:0,margin:0,minWidth:0}}>
       <div hidden={!!composing} className="review-v2-directions" role="group" aria-label="Review actions">
@@ -290,10 +298,9 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
         </QuickReviewAction>)}
         {!composing && settingsButton}
       </div>
-      {Object.entries(branchSettings ?? drafts).filter(([id,value])=>request.settings?.find(s=>s.id===id)?.value!==value).map(([id,value])=>{
-        const setting=request.settings?.find(s=>s.id===id);
-        return <div key={id}>{setting?.label??id}: <code>{JSON.stringify(value)}</code> · {direction&&setting?.applies_to.includes(direction)?'Will be sent with this action':`Retained locally; applies to ${setting?.applies_to.map(id=>request.directions.find(d=>d.id===id)?.label??id).join(', ')}`}</div>;
-      })}
+      {!!draftAnswers.length && (interview
+        ? <details><summary>Draft answers</summary>{draftAnswerList}</details>
+        : draftAnswerList)}
       {!composing&&(feedback!==''||files.length>0)&&<p>Unsent feedback draft retained. Choose a feedback action to edit it.</p>}
       {composing && <section aria-label="Response composer" className="review-v2-composer" {...fileDropHandlers(addFiles, allowUploads && ready)}>
         <header className={`review-v2-composer-header${docked ? ' inbox-compose-fields' : ''}`}>
@@ -345,23 +352,34 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
     }} open={settingsOpen} direction={direction} onClose={()=>{setSettingsOpen(false);gear.current?.focus();}}/>
   </>;
   let editor = interview ? null : standardForm;
-  if (interview && ready && current?.form.request_id === interview.requestId) {
+  const availableInterview = !!interview && ready && current?.form.request_id === interview.requestId;
+  const dialogOpen = questionsOpen && (availableInterview || phase === 'sending');
+  if (interview && (availableInterview || phase === 'sending')) {
     const visible = reachableQuestions(interview.questions, drafts);
     const currentStep = Math.min(step, visible.length);
     const branching = !!request.question_dependencies;
-    editor = compact && !interview.focused && !branching
-      ? <Link className="planning-interview-launch" ref={launchLink} onClick={() => { returnFocus.current = true; }}
-          to={planningQuestionsPath(tenant,job,reviewId,interview.requestId)}>Open questions</Link>
-      : <PlanningCardBoundary fallback={<><Alert type="warning" message="Question card unavailable. Use the standard response form below." />{standardForm}</>}>
+    const board = <PlanningCardBoundary fallback={<><Alert type="warning" message="Question card unavailable. Use the standard response form below." />{standardForm}</>}>
           <Suspense fallback={<p role="status">Loading questions…</p>}>
             <PlanningInterview draftIdentity={draftIdentity} questions={visible} step={currentStep} setStep={setStep} drafts={drafts}
               updateDraft={updateInterviewDraft}
-              feedbackLabel={request.feedback.label} feedback={feedback} setFeedback={setFeedback} focusOnMount={interview.focused} branching={branching}
+              feedbackLabel={request.feedback.label} feedback={feedback} setFeedback={setFeedback}
+              focusOnMount={interview.focused || (dialogOpen && questionsShown)}
+              focusBoardOnOpen={!interview.focused} disabled={!ready || (!interview.focused && !dialogOpen)} branching={branching}
               submit={() => { if (currentStep === visible.length) void submit(request.directions[0].id,feedback,[],planningAnswerDraft(interview.questions,drafts)); }} />
           </Suspense>
         </PlanningCardBoundary>;
+    editor = interview.focused ? board : <>
+      <Button className="planning-interview-launch" ref={launchButton} aria-haspopup="dialog" disabled={!ready}
+        onClick={() => setQuestionsOpen(true)}>Open questions</Button>
+      <Modal className="planning-interview-modal" open={dialogOpen} title="Planning questions" footer={null} width={760} centered
+        transitionName="" keyboard={phase !== 'sending'} closable={phase !== 'sending'} maskClosable={false}
+        onCancel={() => setQuestionsOpen(false)} afterOpenChange={setQuestionsShown}>
+        {dialogOpen && notices}
+        {board}
+      </Modal>
+    </>;
   }
-  return <section className="review-v2-response" aria-label="Your response" ref={interviewSection} tabIndex={interview ? -1 : undefined}>
-    <div className="review-v2-response-inner">{notices}{editor}</div>
+  return <section className="review-v2-response" aria-label="Your response">
+    <div className="review-v2-response-inner">{!dialogOpen && notices}{editor}</div>
   </section>;
 }

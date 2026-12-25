@@ -214,8 +214,6 @@
 .thread-activity { background:transparent; box-shadow:none; color:#526174; }
 .thread-dependencies { margin-block:4px 0; padding-inline-start:20px; }
 .thread-completion-text { white-space:pre-wrap; overflow-wrap:anywhere; }
-.thread-attachments { margin-top:12px; }
-.thread-attachments h4 { margin:0 0 4px; font-size:14px; }
 .inbox-draft-row > :is(a, .ant-btn) {
  justify-content:flex-start; min-width:0; min-height:44px; padding-inline:10px;
  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;

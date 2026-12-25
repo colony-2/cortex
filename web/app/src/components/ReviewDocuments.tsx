@@ -10,14 +10,15 @@ import { resolveArtifactLink, type NavigationIntent } from './review/artifactLin
 import { loadDocument, type DocumentData } from './review/document';
 
 export interface DocumentSource { identity: string; contentIdentity?: (id: string) => string; url: (id: string) => string; onError?: (error: unknown) => void }
-export type ReaderDocument = { name?: string; stored?: ReviewDocument['stored']; sizeBytes?: number; details?: ReactNode; unavailableReason?: string; hideIdentifier?: boolean };
+export type ReaderDocument = { name?: string; stored?: ReviewDocument['stored']; sizeBytes?: number; details?: ReactNode; listDetails?: ReactNode; linkHref?: string; unavailableReason?: string; hideIdentifier?: boolean };
 export interface ReviewDocumentLayout { navigationVisible: boolean; stacked: boolean; navigationId: string; separator: ReactNode }
 interface DocumentSelection { documentId: string | undefined; onSelect: (id: string, options?: { replace?: boolean }) => void; onClosePreview?: () => void }
-interface Props { changes?: ReactNode; layout?: ReviewDocumentLayout; attachmentLayout?: 'primary' | 'attachments' | 'preview'; attachmentsLabel?: string; primaryActions?: ReactNode; navigationDefault?: boolean; stackNavigation?: boolean; source?: DocumentSource; projectId: string; jobId: string; requestId: string; documents: Record<string, ReaderDocument>; documentMetadata?: Record<string, ReviewDocumentMetadata>; overviewDocumentId?: string; response?: ReactNode; selection?: DocumentSelection }
+interface Props { changes?: ReactNode; layout?: ReviewDocumentLayout; attachmentLayout?: 'primary' | 'attachments' | 'preview'; attachmentsLabel?: string; hideAttachmentHeading?: boolean; previewTitle?: string; primaryActions?: ReactNode; navigationDefault?: boolean; stackNavigation?: boolean; source?: DocumentSource; projectId: string; jobId: string; requestId: string; documents: Record<string, ReaderDocument>; documentMetadata?: Record<string, ReviewDocumentMetadata>; overviewDocumentId?: string; response?: ReactNode; selection?: DocumentSelection }
 type DocumentIntent = NavigationIntent & { documentId: string };
 interface ReaderProps extends Props {
   bare?: boolean;
   primary?: boolean;
+  attachmentPreview?: boolean;
   openLinkedDocument?: (id: string, fragment?: string, trigger?: HTMLElement) => void;
   linkedIntent?: DocumentIntent;
 }
@@ -62,7 +63,7 @@ export default function ReviewDocuments(props: Props) {
   return <Reader key={JSON.stringify([props.projectId, props.jobId, props.requestId, props.source?.identity])} {...props} />;
 }
 
-function ReviewAttachmentReader({ changes, selection, documents, documentMetadata = {}, overviewDocumentId, attachmentLayout, attachmentsLabel, primaryActions, ...props }: Props) {
+function ReviewAttachmentReader({ changes, selection, documents, documentMetadata = {}, overviewDocumentId, attachmentLayout, attachmentsLabel, hideAttachmentHeading, previewTitle, primaryActions, ...props }: Props) {
   const primary = attachmentLayout === 'primary' ? startingReviewDocument(documents, documentMetadata, overviewDocumentId) : undefined;
   const [picked, setPicked] = useState<string>();
   const [showChanges, setShowChanges] = useState(false);
@@ -129,13 +130,18 @@ function ReviewAttachmentReader({ changes, selection, documents, documentMetadat
     {primary !== undefined && <ReviewReader {...reader} primary primaryActions={primaryActions} selection={{ documentId: primary, onSelect: select }}
       linkedIntent={intent?.documentId === primary ? intent : undefined} />}
     {attachmentLayout !== 'preview' && (attachments.length > 0 || changes) && <section className="review-attachments" aria-label={attachmentsLabel}>
-      <Typography.Title level={5}>Attachments</Typography.Title>
-      <nav aria-label={attachmentsLabel ?? 'Review attachments'}>
+      {!hideAttachmentHeading && <Typography.Title level={5}>Attachments</Typography.Title>}
+      <nav aria-label={attachmentsLabel ? 'Attachment files' : 'Review attachments'}>
         {attachments.map(id => {
           const document = documents[id];
           const name = filename(id, document);
-          return <Button key={id} icon={attachmentIcon(name)} disabled={!!document.unavailableReason}
-            title={document.unavailableReason ?? name} onClick={event => openDocument(id, undefined, event.currentTarget)}>{title(id)}</Button>;
+          const button = <Button href={document.linkHref} icon={attachmentIcon(name)} disabled={!!document.unavailableReason}
+            title={document.unavailableReason ?? name} onClick={event => {
+              if (document.linkHref && (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
+              event.preventDefault();
+              openDocument(id, undefined, event.currentTarget);
+            }}>{title(id)}</Button>;
+          return <div className="review-attachment" key={id}>{button}{document.listDetails}</div>;
         })}
         {changes && <Button icon={<DiffOutlined aria-hidden style={{ color: attachmentColors.get(DiffOutlined) }} />} onClick={event => {
           opener.current = event.currentTarget;
@@ -143,16 +149,16 @@ function ReviewAttachmentReader({ changes, selection, documents, documentMetadat
         }}>Changes</Button>}
       </nav>
     </section>}
-    <Modal className="review-preview-modal" open={open} title={showChanges ? 'Changes' : attachment && title(attachment)}
+    <Modal className="review-preview-modal" open={open} title={showChanges ? 'Changes' : attachment && (previewTitle ?? title(attachment))}
       width="95vw" centered footer={null} destroyOnHidden onCancel={close} focusTriggerAfterClose={false} afterClose={restoreFocus}
       styles={{ content: { height: '95dvh', display: 'flex', flexDirection: 'column' },
         body: { minHeight: 0, maxHeight: 'none', overflow: 'auto' } }}>
-      {showChanges ? changes : attachment && <ReviewReader {...reader} selection={{ documentId: attachment, onSelect: select }} linkedIntent={intent?.documentId === attachment ? intent : undefined} />}
+      {showChanges ? changes : attachment && <ReviewReader {...reader} attachmentPreview selection={{ documentId: attachment, onSelect: select }} linkedIntent={intent?.documentId === attachment ? intent : undefined} />}
     </Modal>
   </div>;
 }
 
-function ReviewReader({ projectId, jobId, requestId, documents, documentMetadata = {}, overviewDocumentId, source, response, navigationDefault=false, stackNavigation=false, layout, changes, selection: controlled, bare, primary, primaryActions, openLinkedDocument, linkedIntent }: ReaderProps) {
+function ReviewReader({ projectId, jobId, requestId, documents, documentMetadata = {}, overviewDocumentId, source, response, navigationDefault=false, stackNavigation=false, layout, changes, selection: controlled, bare, primary, primaryActions, attachmentPreview, openLinkedDocument, linkedIntent }: ReaderProps) {
   const [readerTab, setReaderTab] = useState('documents');
   const small = useCompact();
   const compact = layout ? layout.stacked : small || stackNavigation;
@@ -261,12 +267,14 @@ function ReviewReader({ projectId, jobId, requestId, documents, documentMetadata
       }}>{title(source)}{title(source) !== nameOf(source) ? ` · ${nameOf(source)}` : ''} ({source})</a>
       : <span key={source}>{source} (unavailable)</span>)}</div> : null;
   };
-  const details = selected !== undefined ? <div className={bare ? 'review-document-menu-details' : 'review-selected-details'}>{summary(selected)}{sources(selected)}<Button disabled={!url} href={url || undefined} download={name}>Download</Button></div> : null;
+  const download = <Button disabled={!url} href={url || undefined} download={name}>Download</Button>;
+  const details = selected !== undefined ? <div className={bare ? 'review-document-menu-details' : 'review-selected-details'}>{summary(selected)}{sources(selected)}{download}</div> : null;
+  const actions = attachmentPreview ? download : primaryActions;
   const storedBytes = doc?.sizeBytes ?? doc?.stored?.key.sizeBytes;
   const activeIntent = navigationIntent?.documentId === selected ? navigationIntent : linkedIntent;
   const preview = selected === undefined ? null : error ? <Alert type="error" showIcon message={error} action={<Button onClick={() => { cached.current = undefined; setContent(undefined); setRetry(v => v + 1); }}>Retry</Button>} />
     : !content || contentIdentity !== contentKey ? <Spin aria-label="Loading document" />
-    : <DocumentPreview htmlContext={{canonicalPath: path(selected), attachments: Object.keys(documents).filter(id => !!documentURL(id)).map(id => ({key:id, path:path(id), url:documentURL(id)}))}} reviewOptions={{ storedBytes, scrollMarkdownTables: bare || !!layout, details: bare ? details : undefined, actions: primaryActions }} key={contentKey} data={content.data} name={name} markdownSource={markdownSource} setMarkdownSource={setMarkdownSource} dual={dual} setDual={setDual} navigationIntent={activeIntent} navigation={{
+    : <DocumentPreview htmlContext={{canonicalPath: path(selected), attachments: Object.keys(documents).filter(id => !!documentURL(id)).map(id => ({key:id, path:path(id), url:documentURL(id)}))}} reviewOptions={{ storedBytes, scrollMarkdownTables: bare || !!layout, details: bare ? details : undefined, actions }} key={contentKey} data={content.data} name={name} markdownSource={markdownSource} setMarkdownSource={setMarkdownSource} dual={dual} setDual={setDual} navigationIntent={activeIntent} navigation={{
       resolve: reference => resolveArtifactLink(reference, path(selected), Object.entries(documents).map(([key, d]) => ({key, path: path(key), aliases: [key, ...(d.name ? [d.name] : [])]}))),
       open: (key, fragment, trigger) => openDocument(key, true, fragment, trigger),
       url: source ? documentURL : undefined,
@@ -278,7 +286,7 @@ function ReviewReader({ projectId, jobId, requestId, documents, documentMetadata
     }} />;
   const documentContent = <section ref={previewRoot} className={`review-document-content${bare ? ' review-v2-document' : ''}${primary ? ' review-primary-document' : ''}`} aria-label="Selected document">
     {selected === undefined ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No documents attached" /> : <>
-      {(!content || contentIdentity !== contentKey || error) && <DocumentOptions key={url} storedBytes={storedBytes} details={bare ? details : undefined} actions={primaryActions} />}
+      {(!content || contentIdentity !== contentKey || error) && <DocumentOptions key={url} storedBytes={storedBytes} details={bare ? details : undefined} actions={actions} />}
       {preview}{!bare && details}
     </>}
   </section>;

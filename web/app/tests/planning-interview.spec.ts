@@ -13,8 +13,9 @@ const heading = (page: Page, name: string) => page.getByRole('heading', { name, 
 const action = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const choice = (page: Page, label: string) => page.locator('.planning-interview .ask-practice-board__option').filter({ hasText: label });
 const handle = (page: Page) => page.locator('.planning-interview .ask-practice-board__handle');
-const launch = (page: Page) => page.getByRole('link', { name: 'Open questions' });
-const other = (page: Page) => page.getByRole('textbox', { name: `Other — ${second} (optional)` });
+const launch = (page: Page) => page.getByRole('button', { name: 'Open questions' });
+const questionsDialog = (page: Page) => page.getByRole('dialog', { name: 'Planning questions' });
+const other = (page: Page) => questionsDialog(page).getByRole('textbox', { name: 'Your answer', exact: true });
 
 async function setup(page: Page, baseURL: string, width: number, mode = 'planning', responseSchema?: object) {
   await authorizeV2(page, baseURL);
@@ -90,11 +91,7 @@ async function arrow(target: Locator, init: KeyboardEventInit = {}, appearance?:
     control.focus();
     if (appearance === 'transparent') control.style.opacity = '0';
     if (appearance === 'disabled') (control as HTMLButtonElement).disabled = true;
-    let prevented: boolean | undefined;
-    const observe = (event: Event) => { prevented = event.defaultPrevented; };
-    document.addEventListener('keydown', observe);
-    control.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', ...init, bubbles: true, cancelable: true }));
-    document.removeEventListener('keydown', observe);
+    const prevented = !control.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', ...init, bubbles: true, cancelable: true }));
     if (appearance === 'transparent') control.style.removeProperty('opacity');
     if (appearance === 'disabled') (control as HTMLButtonElement).disabled = false;
     return prevented;
@@ -104,13 +101,14 @@ async function arrow(target: Locator, init: KeyboardEventInit = {}, appearance?:
 test('ignored arrows are not consumed and neither write drafts nor advance', async ({ page, baseURL }) => {
   const { state } = await setup(page, baseURL!, 801);
   await page.goto(v2Path);
-  await expect(handle(page)).toBeVisible();
+  await launch(page).click();
+  await expect(handle(page)).toBeFocused();
   const boardChoice = choice(page, 'Everyone');
   const before = await draftWrites(page);
   expect(await arrow(page.locator('body'))).toBe(false);
   expect(await arrow(action(page, 'Skip'))).toBe(false);
   expect(await arrow(action(page, 'Back'))).toBe(false);
-  expect(await arrow(action(page, 'Next'))).toBe(false);
+  expect(await arrow(action(page, 'Forward'))).toBe(false);
   expect(await arrow(heading(page, first))).toBe(false);
   for (const init of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }, { repeat: true },
     { isComposing: true }, { key: 'ArrowUp' }]) expect(await arrow(boardChoice, init)).toBe(false);
@@ -135,15 +133,16 @@ test('ignored arrows are not consumed and neither write drafts nor advance', asy
   expect(await arrow(page.locator('#unrelated-option'))).toBe(false);
   expect(await draftWrites(page)).toEqual(before);
   expect(await arrow(boardChoice)).toBe(true);
-  await expect(heading(page, second)).toBeFocused();
+  await expect(choice(page, 'Both places')).toBeFocused();
   expect((await draftWrites(page))?.slice(before?.length)).toEqual([['settings', { q0: '1' }], ['planning-step', 1]]);
   await page.locator('#unrelated-dialog').evaluate(dialog => dialog.remove());
   await choice(page, 'Other').click();
+  await choice(page, 'Let me type').click();
   await other(page).fill('Keep this exactly');
-  await expect(action(page, 'Next')).toBeEnabled();
+  await expect(action(page, 'Forward')).toBeDisabled();
   const withText = await draftWrites(page);
   expect(await arrow(other(page), { key: 'ArrowLeft' })).toBe(false);
-  expect(await arrow(action(page, 'Next'))).toBe(false);
+  expect(await arrow(action(page, 'Forward'))).toBe(false);
   expect(await arrow(other(page), { key: 'Enter', isComposing: true })).toBe(false);
   expect(await arrow(other(page), { key: 'Enter', repeat: true })).toBe(false);
   expect(await draftWrites(page)).toEqual(withText);
@@ -155,6 +154,8 @@ test('ignored arrows are not consumed and neither write drafts nor advance', asy
 test('short, diagonal, unavailable and cancelled desktop drags do not advance', async ({ page, baseURL }) => {
   const { state } = await setup(page, baseURL!, 1280);
   await page.goto(v2Path);
+  await launch(page).click();
+  await expect(handle(page)).toBeFocused();
   const board = page.locator('.planning-interview .ask-practice-board');
   const surface = handle(page);
   const start = await center(surface);
@@ -181,13 +182,13 @@ test('short, diagonal, unavailable and cancelled desktop drags do not advance', 
     expect(await draftWrites(page)).toEqual(before);
     expect(state.submits).toHaveLength(0);
   }
-  await expect(action(page, 'Next')).toBeDisabled();
+  await expect(action(page, 'Forward')).toBeDisabled();
   expect(await arrow(handle(page), { key: 'ArrowLeft' })).toBe(true);
-  await expect(heading(page, second)).toBeFocused();
+  await expect(handle(page)).toBeFocused();
   await action(page, 'Back').click();
   await expect(choice(page, 'Everyone')).toHaveAttribute('aria-pressed', 'true');
   await choice(page, 'Everyone').press('Space');
-  await expect(heading(page, second)).toBeFocused();
+  await expect(handle(page)).toBeFocused();
   await action(page, 'Back').click();
   await choice(page, 'Only the owner').click();
   await expect(heading(page, second)).toBeFocused();
@@ -203,11 +204,13 @@ test('desktop Thread drags the real Ask board and sends one native answer only a
   await page.setViewportSize({ width: 1280, height: 1024 });
   await page.goto('/project/v2/jobs?inbox=reviews');
   await page.getByRole('list', { name: 'Jobs' }).getByRole('link', { name: /platform:/ }).click();
-  await expect(heading(page, first)).toBeVisible();
-  await expect(launch(page)).toHaveCount(0);
+  await expect(heading(page, first)).toHaveCount(0);
   await expect(page.getByRole('article', { name: 'Rendered document' })).toBeVisible();
-  await expect(action(page, 'Next')).toBeDisabled();
-  await action(page, 'Next').scrollIntoViewIfNeeded();
+  await launch(page).click();
+  await expect(questionsDialog(page)).toBeVisible();
+  await expect(handle(page)).toBeFocused();
+  await expect(action(page, 'Forward')).toBeDisabled();
+  await action(page, 'Forward').scrollIntoViewIfNeeded();
   const start = await center(handle(page));
   expect((await center(choice(page, 'Everyone'))).x).toBeLessThan(start.x);
   await expect(page.locator('.planning-interview .card-top')).toBeHidden();
@@ -223,33 +226,64 @@ test('desktop Thread drags the real Ask board and sends one native answer only a
   await expect(heading(page, second)).toBeFocused();
   await action(page, 'Back').press('Enter');
   await expect(choice(page, 'Everyone')).toHaveAttribute('aria-pressed', 'true');
-  await action(page, 'Next').press('Space');
-  await choice(page, 'Other').press('Enter');
+  await action(page, 'Forward').press('Space');
+  await handle(page).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(choice(page, 'Let me type')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
   await expect(other(page)).toBeFocused();
-  await other(page).fill('  Mention the incident number.\nKeep the spacing.  ');
-  await action(page, 'Back').press('Enter');
-  await expect(heading(page, first)).toBeFocused();
-  await action(page, 'Skip').press('Space');
-  await expect(other(page)).toHaveValue('  Mention the incident number.\nKeep the spacing.  ');
-  await action(page, 'Back').press('Enter');
-  await expect(action(page, 'Skip')).toHaveAttribute('aria-pressed', 'true');
-  await action(page, 'Next').press('Enter');
+  const note = '  Mention the incident number.\nKeep the spacing.  ';
+  await other(page).fill(note);
   await page.keyboard.press('Control+Enter');
+  await expect(other(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(questionsDialog(page)).toBeHidden();
+  await expect(launch(page)).toBeFocused();
+  await launch(page).click();
+  await expect(other(page)).toBeFocused();
+  await expect(other(page)).toHaveValue(note);
   await other(page).press('Enter');
   await expect(heading(page, 'Review your answers')).toBeFocused();
   await action(page, 'Back').click();
-  await expect(other(page)).toHaveValue('  Mention the incident number.\nKeep the spacing.  ');
-  await action(page, 'Next').click();
+  await expect(choice(page, 'Other')).toHaveAttribute('aria-pressed', 'true');
+  await action(page, 'Forward').click();
   await expect(heading(page, 'Review your answers')).toBeFocused();
   await page.getByRole('textbox', { name: 'Comment (optional)' }).fill('  A note for planning.  ');
   expect(state.submits).toHaveLength(0);
   await action(page, 'Send my answers').dblclick();
   await expect.poll(() => state.submits.length).toBe(1);
   expect(state.submits[0]).toMatchObject({ request_id: 'native-one', response: {
-    direction: 'send', feedback: '  A note for planning.  ', attachments: [], settings: { q1: 'other', other1: '  Mention the incident number.\nKeep the spacing.  ' },
+    direction: 'send', feedback: '  A note for planning.  ', attachments: [], settings: { q0: '0', q1: 'other', other1: '  Mention the incident number.\nKeep the spacing.  ' },
   } });
-  expect(state.submits[0].response.settings).toEqual({ q1: 'other', other1: '  Mention the incident number.\nKeep the spacing.  ' });
+  expect(state.submits[0].response.settings).toEqual({ q0: '0', q1: 'other', other1: '  Mention the incident number.\nKeep the spacing.  ' });
   expect(state.output?.receipt.submission_id).toBe(state.submits[0].submission_id);
+});
+
+test('the three native Other reasons use the issued answer fields', async ({ page, baseURL }) => {
+  const { state } = await setup(page, baseURL!, 1280, 'planning', presenter.response_schema);
+  await page.goto(v2Path);
+  await launch(page).click();
+  await expect(handle(page)).toBeFocused();
+  const reasons = ['This doesn’t make sense', 'An option is missing', 'Don’t care'];
+  const before = await draftWrites(page);
+  await page.keyboard.press('ArrowDown');
+  for (const reason of [...reasons, 'Let me type']) await expect(choice(page, reason)).toBeVisible();
+  expect(await draftWrites(page)).toEqual(before);
+  await page.keyboard.press('ArrowLeft');
+  await expect(heading(page, second)).toBeVisible();
+  await expect(handle(page)).toBeFocused();
+  await action(page, 'Back').click();
+  await choice(page, 'Other').click();
+  await expect(choice(page, reasons[0])).toHaveAttribute('aria-pressed', 'true');
+  await choice(page, reasons[1]).click();
+  await choice(page, 'Other').click();
+  await choice(page, reasons[2]).click();
+  await expect(heading(page, 'Review your answers')).toBeVisible();
+  await expect(questionsDialog(page).locator('dd')).toHaveText(reasons.slice(1));
+  expect(state.submits).toHaveLength(0);
+  await action(page, 'Send my answers').click();
+  await expect.poll(() => state.submits.length).toBe(1);
+  expect(state.submits[0].response.settings).toEqual({ q0: 'other', other0: reasons[1], q1: 'other', other1: reasons[2] });
 });
 
 test.describe('compact review', () => {
@@ -258,7 +292,7 @@ test.describe('compact review', () => {
     const { state } = await setup(page, baseURL!, 390);
     await page.goto(v2Path);
     await launch(page).tap();
-    await expect(heading(page, first)).toBeFocused();
+    await expect(choice(page, 'Everyone')).toBeFocused();
     await expect(handle(page)).toBeHidden();
     const start = await center(choice(page, 'Only the owner'));
     await capture(page, 'planning-board-mobile.png');
@@ -277,7 +311,7 @@ test.describe('compact review', () => {
     expect(state.submits).toHaveLength(0);
   });
 
-  test('mobile opens the same review and shares drafts across Back, Next and resize', async ({ page, baseURL }) => {
+  test('mobile keeps the modal draft across close, reopen and resize', async ({ page, baseURL }) => {
     const { state } = await setup(page, baseURL!, 390);
     const longLabel = 'Both places — include enough retry details to investigate without copying the entire incident report';
     state.request.settings![2].choices![3].label = longLabel;
@@ -287,40 +321,33 @@ test.describe('compact review', () => {
     await launch(page).scrollIntoViewIfNeeded();
     await capture(page, 'planning-board-mobile-launch.png');
     await launch(page).tap();
-    await expect(page).toHaveURL(/\/project\/v2\/jobs\/one\/reviews\/[^/]+\/questions\/native-one$/);
-    await expect(heading(page, first)).toBeFocused();
+    await expect(questionsDialog(page)).toBeVisible();
+    await expect(choice(page, 'Everyone')).toBeFocused();
     await expect(handle(page)).toBeHidden();
     await choice(page, 'Only the owner').tap();
     await expect(heading(page, second)).toBeFocused();
+    await expect(choice(page, longLabel)).toBeVisible();
     await choice(page, 'Other').tap();
+    await choice(page, 'Let me type').tap();
     await expect(other(page)).toBeFocused();
     await other(page).fill('Send notes with the incident.');
-    await page.goBack();
+    await questionsDialog(page).getByRole('button', { name: 'Close', exact: true }).tap();
+    await expect(questionsDialog(page)).toBeHidden();
     await expect(launch(page)).toBeFocused();
-    await page.setViewportSize({ width: 768, height: 900 });
-    await expect(launch(page)).toHaveCount(0);
-    await expect(other(page)).toHaveValue('Send notes with the incident.');
-    await page.setViewportSize({ width: 767, height: 900 });
-    await expect(launch(page)).toBeVisible();
-    await expect(other(page)).toHaveCount(0);
+    await page.setViewportSize({ width: 820, height: 900 });
     await launch(page).tap();
     await expect(other(page)).toHaveValue('Send notes with the incident.');
-    await page.getByRole('link', { name: 'Back to review' }).tap();
-    await expect(launch(page)).toBeFocused();
-    await launch(page).tap();
     await page.setViewportSize({ width: 320, height: 600 });
-    await action(page, 'Back').tap();
-    await expect(choice(page, 'Only the owner')).toHaveAttribute('aria-pressed', 'true');
-    await action(page, 'Next').tap();
     await expect(other(page)).toHaveValue('Send notes with the incident.');
-    await expect(choice(page, longLabel)).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-    await action(page, 'Use Other').tap();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await other(page).press('Enter');
+    await expect(other(page)).toHaveValue('Send notes with the incident.\n');
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await action(page, 'OK').tap();
+    await expect(heading(page, 'Review your answers')).toBeVisible();
     await action(page, 'Send my answers').tap();
-    await expect(page.getByText('Response sent', { exact: true })).toBeVisible();
+    await expect(questionsDialog(page)).toBeHidden();
     expect(state.submits).toHaveLength(1);
-    expect(state.submits[0].response).toEqual({ direction: 'send', feedback: '', settings: { q0: '1', q1: 'other', other1: 'Send notes with the incident.' }, attachments: [] });
+    expect(state.submits[0].response).toEqual({ direction: 'send', feedback: '', settings: { q0: '1', q1: 'other', other1: 'Send notes with the incident.\n' }, attachments: [] });
   });
 });
 
@@ -341,7 +368,7 @@ for (const width of [1280, 390]) {
     const { state } = await setup(page, baseURL!, width);
     await page.route(/\/src\/components\/PlanningInterview\.tsx(?:\?.*)?$/, route => route.abort());
     await page.goto(v2Path);
-    if (width === 390) await launch(page).click();
+    await launch(page).click();
     await expect(page.getByText(/Question card unavailable/)).toBeVisible();
     await action(page, 'Review settings').click();
     const settings = page.getByRole('dialog', { name: 'Review settings' });
@@ -370,7 +397,9 @@ test('direct focused links never edit a replacement native request', async ({ pa
   await expect(page.getByText(/These questions are no longer open/)).toBeVisible();
   await expect(heading(page, first)).toHaveCount(0);
   await page.getByRole('link', { name: 'Back to review' }).click();
-  await expect(launch(page)).toHaveAttribute('href', /\/native-two$/);
+  await expect(launch(page)).toBeVisible();
+  await launch(page).click();
+  await expect(questionsDialog(page).getByRole('heading', { name: first })).toBeVisible();
 });
 
 test('a focused review stops a gesture when the live request is replaced', async ({ page, baseURL }) => {
@@ -478,13 +507,15 @@ for (const { variant, form, direction } of adaptive5Forms) {
     const message = page.getByRole('region', { name: 'Review message' });
     await page.goto(thread);
     await expect(message).toContainText('Wrote the plan and contract notes.');
-    await expect(heading(page, question(0))).toBeInViewport();
+    await expect(heading(page, question(0))).toHaveCount(0);
     await expect(supporting).toHaveJSProperty('open', false);
     await expect(supporting.locator('.review-reading-track')).toHaveCount(0);
     expect(storedReads).toEqual([]);
-    await expect(launch(page)).toHaveCount(0);
+    await launch(page).click();
+    await expect(heading(page, question(0))).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath(`${variant}-first-question.png`), animations: 'disabled' });
     if (variant === 'updated') {
+      await expect(action(page, 'Skip')).toBeInViewport();
       await page.locator('.planning-interview').scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath('updated-mobile-choices.png'), animations: 'disabled' });
     }
@@ -494,9 +525,12 @@ for (const { variant, form, direction } of adaptive5Forms) {
     await expect(heading(page, 'Contract notes preview fixture')).toBeVisible();
     expect(new Set(storedReads)).toEqual(new Set(['plan/contract.md']));
     await page.goto(thread);
+    await launch(page).click();
 
     await choice(page, review.settings![0].choices![1].label).click();
     await expect(heading(page, question(1))).toBeFocused();
+    await questionsDialog(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(questionsDialog(page)).toBeHidden();
     const interviewURL = page.url();
     const dialog = page.getByRole('dialog');
     for (const [name, id, exit] of [
@@ -521,13 +555,14 @@ for (const { variant, form, direction } of adaptive5Forms) {
       await expect(supporting).toHaveJSProperty('open', false);
       await expect(supporting.locator('.review-reading-track')).toHaveCount(0);
       expect(new Set(storedReads)).toEqual(new Set([id]));
-      await expect(heading(page, question(1))).toBeVisible();
       if (name === 'plan' && exit === 'close') {
-        await heading(page, question(1)).scrollIntoViewIfNeeded();
+        await launch(page).scrollIntoViewIfNeeded();
         await page.screenshot({ path: testInfo.outputPath(`${variant}-after-preview-close.png`), animations: 'disabled' });
       }
     }
 
+    await launch(page).click();
+    await expect(heading(page, question(1))).toBeVisible();
     for (let index = 1; index < 4; index++) {
       await expect(heading(page, question(index))).toBeVisible();
       await action(page, 'Skip').click();
@@ -536,9 +571,10 @@ for (const { variant, form, direction } of adaptive5Forms) {
     await choice(page, 'Accept raw model names').click();
     await expect(heading(page, question(5))).toBeFocused();
     await choice(page, 'Other').click();
-    const obsolete = page.getByRole('textbox', { name: `Other — ${question(5)} (optional)` });
+    await choice(page, 'Let me type').click();
+    const obsolete = other(page);
     await obsolete.fill('An obsolete answer.');
-    await action(page, 'Use Other').click();
+    await action(page, 'OK').click();
     await expect(heading(page, question(6))).toBeFocused();
     await action(page, 'Back').click();
     await action(page, 'Back').click();
@@ -548,7 +584,10 @@ for (const { variant, form, direction } of adaptive5Forms) {
     await choice(page, 'Accept raw model names').click();
     await expect(heading(page, question(5))).toBeFocused();
     await choice(page, 'Other').click();
+    await choice(page, 'Let me type').click();
     await expect(obsolete).toHaveValue('');
+    await action(page, 'Back').click();
+    await action(page, 'Back').click();
     await action(page, 'Back').click();
     await choice(page, 'Reject raw model names').click();
 
@@ -605,7 +644,7 @@ const digestQuestion = 'When should the daily digest arrive?';
 const retentionQuestion = 'How long should readers be able to find old alerts?';
 
 for (const { size, width, height } of [{ size: 'desktop', width: 1280, height: 1024 }, { size: 'mobile', width: 390, height: 844 }]) {
-  test(`${size}: AskMe opens inline, drops abandoned branches, and sends one reply`, async ({ page, baseURL }) => {
+  test(`${size}: AskMe opens a modal, drops abandoned branches, and sends one reply`, async ({ page, baseURL }) => {
     const { state } = await setup(page, baseURL!, width, 'ordinary');
     await page.setViewportSize({ width, height });
     state.request = structuredClone(askMeExample);
@@ -625,14 +664,13 @@ for (const { size, width, height } of [{ size: 'desktop', width: 1280, height: 1
     const history = page.getByRole('dialog').getByRole('heading', { name: 'Alert history' });
     await page.goto(thread);
     await expect(page.getByText(askMeExample.question, { exact: true })).toBeVisible();
-    await expect(heading(page, alertsQuestion)).toBeInViewport();
-    await expect(launch(page)).toHaveCount(0);
-    await expect(toggle).toHaveText('Supporting documents (2)');
+    await expect(heading(page, alertsQuestion)).toHaveCount(0);
+    await expect(launch(page)).toBeVisible();
+    await expect(toggle).toHaveText('Attachments');
     await expect(overview).toBeHidden();
     expect(new URL(page.url()).searchParams.has('document_id')).toBe(false);
-    await capture(page, `askme-${size}-first-question.png`);
     await toggle.click();
-    await expect(overview).toBeVisible();
+    await expect(overview).toBeHidden();
     await page.getByRole('navigation', { name: 'Review attachments' }).getByRole('button', { name: /history\.md/ }).click();
     await expect(history).toBeVisible();
     const documentLink = page.url();
@@ -644,12 +682,16 @@ for (const { size, width, height } of [{ size: 'desktop', width: 1280, height: 1
     await toggle.click();
     await expect(overview).toBeHidden();
 
+    await launch(page).click();
+    await expect(heading(page, alertsQuestion)).toBeInViewport();
+    await capture(page, `askme-${size}-first-question.png`);
     await choice(page, 'Right away').click();
     await expect(heading(page, immediateQuestion)).toBeFocused();
     await choice(page, 'Other').click();
-    const branchNote = page.getByRole('textbox', { name: `Other — ${immediateQuestion} (optional)` });
+    await choice(page, 'Let me type').click();
+    const branchNote = other(page);
     await branchNote.fill('Do not send this old branch answer.');
-    await action(page, 'Use Other').click();
+    await action(page, 'OK').click();
     await expect(heading(page, retentionQuestion)).toBeFocused();
     await action(page, 'Back').click();
     await action(page, 'Back').click();
@@ -658,9 +700,12 @@ for (const { size, width, height } of [{ size: 'desktop', width: 1280, height: 1
     await action(page, 'Back').click();
     await choice(page, 'Right away').click();
     await expect(heading(page, immediateQuestion)).toBeFocused();
-    await expect(action(page, 'Next')).toBeDisabled();
+    await expect(action(page, 'Forward')).toBeDisabled();
     await choice(page, 'Other').click();
+    await choice(page, 'Let me type').click();
     await expect(branchNote).toHaveValue('');
+    await action(page, 'Back').click();
+    await action(page, 'Back').click();
     await action(page, 'Back').click();
     await choice(page, 'Daily digest').click();
     await expect(heading(page, digestQuestion)).toBeFocused();
@@ -687,6 +732,7 @@ for (const { size, width, height } of [{ size: 'desktop', width: 1280, height: 1
     state.request = structuredClone(askMeExample);
     await page.route(/\/src\/components\/PlanningInterview\.tsx(?:\?.*)?$/, route => route.abort());
     await page.goto(`/project/v2/jobs/one/story?input=1&review_id=${askMeExample.review_id}`);
+    await launch(page).click();
     await expect(page.getByText(/Question card unavailable/)).toBeVisible();
     await action(page, 'Review settings').click();
     const settings = page.getByRole('dialog', { name: 'Review settings' });

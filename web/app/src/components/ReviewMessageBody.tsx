@@ -1,32 +1,43 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { storedDocumentURL, type ReviewV2Request } from '@colony2/shared';
+import type { ReviewV2Request } from '@colony2/shared';
+import type { ReaderDocument } from './ReviewDocuments';
+import { referenceIdentity } from './historicalDocuments';
 import SafeMessageMarkdown from './SafeMessageMarkdown';
 
-export default function ReviewMessageBody({ request, tenant, hasDocument, children, documentLinks }: {
+function lastAgentTurn(request: ReviewV2Request) {
+  const lastTurn = request.conversation[request.conversation.length - 1];
+  return lastTurn?.role === 'agent' ? lastTurn : undefined;
+}
+
+export function withAnswerAttachments(request: ReviewV2Request, documents: Record<string, ReaderDocument>): Record<string, ReaderDocument> {
+  const attachments = lastAgentTurn(request)?.attachments;
+  if (!attachments?.length) return documents;
+  const catalog = { ...documents };
+  const listed = new Set(Object.values(documents).map(document => referenceIdentity({ kind: 'stored', stored: document.stored })));
+  for (const [index, attachment] of attachments.entries()) {
+    const identity = referenceIdentity({ kind: 'stored', stored: attachment.stored });
+    if (listed.has(identity)) continue;
+    listed.add(identity);
+    let id = `answer-attachment:${index + 1}`;
+    while (Object.prototype.hasOwnProperty.call(catalog, id)) id = `#${id}`;
+    catalog[id] = { ...attachment, hideIdentifier: true };
+  }
+  return catalog;
+}
+
+export default function ReviewMessageBody({ request, hasDocument, children, documentLinks }: {
   request: ReviewV2Request;
-  tenant: string;
   hasDocument: boolean;
   children?: ReactNode;
   documentLinks?: ComponentProps<typeof SafeMessageMarkdown>['documentLinks'];
 }) {
-  const lastTurn = request.conversation[request.conversation.length - 1];
-  const answer = lastTurn?.role === 'agent' ? lastTurn : undefined;
-  const files = new Map<string,string>();
-  for (const { name, stored } of answer?.attachments ?? []) {
-    const url = storedDocumentURL(tenant, stored.key);
-    if (!files.has(url)) files.set(url, (name || stored.key.name).split('/').pop()!);
-  }
+  const answer = lastAgentTurn(request);
   const hasPrompt = !!request.question.trim();
-  if (!answer?.text.trim() && !files.size && !hasPrompt && !children) return null;
+  if (!answer?.text.trim() && !hasPrompt && !children) return null;
 
   return <>
     <section aria-label="Review message" className="review-message-body">
       {answer?.text.trim() && <p className="review-message-answer">{answer.text}</p>}
-      {Array.from(files, ([url, name]) =>
-        <p key={url}><a href={url} download>
-          Download {name}
-        </a></p>
-      )}
       {hasPrompt && <SafeMessageMarkdown documentLinks={documentLinks}>{request.question}</SafeMessageMarkdown>}
       {children}
     </section>
