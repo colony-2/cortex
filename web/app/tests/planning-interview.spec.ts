@@ -17,6 +17,14 @@ const launch = (page: Page) => page.getByRole('button', { name: 'Open questions'
 const questionsDialog = (page: Page) => page.getByRole('dialog', { name: 'Planning questions' });
 const other = (page: Page) => questionsDialog(page).getByRole('textbox', { name: 'Your answer', exact: true });
 
+async function expectFullScreenQuestions(page: Page) {
+  const size = page.viewportSize()!;
+  await expect.poll(() => questionsDialog(page).locator('.ant-modal-content').boundingBox()).toEqual({ x: 0, y: 0, ...size });
+  const body = questionsDialog(page).locator('.ant-modal-body');
+  await expect.poll(() => body.evaluate(element => element.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(size.height - 24);
+  await expect.poll(() => body.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
+}
+
 async function setup(page: Page, baseURL: string, width: number, mode = 'planning', responseSchema?: object) {
   await authorizeV2(page, baseURL);
   await page.addInitScript(() => {
@@ -339,11 +347,17 @@ test.describe('compact review', () => {
     await expect(other(page)).toHaveValue('Send notes with the incident.');
     await page.setViewportSize({ width: 320, height: 600 });
     await expect(other(page)).toHaveValue('Send notes with the incident.');
+    await page.setViewportSize({ width: 320, height: 320 });
+    await expectFullScreenQuestions(page);
+    await expect.poll(() => questionsDialog(page).locator('.planning-interview-board')
+      .evaluate(board => board.scrollHeight - board.clientHeight)).toBeLessThanOrEqual(1);
+    await expect(action(page, 'OK')).toBeInViewport({ ratio: 1 });
     await other(page).press('Enter');
     await expect(other(page)).toHaveValue('Send notes with the incident.\n');
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await action(page, 'OK').tap();
     await expect(heading(page, 'Review your answers')).toBeVisible();
+    await expect(action(page, 'Send my answers')).toBeInViewport({ ratio: 1 });
     await action(page, 'Send my answers').tap();
     await expect(questionsDialog(page)).toBeHidden();
     expect(state.submits).toHaveLength(1);
@@ -485,6 +499,50 @@ const adaptive5Forms = (['original', 'updated'] as const).map(variant => ({
 }));
 
 for (const { variant, form, direction } of adaptive5Forms) {
+  test(`Adaptive5 ${variant} form can submit before the last question`, async ({ page, baseURL }) => {
+    const partial = variant === 'updated';
+    const { state } = await setup(page, baseURL!, partial ? 320 : 1280, 'ordinary', form.response_schema);
+    await page.setViewportSize(partial ? { width: 320, height: 600 } : { width: 1280, height: 700 });
+    const review = state.request = parseReviewV2(form.request);
+    await page.route('**/stored-document?*', route => route.fulfill({ contentType: 'text/markdown', body: '# Plan fixture' }));
+    await page.goto(`/project/v2/jobs/one/story?review_id=${review.review_id}`);
+    await launch(page).click();
+    await expect(heading(page, review.settings![0].label)).toBeVisible();
+    await expectFullScreenQuestions(page);
+    await expect.poll(() => questionsDialog(page).locator('.planning-interview-board')
+      .evaluate(board => board.scrollHeight - board.clientHeight)).toBeLessThanOrEqual(1);
+    for (const option of await questionsDialog(page).locator('.ask-practice-board__option:visible').all()) {
+      await expect(option).toBeInViewport({ ratio: 0.99 });
+    }
+    await expect(action(page, 'Review and send')).toBeInViewport({ ratio: 1 });
+    const firstChoice = review.settings![0].choices![1].label;
+    if (partial) await choice(page, firstChoice).click();
+    const unfinishedQuestion = review.settings![partial ? 2 : 0].label;
+    await expect(heading(page, unfinishedQuestion)).toBeVisible();
+
+    await action(page, 'Review and send').click();
+    await expect(heading(page, 'Review your answers')).toBeFocused();
+    await expectFullScreenQuestions(page);
+    await expect(action(page, 'Send my answers')).toBeInViewport({ ratio: 1 });
+    if (partial) {
+      await expect(questionsDialog(page).locator('dd')).toHaveText([firstChoice]);
+      await action(page, 'Back').click();
+      await expect(heading(page, unfinishedQuestion)).toBeFocused();
+      await action(page, 'Review and send').click();
+    } else {
+      await expect(questionsDialog(page).getByText('No answers selected.')).toBeVisible();
+    }
+    const feedback = partial ? 'Please proceed with these answers.' : '';
+    if (partial) await questionsDialog(page).getByRole('textbox', { name: 'Comment (optional)' }).fill(feedback);
+    expect(state.submits).toHaveLength(0);
+    const response = page.waitForResponse('**/reviews/one/respond');
+    await action(page, 'Send my answers').click();
+    const reply = await response;
+    expect(reply.ok(), await reply.text()).toBe(true);
+    expect(state.submits).toHaveLength(1);
+    expect(state.submits[0].response).toEqual({ direction, feedback, attachments: [], settings: partial ? { q0: '0' } : {} });
+  });
+
   test(`Adaptive5 ${variant} form links its documents and submits its declared action`, async ({ page, baseURL }, testInfo) => {
     const { state } = await setup(page, baseURL!, variant === 'original' ? 1280 : 390, 'ordinary', form.response_schema);
     const review = state.request = parseReviewV2(form.request);
@@ -516,6 +574,7 @@ for (const { variant, form, direction } of adaptive5Forms) {
     await page.screenshot({ path: testInfo.outputPath(`${variant}-first-question.png`), animations: 'disabled' });
     if (variant === 'updated') {
       await expect(action(page, 'Skip')).toBeInViewport();
+      await expect(action(page, 'Review and send')).toBeInViewport();
       await page.locator('.planning-interview').scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath('updated-mobile-choices.png'), animations: 'disabled' });
     }

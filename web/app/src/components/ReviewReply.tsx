@@ -7,6 +7,7 @@ import { changedReviewSettings, createSubmissionId, getUserEmail, inputActivityS
 import { useReviewDraft, useReviewDraftRef } from '../hooks/useReviewDraft';
 import { useReviewV2 } from '../hooks/useReviewV2';
 import { useCompact } from '../hooks/useCompact';
+import { useComposerViewport } from '../hooks/useComposerViewport';
 import { reviewReplyKey, type ReviewReplyTarget } from '../hooks/useReviewReplyDock';
 import { reviewInboxPath, reviewThreadPath } from '../utils/reviewDocumentLocation';
 import { fileDropHandlers } from '../utils/fileDrop';
@@ -32,6 +33,22 @@ class PlanningCardBoundary extends Component<{ fallback: ReactNode; children: Re
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
+
+function PlanningQuestionsDialog({ open, sending, onClose, onShown, children }: {
+  open: boolean;
+  sending: boolean;
+  onClose: () => void;
+  onShown: (shown: boolean) => void;
+  children: ReactNode;
+}) {
+  const viewport = useComposerViewport('.planning-interview-modal');
+  return <Modal className="planning-interview-modal" wrapClassName="planning-interview-modal-wrap"
+    open={open} title="Planning questions" footer={null} width="100%" style={viewport}
+    transitionName="" keyboard={!sending} closable={!sending} maskClosable={false}
+    onCancel={onClose} afterOpenChange={onShown}>
+    {children}
+  </Modal>;
 }
 
 export function ReviewReplyWindow({ target, active, onActivate, onClose, onSendingChange }: {
@@ -358,25 +375,24 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
     const visible = reachableQuestions(interview.questions, drafts);
     const currentStep = Math.min(step, visible.length);
     const branching = !!request.question_dependencies;
-    const board = <PlanningCardBoundary fallback={<><Alert type="warning" message="Question card unavailable. Use the standard response form below." />{standardForm}</>}>
+    const board = <PlanningCardBoundary fallback={<div className="planning-interview-fallback"><Alert type="warning" message="Question card unavailable. Use the standard response form below." />{standardForm}</div>}>
           <Suspense fallback={<p role="status">Loading questions…</p>}>
             <PlanningInterview draftIdentity={draftIdentity} questions={visible} step={currentStep} setStep={setStep} drafts={drafts}
               updateDraft={updateInterviewDraft}
               feedbackLabel={request.feedback.label} feedback={feedback} setFeedback={setFeedback}
               focusOnMount={interview.focused || (dialogOpen && questionsShown)}
               focusBoardOnOpen={!interview.focused} disabled={!ready || (!interview.focused && !dialogOpen)} branching={branching}
-              submit={() => { if (currentStep === visible.length) void submit(request.directions[0].id,feedback,[],planningAnswerDraft(interview.questions,drafts)); }} />
+              submit={() => { void submit(request.directions[0].id,feedback,[],planningAnswerDraft(interview.questions,drafts)); }} />
           </Suspense>
         </PlanningCardBoundary>;
     editor = interview.focused ? board : <>
       <Button className="planning-interview-launch" ref={launchButton} aria-haspopup="dialog" disabled={!ready}
         onClick={() => setQuestionsOpen(true)}>Open questions</Button>
-      <Modal className="planning-interview-modal" open={dialogOpen} title="Planning questions" footer={null} width={760} centered
-        transitionName="" keyboard={phase !== 'sending'} closable={phase !== 'sending'} maskClosable={false}
-        onCancel={() => setQuestionsOpen(false)} afterOpenChange={setQuestionsShown}>
+      <PlanningQuestionsDialog open={dialogOpen} sending={phase === 'sending'}
+        onClose={() => setQuestionsOpen(false)} onShown={setQuestionsShown}>
         {dialogOpen && notices}
         {board}
-      </Modal>
+      </PlanningQuestionsDialog>
     </>;
   }
   return <section className="review-v2-response" aria-label="Your response">

@@ -19,14 +19,15 @@
   overflow-wrap: anywhere;
 }
 
-.planning-interview > h2,
+.planning-interview-confirmation > h2,
 .planning-interview-progress,
 .planning-interview-summary,
 .planning-interview-summary dd {
   margin: 0;
 }
 
-.planning-interview > h2 { font-size: 1.25rem; }
+.planning-interview-confirmation { display: grid; gap: 12px; }
+.planning-interview-confirmation > h2 { font-size: 1.25rem; }
 .planning-interview-question { display: grid; gap: 12px; min-width: 0; }
 .planning-interview-question > .planning-interview-actions { justify-content: flex-end; }
 .planning-interview-progress { color: #595959; font-size: 0.875rem; }
@@ -53,17 +54,104 @@
 .planning-interview-summary dt { font-weight: 600; }
 .planning-interview-summary dd { white-space: pre-wrap; }
 
-.planning-interview-modal .ant-modal-content {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100dvh - 32px);
+.planning-interview-modal-wrap.ant-modal-wrap { overflow: hidden; }
+
+.planning-interview-modal.ant-modal {
+  top: var(--composer-top, 0px);
+  height: var(--composer-height, 100dvh);
+  max-width: none;
+  margin: 0;
+  padding: 0;
 }
 
-.planning-interview-modal .ant-modal-body { min-height: 0; max-height: none; overflow: auto; }
-/* The dialog scrolls the board and Skip together within the available height. */
+.planning-interview-modal.ant-modal .ant-modal-content {
+  display: flex;
+  flex-direction: column;
+  height: var(--composer-height, 100dvh);
+  border-radius: 0;
+  padding-block-start: max(16px, env(safe-area-inset-top));
+  padding-block-end: max(16px, env(safe-area-inset-bottom));
+}
+
+.planning-interview-modal .ant-modal-body,
+.planning-interview-modal .planning-interview,
+.planning-interview-modal .planning-interview-question {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.planning-interview-modal.ant-modal .ant-modal-body { max-height: none; overflow: hidden; }
+.planning-interview-modal .planning-interview-progress,
+.planning-interview-modal .planning-interview-actions { flex-shrink: 0; }
+.planning-interview-modal .planning-interview-nav { margin-top: auto; }
+
+.planning-interview-modal .planning-interview-board {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  justify-content: safe center;
+  overflow: auto;
+}
+
+.planning-interview-modal .planning-interview-summary,
+.planning-interview-modal .planning-interview-fallback { min-height: 0; overflow: auto; }
+.planning-interview-modal .planning-interview-confirmation {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+.planning-interview-modal .planning-interview-field { flex-shrink: 0; }
+
+/* The board takes its available space from the dialog, including when the keyboard opens. */
 .planning-interview-modal .practice-embed.practice-board-mobile:has(.practice-answer-navigation:not([hidden])) { height: auto; }
 .planning-interview-modal .practice-board-mobile .question-card { height: auto; }
+.planning-interview-modal .practice-embed:has(.typing-card) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.planning-interview-modal .practice-embed:has(.typing-card) .practice-embed-header { flex-shrink: 0; }
+.planning-interview-modal .practice-embed:has(.typing-card) .practice-board-content { flex: 1; min-height: 0; }
+.planning-interview-modal .practice-board .typing-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.planning-interview-modal .typing-card [data-part="response-form"] {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.planning-interview-modal .typing-card [data-part="response-text"] {
+  flex: 1;
+  min-height: 32px;
+  resize: none;
+}
 
 @media (max-width: 800px) {
-  .planning-interview-modal .ant-modal-content { padding: 16px; }
+  .planning-interview-modal.ant-modal .ant-modal-content { padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
+  .planning-interview-modal .planning-interview-field textarea { font-size: 16px; }
+  .planning-interview-modal .practice-embed-header.practice-navigation-mobile { min-height: 44px; }
+  .planning-interview-modal .practice-board-mobile .question-card { padding-top: 8px; }
+  .planning-interview-modal .practice-board-mobile .options.decision-board { padding-top: 8px; }
+  .planning-interview-modal .practice-board-mobile .decision-board [data-direction="down"] { min-height: 44px; }
+}
+
+@media (max-width: 380px), (max-width: 800px) and (max-height: 520px) {
+  .planning-interview-modal .practice-board-mobile .decision-board .option { font-size: 14px; line-height: 1.2; min-height: 44px; }
+}
+
+@media (min-width: 801px) and (max-height: 700px) {
+  .planning-interview-modal .practice-board .question-card { padding: 12px; }
+  .planning-interview-modal .practice-board .question-card h2 { min-height: 0; }
+  .planning-interview-modal .practice-board .decision-board .option { min-height: 44px; padding: 8px; }
 }

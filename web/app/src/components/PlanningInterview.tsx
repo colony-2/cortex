@@ -31,7 +31,7 @@ function Question({ question, step, total, go, drafts, updateDraft, disabled, br
   Pick<Props, 'step' | 'drafts' | 'updateDraft' | 'disabled' | 'branching'> & {
     question: PlanningQuestion;
     total: number;
-    go: (step: number, focusBoard?: boolean) => void;
+    go: (step: number | 'review', focusBoard?: boolean) => void;
   }) {
   const { id, prompt, choices, other, skipLabel } = question;
   const presentationKey = useId();
@@ -49,53 +49,56 @@ function Question({ question, step, total, go, drafts, updateDraft, disabled, br
     return () => { live.current = false; };
   }, [disabled]);
 
-  const move = (next: number, answers?: Record<string, string>, focusBoard = false) => {
+  const move = (next: number | 'review', answers?: Record<string, string>, focusBoard = false) => {
     if (!live.current) return;
     live.current = false;
     if (answers) updateDraft(answers);
     go(next, focusBoard);
   };
 
-  return <div className="planning-interview-question"
-    onInputCapture={event => {
-      if (event.target instanceof HTMLTextAreaElement) typedText.current = event.target.value;
-    }}
-    onKeyDownCapture={event => {
-      if (event.target instanceof HTMLTextAreaElement && event.key === 'Enter' &&
-          (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey)) {
-        event.stopPropagation();
-      }
-    }}>
+  return <div className="planning-interview-question">
     <p className="planning-interview-progress">Question {step + 1}{!branching && ` of ${total}`}</p>
-    <PracticeBoard questionId={id} prompt={prompt} choices={choices} presentationKey={presentationKey}
-      disabled={!!disabled} selectedOptionId={selected === 'other' ? 'none_fit' : selected}
-      previousRejectionReason={previousReason || (selected === 'other' ? 'other' : undefined)}
-      previousResponse={previousReason ? undefined : previousResponse}
-      stage={stage} onStageChange={next => {
-        typedText.current = undefined;
-        setStage(next);
+    <div className="planning-interview-board"
+      onInputCapture={event => {
+        if (event.target instanceof HTMLTextAreaElement) typedText.current = event.target.value;
       }}
-      navigation={{
-        canBack: step > 0,
-        canForward: !stage && !!selected,
-        onBack: () => move(step - 1),
-        onForward: () => move(step + 1),
-      }}
-      onSelect={intent => {
-        if (!live.current || intent.questionId !== id || intent.presentationKey !== presentationKey) return;
-        const focusBoard = intent.method === 'keyboard';
-        if (currentChoices.current.some(choice => choice?.id === intent.optionId)) {
-          move(step + 1, { [id]: intent.optionId }, focusBoard);
-        } else if (intent.optionId === 'none_fit') {
-          const text = intent.rejectionReason === 'other' && intent.responseText
-            ? typedText.current ?? intent.responseText
-            : otherReasons.get(intent.rejectionReason ?? '');
-          if (text !== undefined) move(step + 1, { [id]: 'other', [other.id]: text }, focusBoard);
+      onKeyDownCapture={event => {
+        if (event.target instanceof HTMLTextAreaElement && event.key === 'Enter' &&
+            (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey)) {
+          event.stopPropagation();
         }
-      }} />
+      }}>
+      <PracticeBoard questionId={id} prompt={prompt} choices={choices} presentationKey={presentationKey}
+        disabled={!!disabled} selectedOptionId={selected === 'other' ? 'none_fit' : selected}
+        previousRejectionReason={previousReason || (selected === 'other' ? 'other' : undefined)}
+        previousResponse={previousReason ? undefined : previousResponse}
+        stage={stage} onStageChange={next => {
+          typedText.current = undefined;
+          setStage(next);
+        }}
+        navigation={{
+          canBack: step > 0,
+          canForward: !stage && !!selected,
+          onBack: () => move(step - 1),
+          onForward: () => move(step + 1),
+        }}
+        onSelect={intent => {
+          if (!live.current || intent.questionId !== id || intent.presentationKey !== presentationKey) return;
+          const focusBoard = intent.method === 'keyboard';
+          if (currentChoices.current.some(choice => choice?.id === intent.optionId)) {
+            move(step + 1, { [id]: intent.optionId }, focusBoard);
+          } else if (intent.optionId === 'none_fit') {
+            const text = intent.rejectionReason === 'other' && intent.responseText
+              ? typedText.current ?? intent.responseText
+              : otherReasons.get(intent.rejectionReason ?? '');
+            if (text !== undefined) move(step + 1, { [id]: 'other', [other.id]: text }, focusBoard);
+          }
+        }} />
+    </div>
     {!stage && <div className="planning-interview-actions">
       <Button disabled={disabled} aria-pressed={selected === 'skip'}
         onClick={() => move(step + 1, { [id]: 'skip' })}>{skipLabel}</Button>
+      <Button type="primary" disabled={disabled} onClick={() => move('review')}>Review and send</Button>
     </div>}
   </div>;
 }
@@ -105,7 +108,8 @@ export default function PlanningInterview({ draftIdentity, questions, step, setS
   const root = useRef<HTMLDivElement>(null);
   const nextFocus = useRef<'heading' | 'board'>();
   const inputID = useId();
-  const question = questions[step];
+  const [reviewingEarly, setReviewingEarly] = useState(false);
+  const question = reviewingEarly ? undefined : questions[step];
   useLayoutEffect(() => {
     if (disabled || (!focusOnMount && !nextFocus.current)) return;
     let cancelled = false;
@@ -130,30 +134,34 @@ export default function PlanningInterview({ draftIdentity, questions, step, setS
       heading.focus();
     });
     return () => { cancelled = true; };
-  }, [step, focusOnMount, focusBoardOnOpen, disabled]);
-  const go = (next: number, focusBoard = false) => {
+  }, [step, reviewingEarly, focusOnMount, focusBoardOnOpen, disabled]);
+  const go = (next: number | 'review', focusBoard = false) => {
     nextFocus.current = focusBoard ? 'board' : 'heading';
-    setStep(next);
+    setReviewingEarly(next === 'review');
+    if (next !== 'review') setStep(next);
   };
   const answer = (id: string) => typeof drafts[id] === 'string' ? drafts[id] as string : '';
+  const answered = questions.flatMap(({ id, prompt, choices, other, otherLabel }) => {
+    const selected = answer(id);
+    const label = selected === 'other' ? answer(other.id) || otherLabel
+      : choices.find(option => option?.id === selected)?.label;
+    return label ? [{ id, prompt, label }] : [];
+  });
   return <div className="planning-interview" ref={root}>
     {question ? <Question key={JSON.stringify([draftIdentity, step, question.id])} question={question}
       step={step} total={questions.length} go={go} drafts={drafts} updateDraft={updateDraft} disabled={disabled} branching={branching} /> : <>
-      <h2 tabIndex={-1}>Review your answers</h2>
-      <dl className="planning-interview-summary">
-        {questions.map(({ id, prompt, choices, other, skipLabel, otherLabel }) => {
-          const selected = answer(id);
-          const choice = choices.find(option => option?.id === selected)?.label;
-          return <div key={id}><dt>{prompt}</dt>
-            <dd>{choice ?? (selected === 'other' ? answer(other.id) || otherLabel : skipLabel)}</dd></div>;
-        })}
-      </dl>
-      <label className="planning-interview-field" htmlFor={inputID}>{feedbackLabel} (optional)
-        <Input.TextArea id={inputID} rows={3} value={feedback} disabled={disabled} onChange={event => setFeedback(event.target.value)} />
-      </label>
-      <p className="planning-interview-progress">Sending shares your answers without approving the work.</p>
+      <div className="planning-interview-confirmation">
+        <h2 tabIndex={-1}>Review your answers</h2>
+        {answered.length ? <dl className="planning-interview-summary">
+          {answered.map(({ id, prompt, label }) => <div key={id}><dt>{prompt}</dt><dd>{label}</dd></div>)}
+        </dl> : <p className="planning-interview-progress">No answers selected.</p>}
+        <label className="planning-interview-field" htmlFor={inputID}>{feedbackLabel} (optional)
+          <Input.TextArea id={inputID} rows={3} value={feedback} disabled={disabled} onChange={event => setFeedback(event.target.value)} />
+        </label>
+        <p className="planning-interview-progress">Sending shares your answers without approving the work.</p>
+      </div>
       <div className="planning-interview-actions planning-interview-nav">
-        <Button disabled={disabled} onClick={() => go(step - 1)}>Back</Button>
+        <Button disabled={disabled} onClick={() => go(reviewingEarly ? step : step - 1)}>Back</Button>
         <Button type="primary" disabled={disabled} onClick={submit}>Send my answers</Button>
       </div>
     </>}
