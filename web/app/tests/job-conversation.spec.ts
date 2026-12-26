@@ -105,6 +105,63 @@ for (const width of [1280, 390]) {
   });
 }
 
+test('an unchanged automatic refresh keeps the child message, scroll and focus', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  const now = new Date('2026-12-21T00:00:00Z');
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1000));
+  const identity = { tenant_id: 'demo', job_id: 'job' };
+  const path = '/api/projects/demo/jobs/job/conversation';
+  let startPoll!: () => void;
+  const pollStarted = new Promise<void>(resolve => { startPoll = resolve; });
+  let finishPoll!: () => void;
+  const holdPoll = new Promise<void>(resolve => { finishPoll = resolve; });
+  let childAccessRevoked = false;
+  await page.route(url => url.pathname === path, async route => {
+    if (new URL(route.request().url()).searchParams.get('since_snapshot') === 'unchanged') {
+      if (childAccessRevoked) return route.fulfill({ json: {
+        ...identity, thread_cursor: 'revoked', child_activity_only: true, child_activity: { messages: [] },
+      } });
+      startPoll();
+      await holdPoll;
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ json: {
+      ...identity, thread_cursor: 'unchanged', snapshot_token: 'initial', current_input: null, entries: [],
+      activity: { availability: 'available', value: { ...jobIdentity, ...identity, status: 'ACTIVE', store: 'ACTIVE' } },
+      child_activity: { messages: [{
+        id: 'result', ordinal: 1, job_id: 'child', title: 'Validate release evidence', kind: 'result',
+        result: { type: 'passed', message: 'Recorded release evidence.\n'.repeat(60) },
+      }] },
+    } });
+  });
+
+  await page.goto('/project/demo/jobs/job');
+  const childLink = page.getByRole('link', { name: 'Validate release evidence', exact: true });
+  await expect(childLink).toBeVisible();
+  await childLink.focus();
+  await page.evaluate(() => window.scrollTo(0, 400));
+  const positionBeforePoll = await page.evaluate(() => scrollY);
+  expect(positionBeforePoll).toBeGreaterThan(0);
+
+  try {
+    await page.clock.runFor(5000);
+    await pollStarted;
+    await expect(childLink).toBeFocused();
+    expect(await page.evaluate(() => scrollY)).toBe(positionBeforePoll);
+    const pollResponse = page.waitForResponse(response => new URL(response.url()).pathname === path && response.status() === 204);
+    finishPoll();
+    await pollResponse;
+  } finally {
+    finishPoll();
+  }
+  await expect(childLink).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(positionBeforePoll);
+  childAccessRevoked = true;
+  await page.clock.runFor(5000);
+  await expect(childLink).toHaveCount(0);
+});
+
 test('a standalone task dependency remains in the thread dependency row', async ({page}) => {
   const activity = {...jobIdentity, tenant_id:'demo', job_id:'job', status:'PENDING_JOBS', store:'ACTIVE',
     blocking_wait:{waitId:'task-join-independent', state:'PENDING', dependencies:[{state:'PENDING', target:{jobId:'prerequisite'}}]}};

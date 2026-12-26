@@ -493,17 +493,21 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
   const failedRefresh = useRef(false);
   const loadedIdentity = useRef(identity);
   const previousRefreshKey = useRef(refreshKey);
-  const load = useCallback(async (token?: string, background = false, checkForChanges = false): Promise<void> => {
+  const load = useCallback(async ({ token, background = false, checkForChanges = false, polling = false }: {
+    token?: string; background?: boolean; checkForChanges?: boolean; polling?: boolean;
+  } = {}): Promise<void> => {
     const current = ++generation.current;
     const requestedRefreshKey = previousRefreshKey.current;
     controller.current?.abort();
     const abort = new AbortController(); controller.current = abort;
     const cached = checkForChanges && onSnapshot ? completedThread.current ?? recentThreads.get(identity) : undefined;
-    if (onSnapshot && !token && pageRef.current?.child_activity) {
+    // Background polling keeps the visible messages until a response arrives.
+    // Explicit refresh withholds child details while their access is rechecked.
+    if (!polling && onSnapshot && !token && pageRef.current?.child_activity) {
       const parent = {...pageRef.current, thread_cursor:undefined, child_activity:undefined};
       pageRef.current = parent;
       setPage(parent);
-      onSnapshot({page:parent, refresh: () => load(undefined, true)});
+      onSnapshot({page:parent, refresh: () => load({background: true})});
     }
     if (!cached?.thread_cursor) setBusy(true);
     try {
@@ -514,14 +518,14 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
           pageRef.current = parent; entriesRef.current = parent.entries;
           setPage(parent); setEntries(parent.entries); setError(''); setAccessDenied(false);
           onInventory?.(parent.input_artifacts);
-          onSnapshot({page:parent, refresh: () => load(undefined, true)});
+          onSnapshot({page:parent, refresh: () => load({background: true})});
         } : undefined,
       });
       if (abort.signal.aborted || current !== generation.current) return;
       if (next === cached && next === pageRef.current) {
         setError('');
         setSectionRefreshKey(requestedRefreshKey);
-        if (failedRefresh.current) onSnapshot?.({page:cached, refresh: () => load(undefined, true)});
+        if (failedRefresh.current) onSnapshot?.({page:cached, refresh: () => load({background: true})});
         failedRefresh.current = false;
         setAccessDenied(false);
         return;
@@ -554,7 +558,7 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
       }
       pageRef.current = merged; setPage(merged); setError('');
       if (!token) setSectionRefreshKey(requestedRefreshKey);
-      onSnapshot?.({page: merged, refresh: () => load(undefined, true)});
+      onSnapshot?.({page: merged, refresh: () => load({background: true})});
       setEntries(previous => {
         if (!token) {
           if (background && previous.length && stringifyJobJSON(previous) !== stringifyJobJSON(refreshed)) setActivity(true);
@@ -582,7 +586,7 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
       const failure = e instanceof APIError && e.code === 'history_snapshot_expired' ? 'History snapshot expired. Use the page Refresh button to restart pagination; the visible entries are retained until refresh succeeds.' : `${String(e)} Use the page Refresh button to try again.`;
       failedRefresh.current = true;
       setError(failure);
-      onSnapshot?.({page: pageRef.current, error: failure, refresh: () => load(undefined, true)});
+      onSnapshot?.({page: pageRef.current, error: failure, refresh: () => load({background: true})});
     } finally {
       if (current === generation.current) {
         controller.current = undefined;
@@ -591,20 +595,20 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
     }
   }, [tenant, job, onInventory, onSnapshot, folded, identity]);
   const recoverDocument = useCallback((failure:unknown) => {
-    if (failure instanceof APIError && failure.code === 'history_snapshot_expired') void load(undefined, true);
+    if (failure instanceof APIError && failure.code === 'history_snapshot_expired') void load({background: true});
   }, [load]);
   useEffect(() => {
     loadedIdentity.current = identity; entriesRef.current = []; pageRef.current = undefined; completedThread.current = undefined; setPage(undefined); setEntries([]); setError(''); setActivity(false);
     // StrictMode can immediately discard this mount. Start the request only
     // after the mount survives its cleanup.
     let mounted = true;
-    if (onSnapshot) queueMicrotask(() => { if (mounted) void load(undefined, false, true); });
+    if (onSnapshot) queueMicrotask(() => { if (mounted) void load({checkForChanges: true}); });
     else void load();
     return () => { mounted = false; ++generation.current; controller.current?.abort(); };
   }, [identity, load, onSnapshot]);
   useEffect(() => {
     const changed = previousRefreshKey.current !== refreshKey; previousRefreshKey.current = refreshKey;
-    if (loadedIdentity.current === identity && changed) void load(undefined, true, true);
+    if (loadedIdentity.current === identity && changed) void load({background: true, checkForChanges: true});
   }, [refreshKey, identity, load]);
   const observed = page?.activity?.availability === 'available' ? page.activity.value : undefined;
   const latest = observed ?? metadata;
@@ -617,7 +621,7 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
     if (!autoRefresh || (terminal && !watchesResult)) return;
     const timer = window.setInterval(() => {
       if (onSnapshot && controller.current && (!pageRef.current || 'current_input' in pageRef.current)) return;
-      void load(undefined, true, true);
+      void load({background: true, checkForChanges: true, polling: true});
     }, refreshIntervalMs);
     return () => window.clearInterval(timer);
   }, [autoRefresh, terminal, watchesResult, refreshIntervalMs, load, onSnapshot]);
@@ -666,18 +670,18 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
         ? <RecordedRequest tenant={tenant} job={job} detail={threadReviewDetail(matches[0],page.snapshot_token)} onBack={onBack} onError={recoverDocument} />
         : <Alert type="warning" message="Request unavailable" description={matches.length ? 'Request identity is ambiguous. Open its occurrence link.' : 'The selected request is not retained.'} />
       : (!onSnapshot || page) && <HistoricalRequest key={`${identity}\0${occurrence ?? requestId}`} tenant={tenant} job={job} entry={occurrence ?? requestId!} legacy={occurrence === undefined} onBack={onBack} />)}
-    {/* Keep arriving activity below the historical reader so it does not move the reading position. */}
-    {activity && <span role="status">New thread activity available</span>}
     {!folded && page && !entries.length && !page.merges?.length && <p>No retained events in this history.</p>}
     {folded ? <FoldedConversationTimeline onDocumentError={recoverDocument} page={loadedIdentity.current === identity ? page : undefined} entries={loadedIdentity.current === identity ? entries : []} onOpen={onOpen} currentRequestId={currentRequestId} cellName={cellName} tenant={tenant} job={job}
       initial={initial} trailing={[...(current && (!completion || openCurrent) ? [current] : []), ...(completion ? [completion] : [])]}
       selectedOccurrence={occurrence} ready={!!page || !!error} />
       : <ConversationTimeline page={loadedIdentity.current === identity ? page : undefined} entries={loadedIdentity.current === identity ? entries : []} onOpen={onOpen} />}
-    {page?.next_page_token && <Button disabled={busy || !!error} onClick={() => void load(page.next_page_token)}>Load more events</Button>}
+    {page?.next_page_token && <Button disabled={busy || !!error} onClick={() => void load({token: page.next_page_token})}>Load more events</Button>}
     {!page && !error && <p role="status">Loading history…</p>}
     {!(folded && (current || terminal)) && <CurrentActivity inline={folded} metadata={observed ?? (latest?.status === 'PENDING_JOBS' ? latest : undefined)} freshness={error ? 'failed' : 'loaded'}
       dependencies={folded && dependencyDetails?.status === 'PENDING_JOBS' && <ThreadDependencies fromHistory={fromHistory} tenant={tenant} job={job} details={dependencyDetails} />} />}
     {!folded && <FinalDocuments tenant={tenant} job={job} terminal={!page?.activity?.value || isFinishedJob(page.activity.value)} manifest={page?.final_documents?.availability === 'available' ? page.final_documents.value : undefined} error={page && page.final_documents?.availability !== 'available' ? 'Returned documents could not be read.' : undefined} stale={!!error} onRetry={()=>void load()}/>}
+    {/* Announce updates without inserting content above the messages being read. */}
+    {activity && <span role="status">New thread activity available</span>}
 
 
   </section>;
