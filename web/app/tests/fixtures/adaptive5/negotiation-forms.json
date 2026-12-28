@@ -1,0 +1,1621 @@
+[
+  {
+    "requested_at": "2026-12-27T19:29:51.747779928Z",
+    "request_id": "4fee1101-bf7f-4b49-b0e5-1c8232d58ba6",
+    "request": {
+      "conversation": [],
+      "directions": [
+        {
+          "allow_attachments": false,
+          "continues_review": true,
+          "draft": "We received this bug report from root. Evaluate the request below. Is it yours to address? Is a change warranted? If so, propose a plan.\n\nPreserve writes on restart.",
+          "feedback_mode": "required",
+          "id": "ask_target",
+          "label": "Ask storage"
+        },
+        {
+          "allow_attachments": false,
+          "continues_review": true,
+          "draft": "Do we need this change to deliver our work? Can we solve it locally?\n\nPreserve writes on restart.",
+          "feedback_mode": "required",
+          "id": "ask_requester",
+          "label": "Ask root"
+        }
+      ],
+      "documents": {
+        "requests/save/steps.md": {
+          "kind": "stored",
+          "name": "requests/save/steps.md",
+          "stored": {
+            "key": {
+              "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+              "name": "requests/save/steps.md",
+              "sizeBytes": 26,
+              "taskOrdinal": 6
+            }
+          }
+        }
+      },
+      "feedback": {
+        "label": "Comment"
+      },
+      "question": "Preserve writes on restart.",
+      "review_id": "e51ad029-4284-48a4-a32d-f7e1b772136d",
+      "revision": 1,
+      "settings": [
+        {
+          "applies_to": [
+            "ask_target",
+            "ask_requester"
+          ],
+          "control": "boolean",
+          "document_id": "requests/save/steps.md",
+          "effect": "Include with this message",
+          "id": "share0",
+          "label": "Send requests/save/steps.md",
+          "schema": {
+            "type": "boolean"
+          },
+          "value": false
+        }
+      ],
+      "title": "root and storage — Keep writes"
+    },
+    "request_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "conversation": {
+          "const": []
+        },
+        "directions": {
+          "const": [
+            {
+              "allow_attachments": false,
+              "continues_review": true,
+              "draft": "We received this bug report from root. Evaluate the request below. Is it yours to address? Is a change warranted? If so, propose a plan.\n\nPreserve writes on restart.",
+              "feedback_mode": "required",
+              "id": "ask_target",
+              "label": "Ask storage"
+            },
+            {
+              "allow_attachments": false,
+              "continues_review": true,
+              "draft": "Do we need this change to deliver our work? Can we solve it locally?\n\nPreserve writes on restart.",
+              "feedback_mode": "required",
+              "id": "ask_requester",
+              "label": "Ask root"
+            }
+          ]
+        },
+        "documents": {
+          "const": {
+            "requests/save/steps.md": {
+              "kind": "stored",
+              "name": "requests/save/steps.md",
+              "stored": {
+                "key": {
+                  "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+                  "name": "requests/save/steps.md",
+                  "sizeBytes": 26,
+                  "taskOrdinal": 6
+                }
+              }
+            }
+          }
+        },
+        "feedback": {
+          "const": {
+            "label": "Comment"
+          }
+        },
+        "question": {
+          "const": "Preserve writes on restart."
+        },
+        "review_id": {
+          "const": "e51ad029-4284-48a4-a32d-f7e1b772136d"
+        },
+        "revision": {
+          "const": 1
+        },
+        "settings": {
+          "const": [
+            {
+              "applies_to": [
+                "ask_target",
+                "ask_requester"
+              ],
+              "control": "boolean",
+              "document_id": "requests/save/steps.md",
+              "effect": "Include with this message",
+              "id": "share0",
+              "label": "Send requests/save/steps.md",
+              "schema": {
+                "type": "boolean"
+              },
+              "value": false
+            }
+          ]
+        },
+        "title": {
+          "const": "root and storage — Keep writes"
+        }
+      },
+      "required": [
+        "conversation",
+        "directions",
+        "documents",
+        "feedback",
+        "question",
+        "revision",
+        "settings",
+        "title",
+        "review_id"
+      ],
+      "type": "object"
+    },
+    "presentation": {
+      "type": "review/v2"
+    },
+    "title": "root and storage — Keep writes",
+    "context": {},
+    "response_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "properties": {
+                "feedback": {
+                  "pattern": "[^\t-\r    -     　﻿]"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "ask_target"
+            },
+            "feedback": {
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {
+                "share0": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "properties": {
+                "feedback": {
+                  "pattern": "[^\t-\r    -     　﻿]"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "ask_requester"
+            },
+            "feedback": {
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {
+                "share0": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  {
+    "requested_at": "2026-12-27T19:29:54.474208345Z",
+    "request_id": "f894c609-1bf0-46ff-a196-3227e41bc80c",
+    "request": {
+      "conversation": [
+        {
+          "attachments": [
+            {
+              "kind": "stored",
+              "name": "requests/save/steps.md",
+              "stored": {
+                "key": {
+                  "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+                  "name": "requests/save/steps.md",
+                  "sizeBytes": 26,
+                  "taskOrdinal": 6
+                }
+              }
+            }
+          ],
+          "direction": "ask_target",
+          "receipt": {
+            "actor": {
+              "id": "Sam",
+              "kind": "human"
+            },
+            "request_id": "4fee1101-bf7f-4b49-b0e5-1c8232d58ba6",
+            "submission_id": "0",
+            "submitted_at": "2026-12-27T19:29:51.879802761Z"
+          },
+          "role": "human",
+          "settings": {
+            "share0": true
+          },
+          "text": "Check the restart guarantee."
+        },
+        {
+          "attachments": [
+            {
+              "kind": "stored",
+              "name": "round-1/evidence/notes.md",
+              "stored": {
+                "key": {
+                  "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+                  "name": "evidence/notes.md",
+                  "sizeBytes": 13,
+                  "taskOrdinal": 15
+                }
+              }
+            },
+            {
+              "kind": "stored",
+              "name": "round-1/plan/index.md",
+              "stored": {
+                "key": {
+                  "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+                  "name": "plan/index.md",
+                  "sizeBytes": 43,
+                  "taskOrdinal": 15
+                }
+              }
+            }
+          ],
+          "role": "agent",
+          "text": "storage: This is a storage problem."
+        }
+      ],
+      "directions": [
+        {
+          "allow_attachments": false,
+          "continues_review": true,
+          "draft": "Could you clarify this assessment?\n\nstorage: This is a storage problem.",
+          "feedback_mode": "required",
+          "id": "ask_target",
+          "label": "Ask storage"
+        },
+        {
+          "allow_attachments": false,
+          "continues_review": true,
+          "draft": "storage gave this response. Are these adjustments fair?\n\nstorage: This is a storage problem.",
+          "feedback_mode": "required",
+          "id": "ask_requester",
+          "label": "Ask root"
+        },
+        {
+          "allow_attachments": false,
+          "continues_review": false,
+          "feedback_mode": "forbidden",
+          "id": "launch",
+          "label": "Start storage work"
+        }
+      ],
+      "documents": {
+        "evidence/notes.md": {
+          "kind": "stored",
+          "name": "evidence/notes.md",
+          "stored": {
+            "key": {
+              "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+              "name": "evidence/notes.md",
+              "sizeBytes": 13,
+              "taskOrdinal": 15
+            }
+          }
+        },
+        "plan/index.md": {
+          "kind": "stored",
+          "name": "plan/index.md",
+          "stored": {
+            "key": {
+              "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+              "name": "plan/index.md",
+              "sizeBytes": 43,
+              "taskOrdinal": 15
+            }
+          }
+        },
+        "requests/save/steps.md": {
+          "kind": "stored",
+          "name": "requests/save/steps.md",
+          "stored": {
+            "key": {
+              "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+              "name": "requests/save/steps.md",
+              "sizeBytes": 26,
+              "taskOrdinal": 6
+            }
+          }
+        }
+      },
+      "feedback": {
+        "label": "Comment"
+      },
+      "overview_document_id": "plan/index.md",
+      "question": "storage: This is a storage problem.",
+      "review_id": "e51ad029-4284-48a4-a32d-f7e1b772136d",
+      "revision": 2,
+      "settings": [
+        {
+          "applies_to": [
+            "ask_target",
+            "ask_requester"
+          ],
+          "control": "boolean",
+          "document_id": "evidence/notes.md",
+          "effect": "Include with this message",
+          "id": "share0",
+          "label": "Send evidence/notes.md",
+          "schema": {
+            "type": "boolean"
+          },
+          "value": false
+        },
+        {
+          "applies_to": [
+            "ask_target",
+            "ask_requester"
+          ],
+          "control": "boolean",
+          "document_id": "plan/index.md",
+          "effect": "Include with this message",
+          "id": "share1",
+          "label": "Send plan/index.md",
+          "schema": {
+            "type": "boolean"
+          },
+          "value": false
+        },
+        {
+          "applies_to": [
+            "ask_target",
+            "ask_requester"
+          ],
+          "control": "boolean",
+          "document_id": "requests/save/steps.md",
+          "effect": "Include with this message",
+          "id": "share2",
+          "label": "Send requests/save/steps.md",
+          "schema": {
+            "type": "boolean"
+          },
+          "value": false
+        }
+      ],
+      "title": "root and storage — Keep writes"
+    },
+    "request_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "conversation": {
+          "const": [
+            {
+              "attachments": [
+                {
+                  "kind": "stored",
+                  "name": "requests/save/steps.md",
+                  "stored": {
+                    "key": {
+                      "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+                      "name": "requests/save/steps.md",
+                      "sizeBytes": 26,
+                      "taskOrdinal": 6
+                    }
+                  }
+                }
+              ],
+              "direction": "ask_target",
+              "receipt": {
+                "actor": {
+                  "id": "Sam",
+                  "kind": "human"
+                },
+                "request_id": "4fee1101-bf7f-4b49-b0e5-1c8232d58ba6",
+                "submission_id": "0",
+                "submitted_at": "2026-12-27T19:29:51.879802761Z"
+              },
+              "role": "human",
+              "settings": {
+                "share0": true
+              },
+              "text": "Check the restart guarantee."
+            },
+            {
+              "attachments": [
+                {
+                  "kind": "stored",
+                  "name": "round-1/evidence/notes.md",
+                  "stored": {
+                    "key": {
+                      "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+                      "name": "evidence/notes.md",
+                      "sizeBytes": 13,
+                      "taskOrdinal": 15
+                    }
+                  }
+                },
+                {
+                  "kind": "stored",
+                  "name": "round-1/plan/index.md",
+                  "stored": {
+                    "key": {
+                      "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+                      "name": "plan/index.md",
+                      "sizeBytes": 43,
+                      "taskOrdinal": 15
+                    }
+                  }
+                }
+              ],
+              "role": "agent",
+              "text": "storage: This is a storage problem."
+            }
+          ]
+        },
+        "directions": {
+          "const": [
+            {
+              "allow_attachments": false,
+              "continues_review": true,
+              "draft": "Could you clarify this assessment?\n\nstorage: This is a storage problem.",
+              "feedback_mode": "required",
+              "id": "ask_target",
+              "label": "Ask storage"
+            },
+            {
+              "allow_attachments": false,
+              "continues_review": true,
+              "draft": "storage gave this response. Are these adjustments fair?\n\nstorage: This is a storage problem.",
+              "feedback_mode": "required",
+              "id": "ask_requester",
+              "label": "Ask root"
+            },
+            {
+              "allow_attachments": false,
+              "continues_review": false,
+              "feedback_mode": "forbidden",
+              "id": "launch",
+              "label": "Start storage work"
+            }
+          ]
+        },
+        "documents": {
+          "const": {
+            "evidence/notes.md": {
+              "kind": "stored",
+              "name": "evidence/notes.md",
+              "stored": {
+                "key": {
+                  "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+                  "name": "evidence/notes.md",
+                  "sizeBytes": 13,
+                  "taskOrdinal": 15
+                }
+              }
+            },
+            "plan/index.md": {
+              "kind": "stored",
+              "name": "plan/index.md",
+              "stored": {
+                "key": {
+                  "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+                  "name": "plan/index.md",
+                  "sizeBytes": 43,
+                  "taskOrdinal": 15
+                }
+              }
+            },
+            "requests/save/steps.md": {
+              "kind": "stored",
+              "name": "requests/save/steps.md",
+              "stored": {
+                "key": {
+                  "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+                  "name": "requests/save/steps.md",
+                  "sizeBytes": 26,
+                  "taskOrdinal": 6
+                }
+              }
+            }
+          }
+        },
+        "feedback": {
+          "const": {
+            "label": "Comment"
+          }
+        },
+        "overview_document_id": {
+          "const": "plan/index.md"
+        },
+        "question": {
+          "const": "storage: This is a storage problem."
+        },
+        "review_id": {
+          "const": "e51ad029-4284-48a4-a32d-f7e1b772136d"
+        },
+        "revision": {
+          "const": 2
+        },
+        "settings": {
+          "const": [
+            {
+              "applies_to": [
+                "ask_target",
+                "ask_requester"
+              ],
+              "control": "boolean",
+              "document_id": "evidence/notes.md",
+              "effect": "Include with this message",
+              "id": "share0",
+              "label": "Send evidence/notes.md",
+              "schema": {
+                "type": "boolean"
+              },
+              "value": false
+            },
+            {
+              "applies_to": [
+                "ask_target",
+                "ask_requester"
+              ],
+              "control": "boolean",
+              "document_id": "plan/index.md",
+              "effect": "Include with this message",
+              "id": "share1",
+              "label": "Send plan/index.md",
+              "schema": {
+                "type": "boolean"
+              },
+              "value": false
+            },
+            {
+              "applies_to": [
+                "ask_target",
+                "ask_requester"
+              ],
+              "control": "boolean",
+              "document_id": "requests/save/steps.md",
+              "effect": "Include with this message",
+              "id": "share2",
+              "label": "Send requests/save/steps.md",
+              "schema": {
+                "type": "boolean"
+              },
+              "value": false
+            }
+          ]
+        },
+        "title": {
+          "const": "root and storage — Keep writes"
+        }
+      },
+      "required": [
+        "conversation",
+        "directions",
+        "documents",
+        "feedback",
+        "overview_document_id",
+        "question",
+        "review_id",
+        "revision",
+        "settings",
+        "title"
+      ],
+      "type": "object"
+    },
+    "presentation": {
+      "type": "review/v2"
+    },
+    "title": "root and storage — Keep writes",
+    "context": {},
+    "response_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "properties": {
+                "feedback": {
+                  "pattern": "[^\t-\r    -     　﻿]"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "ask_target"
+            },
+            "feedback": {
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {
+                "share0": {
+                  "type": "boolean"
+                },
+                "share1": {
+                  "type": "boolean"
+                },
+                "share2": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "properties": {
+                "feedback": {
+                  "pattern": "[^\t-\r    -     　﻿]"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "ask_requester"
+            },
+            "feedback": {
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {
+                "share0": {
+                  "type": "boolean"
+                },
+                "share1": {
+                  "type": "boolean"
+                },
+                "share2": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "launch"
+            },
+            "feedback": {
+              "maxLength": 0,
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  {
+    "requested_at": "2026-12-27T19:30:07.625360712Z",
+    "request_id": "07152806-f0cc-431b-9a45-43ab725ff297",
+    "request": {
+      "conversation": [],
+      "directions": [
+        {
+          "allow_attachments": false,
+          "continues_review": true,
+          "feedback_mode": "required",
+          "id": "respond",
+          "label": "Respond"
+        },
+        {
+          "allow_attachments": false,
+          "continues_review": false,
+          "feedback_mode": "forbidden",
+          "id": "merge",
+          "label": "Approve merge"
+        }
+      ],
+      "documents": {},
+      "feedback": {
+        "label": "Comment"
+      },
+      "question": "Writes now survive restart.",
+      "review_id": "fd626aa2-bda4-4fee-8881-57c59fee3c13",
+      "revision": 1,
+      "settings": [],
+      "title": "Ready to merge? Keep writes"
+    },
+    "request_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "conversation": {
+          "const": []
+        },
+        "directions": {
+          "const": [
+            {
+              "allow_attachments": false,
+              "continues_review": true,
+              "feedback_mode": "required",
+              "id": "respond",
+              "label": "Respond"
+            },
+            {
+              "allow_attachments": false,
+              "continues_review": false,
+              "feedback_mode": "forbidden",
+              "id": "merge",
+              "label": "Approve merge"
+            }
+          ]
+        },
+        "documents": {
+          "const": {}
+        },
+        "feedback": {
+          "const": {
+            "label": "Comment"
+          }
+        },
+        "question": {
+          "const": "Writes now survive restart."
+        },
+        "review_id": {
+          "const": "fd626aa2-bda4-4fee-8881-57c59fee3c13"
+        },
+        "revision": {
+          "const": 1
+        },
+        "settings": {
+          "const": []
+        },
+        "title": {
+          "const": "Ready to merge? Keep writes"
+        }
+      },
+      "required": [
+        "conversation",
+        "directions",
+        "documents",
+        "feedback",
+        "question",
+        "revision",
+        "settings",
+        "title",
+        "review_id"
+      ],
+      "type": "object"
+    },
+    "presentation": {
+      "type": "review/v2"
+    },
+    "title": "Ready to merge? Keep writes",
+    "context": {},
+    "response_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "properties": {
+                "feedback": {
+                  "pattern": "[^\t-\r    -     　﻿]"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "respond"
+            },
+            "feedback": {
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "merge"
+            },
+            "feedback": {
+              "maxLength": 0,
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  {
+    "requested_at": "2026-12-27T19:30:34.405110128Z",
+    "request_id": "a273cac0-56d6-49a8-bce7-0806cd104a59",
+    "request": {
+      "conversation": [],
+      "directions": [
+        {
+          "allow_attachments": false,
+          "continues_review": true,
+          "feedback_mode": "required",
+          "id": "respond",
+          "label": "Respond"
+        },
+        {
+          "allow_attachments": false,
+          "continues_review": false,
+          "feedback_mode": "forbidden",
+          "id": "merge",
+          "label": "Approve merge"
+        }
+      ],
+      "documents": {
+        "result/guide.md": {
+          "kind": "stored",
+          "name": "result/guide.md",
+          "stored": {
+            "key": {
+              "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+              "name": "result/guide.md",
+              "sizeBytes": 21,
+              "taskOrdinal": 41
+            }
+          }
+        },
+        "result/marker.png": {
+          "kind": "stored",
+          "name": "result/marker.png",
+          "stored": {
+            "key": {
+              "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+              "name": "result/marker.png",
+              "sizeBytes": 9,
+              "taskOrdinal": 41
+            }
+          }
+        }
+      },
+      "feedback": {
+        "label": "Comment"
+      },
+      "question": "Marker tested.",
+      "review_id": "60fa8068-4bcf-4565-a929-07efb63b866a",
+      "revision": 1,
+      "settings": [],
+      "title": "Ready to merge? Add a marker"
+    },
+    "request_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "conversation": {
+          "const": []
+        },
+        "directions": {
+          "const": [
+            {
+              "allow_attachments": false,
+              "continues_review": true,
+              "feedback_mode": "required",
+              "id": "respond",
+              "label": "Respond"
+            },
+            {
+              "allow_attachments": false,
+              "continues_review": false,
+              "feedback_mode": "forbidden",
+              "id": "merge",
+              "label": "Approve merge"
+            }
+          ]
+        },
+        "documents": {
+          "const": {
+            "result/guide.md": {
+              "kind": "stored",
+              "name": "result/guide.md",
+              "stored": {
+                "key": {
+                  "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+                  "name": "result/guide.md",
+                  "sizeBytes": 21,
+                  "taskOrdinal": 41
+                }
+              }
+            },
+            "result/marker.png": {
+              "kind": "stored",
+              "name": "result/marker.png",
+              "stored": {
+                "key": {
+                  "jobId": "BosUXqU2PhiusrSXtl6d6vWYZn9",
+                  "name": "result/marker.png",
+                  "sizeBytes": 9,
+                  "taskOrdinal": 41
+                }
+              }
+            }
+          }
+        },
+        "feedback": {
+          "const": {
+            "label": "Comment"
+          }
+        },
+        "question": {
+          "const": "Marker tested."
+        },
+        "review_id": {
+          "const": "60fa8068-4bcf-4565-a929-07efb63b866a"
+        },
+        "revision": {
+          "const": 1
+        },
+        "settings": {
+          "const": []
+        },
+        "title": {
+          "const": "Ready to merge? Add a marker"
+        }
+      },
+      "required": [
+        "conversation",
+        "directions",
+        "documents",
+        "feedback",
+        "question",
+        "revision",
+        "settings",
+        "title",
+        "review_id"
+      ],
+      "type": "object"
+    },
+    "presentation": {
+      "type": "review/v2"
+    },
+    "title": "Ready to merge? Add a marker",
+    "context": {},
+    "response_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "properties": {
+                "feedback": {
+                  "pattern": "[^\t-\r    -     　﻿]"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "respond"
+            },
+            "feedback": {
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "merge"
+            },
+            "feedback": {
+              "maxLength": 0,
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  }
+]

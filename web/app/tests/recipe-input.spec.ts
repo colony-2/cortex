@@ -731,9 +731,12 @@ for (const clarification of [false, true]) {
       await page.bringToFront();
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(`/project/${tenant}/jobs/${jobID}?filter=mine`);
-      // Story opens the complete native review inline, without a second link.
+      // Thread uses the review title as the message subject and opens the reader inline.
       const inline = page.locator('.embedded-review');
-      await expect(inline.getByRole('heading', { name: 'Review the release' })).toBeVisible();
+      const review = page.locator('.inbox-history-message').filter({ has: inline });
+      const subject = review.locator(':scope > summary .thread-message-subject');
+      await expect(subject).toBeVisible();
+      await expect(subject).toHaveText('Review the release');
       await expect(inline.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath('review-story-desktop.png'), fullPage: true });
       await page.setViewportSize({ width: 390, height: 844 });
@@ -751,7 +754,8 @@ for (const clarification of [false, true]) {
       expect(await goalPrompt.evaluate(element => Boolean(element.compareDocumentPosition(
         document.querySelector('.embedded-review')!
       ) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
-      await expect(page.getByRole('heading', { name: 'Review the release' })).toBeVisible();
+      await expect(subject).toBeVisible();
+      await expect(subject).toHaveText('Review the release');
       await page.getByRole('button', { name: 'Show documents', exact: true }).click();
       await page.getByRole('button', { name: 'Read design.md', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
@@ -1593,13 +1597,17 @@ test.describe('embedded story review layout', () => {
     });
     await page.goto(`/project/${tenant}/jobs/${jobID}`);
     const inline = page.locator('.embedded-review');
+    const review = page.locator('.inbox-history-message[open]').filter({ has: inline });
+    const subject = review.locator(':scope > summary .thread-message-subject');
     for (const width of [1440, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(inline.getByRole('heading', {name:title,exact:true})).toBeVisible();
+      await expect(subject).toBeVisible();
+      await expect(subject).toHaveText(title);
       await expect(inline).toContainText(instruction.trim());
       await expect(inline.getByRole('button',{name:'Approve',exact:true})).toBeVisible();
+      await expect.poll(() => subject.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     }
-    await inline.screenshot({ path: testInfo.outputPath('long-review-inline-phone.png') });
+    await review.screenshot({ path: testInfo.outputPath('long-review-inline-phone.png') });
   });
 });

@@ -3,6 +3,7 @@ import { getUserEmail } from '@colony2/shared';
 
 // Drafts live in this browser tab and are cleared when the account changes.
 const drafts = new Map<string, Map<string, unknown>>();
+const retired = new Set<string>();
 const listeners = new Set<() => void>();
 let revision = 0;
 function changed() {
@@ -15,6 +16,7 @@ function subscribe(listener: () => void) {
 }
 if (typeof window !== 'undefined') window.addEventListener('cortex-ui-identity', () => {
   drafts.clear();
+  retired.clear();
   changed();
 });
 
@@ -26,7 +28,7 @@ export function useReviewDraft<T>(identity: string | undefined, field: string, i
     return fields?.has(field) ? fields.get(field) as T : initial;
   });
   useLayoutEffect(() => {
-    if (!user || !identity || getUserEmail() !== user) return;
+    if (!user || !identity || getUserEmail() !== user || retired.has(key)) return;
     const fields = drafts.get(key) ?? new Map();
     if (fields.has(field) && Object.is(fields.get(field), value)) return;
     fields.set(field, value);
@@ -45,10 +47,25 @@ export function clearReviewDraft(identity: string) {
   if (drafts.delete(JSON.stringify([getUserEmail(), identity]))) changed();
 }
 
+export function retireReviewRequestDraft(tenant: string, job: string, reviewId: string, requestId: unknown, user = getUserEmail()) {
+  if (!user || user !== getUserEmail() || typeof requestId !== 'string' || !requestId) return;
+  const key = JSON.stringify([user, JSON.stringify([tenant, job, reviewId, requestId])]);
+  if (drafts.get(key)?.get('review-kind') !== 'review_id') return;
+  retired.add(key);
+  drafts.delete(key);
+  changed();
+}
+
 function hasContent(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(hasContent);
   return typeof value === 'string' ? !!value.trim() : value !== undefined && value !== null;
 }
+
+export type ReviewDestinationDraft = {
+  text: string;
+  documents: Record<string, unknown>;
+  files: File[];
+};
 
 export function useSavedReviewDrafts(tenant: string) {
   useSyncExternalStore(subscribe, () => revision);
@@ -62,8 +79,12 @@ export function useSavedReviewDrafts(tenant: string) {
     const values = Object.values(fields.get('legacy-values') ?? {});
     const uploads = Object.values(fields.get('legacy-files') ?? {});
     const feedback = fields.get('feedback');
-    if (![feedback, fields.get('files'), ...values, ...uploads, ...Object.values(fields.get('settings') ?? {})].some(hasContent)) return [];
-    const title = typeof feedback === 'string' && feedback.trim() ? feedback.trim() : values.find(value => typeof value === 'string' && value.trim());
+    const destinations = fields.get('destinations') as Record<string, ReviewDestinationDraft> | undefined;
+    const inactive = Object.entries(destinations ?? {}).filter(([id]) => id !== fields.get('direction')).map(([, draft]) => draft);
+    const inactiveContent = inactive.some(({text, documents, files}) => [text, files, ...Object.values(documents)].some(hasContent));
+    if (!inactiveContent && ![feedback, fields.get('files'), ...values, ...uploads, ...Object.values(fields.get('settings') ?? {})].some(hasContent)) return [];
+    const title = [feedback, ...inactive.map(draft => draft.text), ...values].filter((value): value is string => typeof value === 'string')
+      .map(value => value.trim()).find(Boolean);
     return [{ identity, job: String(job), request: String(request), kind, title: typeof title === 'string' ? title : 'Review response' }];
   });
 }

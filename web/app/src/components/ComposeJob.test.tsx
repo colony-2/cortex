@@ -66,7 +66,7 @@ it('forwards the original file objects without the former size and count limits'
   fireEvent.change(screen.getByLabelText('Job attachments'), { target: { files } });
   expect(screen.getByText('notes.txt')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Send', exact: true }));
-  await waitFor(() => expect(submitJob).toHaveBeenCalledWith('tenant', {cell: 'platform', title: 'Persist caller wait intent', inputs: { prompt: body, type: 'build' }}, files));
+  await waitFor(() => expect(submitJob).toHaveBeenCalledWith('tenant', {cell: 'platform', title: 'Persist caller wait intent', inputs: { prompt: body, type: 'build', title: 'Persist caller wait intent' }}, files));
 });
 
 it('refreshes recipients on reopening while keeping the draft', async () => {

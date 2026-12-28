@@ -85,7 +85,7 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
         await submitJob(inbox.tenant, {
           cell: cell.name,
           title: subject.trim() || undefined,
-          inputs: { prompt: body, type: 'build' },
+          inputs: { prompt: body, type: 'build', ...(subject.trim() ? { title: subject.trim() } : {}) },
           ...(config ? { config } : {}),
         }, submissionFiles);
       } catch (reason) {

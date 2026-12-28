@@ -144,10 +144,14 @@ test('CC-022 CT-014,015,028–031 real SQLite reviews survive restart, archive a
   await page.goto('/project/history-browser/jobs/reviews');
   await expect(page.locator(`[data-occurrence="${firstID}"]`).first()).toBeVisible();
   const current = page.locator(`.inbox-history-message[data-occurrence="${firstID}"]`);
+  const subject = current.locator(':scope > summary .thread-message-subject');
   const body = current.locator(':scope > .thread-message-body');
-  const heading = body.getByRole('heading', { name: 'first-review' });
+  const reader = body.getByRole('article', { name: 'Rendered document', exact: true });
   await expect(current).toHaveAttribute('open', '');
-  await expect(heading).toBeVisible();
+  await expect(subject).toBeVisible();
+  await expect(subject).toHaveText('first-review');
+  await expect(reader).toBeVisible();
+  await expect(reader).toHaveText('Original first review document, retained in SQLite.');
   await expect(page.getByRole('region', { name: 'Job completion' })).toHaveCount(0);
   expect(reads).toEqual([job + '/conversation?thread=true']);
   const idleResponse = page.waitForResponse(response => {
@@ -157,7 +161,8 @@ test('CC-022 CT-014,015,028–031 real SQLite reviews survive restart, archive a
   const measure = async () => ({
     message: await current.boundingBox(),
     body: await body.boundingBox(),
-    heading: await heading.boundingBox(),
+    subject: await subject.boundingBox(),
+    reader: await reader.boundingBox(),
     bodyPadding: await body.evaluate(element => getComputedStyle(element).paddingBlockStart),
   });
   await page.evaluate(async () => { await document.fonts.ready; });
@@ -166,7 +171,10 @@ test('CC-022 CT-014,015,028–031 real SQLite reviews survive restart, archive a
   expect(idle.status()).toBe(204);
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(current).toHaveAttribute('open', '');
-  await expect(heading).toBeVisible();
+  await expect(subject).toBeVisible();
+  await expect(subject).toHaveText('first-review');
+  await expect(reader).toBeVisible();
+  await expect(reader).toHaveText('Original first review document, retained in SQLite.');
   const after = await measure();
   await info.attach('idle-refresh-layout', { body: JSON.stringify({ before, after }, null, 2), contentType: 'application/json' });
   expect(after).toEqual(before);

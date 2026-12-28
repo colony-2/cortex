@@ -17,6 +17,47 @@ import (
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/toy"
 )
 
+func TestBuildSubmissionPreservesSubjectAndPrompt(t *testing.T) {
+	srv, err := NewUITestServer(Config{}, "subjects")
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := httptest.NewServer(srv)
+	defer api.Close()
+	base := api.URL + "/api/projects/subjects"
+	postJSON[jobdb.Cell](t, base+"/cells", map[string]string{"name": "demo", "repo": "github.com/acme/demo"})
+	const subject = "Ask demo project"
+	const body = "Use the existing board.\n\nKeep the exact prompt.\n "
+	inputTitle := func(value string) *string { return &value }
+	for _, tc := range []struct {
+		name, recipe, subject string
+		explicit, expected    *string
+	}{
+		{name: "default build", subject: subject, expected: inputTitle(subject)},
+		{name: "explicit build", recipe: " build ", subject: subject, expected: inputTitle(subject)},
+		{name: "explicit title", recipe: "build", subject: subject, explicit: inputTitle("Recipe title"), expected: inputTitle("Recipe title")},
+		{name: "explicit empty title", recipe: "build", subject: subject, explicit: inputTitle(""), expected: inputTitle("")},
+		{name: "no subject", recipe: "build"},
+		{name: "unrelated recipe", recipe: "smoke", subject: subject},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inputs, expected := map[string]interface{}{"prompt": body}, map[string]interface{}{"prompt": body}
+			if tc.explicit != nil {
+				inputs["title"] = *tc.explicit
+			}
+			if tc.expected != nil {
+				expected["title"] = *tc.expected
+			}
+			job := postJSON[recipejob.RecipeJob](t, base+"/jobs", map[string]interface{}{
+				"cell": "demo", "title": tc.subject, "recipe": tc.recipe, "inputs": inputs,
+			})
+			if job.InputHash != recipejob.InputHash(expected) || (tc.subject != "" && job.Title != tc.subject) || job.Prompt != body {
+				t.Fatalf("unexpected submission: title=%q prompt=%q input hash=%s", job.Title, job.Prompt, job.InputHash)
+			}
+		})
+	}
+}
+
 func TestCellRegistryAndSubmission(t *testing.T) {
 	for _, mode := range []string{"toy", "remote", "sqlite"} {
 		t.Run(mode, func(t *testing.T) {

@@ -507,3 +507,61 @@ for (const width of [1040, 390]) test.describe(`review Markdown tables at ${widt
     }
   });
 });
+
+for (const width of [1440, 390]) test(`operator edits one destination at a time at ${width}px`, async ({page}) => {
+  await page.setViewportSize({width,height:900});
+  const {state} = await reviewV2BrowserFixture(page);
+  state.request.directions = [
+    {id:'ask_target', label:'Ask storage', draft:'We received this bug report from root.', feedback_mode:'required', allow_attachments:false, continues_review:true},
+    {id:'ask_requester', label:'Ask root', draft:'Do we need this change?', feedback_mode:'required', allow_attachments:false, continues_review:true},
+  ];
+  state.request.settings = [{id:'share0',label:'Send evidence',document_id:v2Ids[0],value:false,control:'boolean',
+    applies_to:['ask_target','ask_requester'],effect:'Include with this message',schema:{type:'boolean'}}];
+  await page.goto(v2Path);
+  await page.getByRole('button',{name:'Ask storage',exact:true}).click();
+  const editor = page.locator('.review-v2-composer textarea:visible');
+  await expect(editor).toHaveValue(/We received/);
+  await editor.fill('Test the receipt first.');
+  await page.getByRole('checkbox',{name:'Send evidence'}).check();
+  const change = page.getByRole('button',{name:/Change response type:/});
+  await change.click();
+  await page.getByRole('menuitem',{name:'Ask root'}).click();
+  await expect(editor).toHaveValue(/Do we need/);
+  await expect(page.getByRole('checkbox',{name:'Send evidence'})).not.toBeChecked();
+  await editor.fill('');
+  await change.click();
+  await page.getByRole('menuitem',{name:'Ask storage'}).click();
+  await expect(editor).toHaveValue('Test the receipt first.');
+  await expect(page.getByRole('checkbox',{name:'Send evidence'})).toBeChecked();
+  await change.click();
+  await page.getByRole('menuitem',{name:'Ask root'}).click();
+  await expect(editor).toHaveValue('');
+  expect(state.submits).toHaveLength(0);
+  await editor.fill('Keep this local.');
+  await page.getByRole('button',{name:'Send · Ask root'}).click();
+  await expect.poll(()=>state.submits.length).toBe(1);
+  expect(state.submits[0].response).toEqual({direction:'ask_requester',feedback:'Keep this local.',settings:{},attachments:[]});
+});
+
+for (const width of [1440, 390]) test(`single written reply opens inline at ${width}px`, async ({page}) => {
+  await page.setViewportSize({width,height:900});
+  const {state} = await reviewV2BrowserFixture(page);
+  state.request.question = 'Which events matter?';
+  state.request.directions = [{id:'respond',label:'Respond',feedback_mode:'required',allow_attachments:false,continues_review:true}];
+  state.request.settings = [];
+  state.request.documents = {};
+  delete state.request.document_metadata;
+  delete state.request.overview_document_id;
+  await page.goto(v2Path);
+  await expect(page.getByText('Which events matter?', {exact:true}).first()).toBeVisible();
+  const editor = page.locator('.review-v2-composer textarea:visible');
+  await expect(editor).toBeVisible();
+  const send = page.getByRole('button',{name:'Send', exact:true});
+  await send.click();
+  expect(state.submits).toHaveLength(0);
+  await editor.fill('Only outages.');
+  await send.click();
+  await expect.poll(()=>state.submits.length).toBe(1);
+  expect(state.submits[0].response.feedback).toBe('Only outages.');
+  await expect(page.getByText('Response pending',{exact:true})).toHaveCount(0);
+});

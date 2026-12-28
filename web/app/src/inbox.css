@@ -245,13 +245,13 @@
 .review-reply-window-body:not([hidden]),
 .review-reply-window-body .review-v2-response,
 .review-reply-window-body .review-v2-response-inner,
-.review-reply-window-body fieldset:not([hidden]),
+.review-reply-window-body .review-v2-response-inner > fieldset:not([hidden]),
 .review-reply-window-body .review-v2-composer {
  display:flex; flex:1; flex-direction:column; min-height:0; min-width:0;
 }
 .review-reply-window-body .review-v2-response { margin:0; overflow:auto; }
 .review-reply-window-body .review-v2-response-inner > :not(fieldset),
-.review-reply-window-body fieldset > :not(.review-v2-composer) { flex:none; margin-inline:14px; }
+.review-reply-window-body .review-v2-response-inner > fieldset > :not(.review-v2-composer) { flex:none; margin-inline:14px; }
 .review-reply-window-body .review-v2-response-inner > :first-child:not(fieldset) { margin-top:8px; }
 .review-reply-window-body .review-v2-composer { padding:0; border:0; gap:0; }
 .review-reply-window-body .review-v2-composer-header { flex-direction:row; padding-block:6px; border-bottom:1px solid #e4e9f0; gap:6px; }
@@ -260,6 +260,7 @@
 .review-reply-recipient strong { color:#202b3d; font-weight:500; }
 .review-reply-window-body .inbox-compose-body { padding-block:12px; }
 .review-reply-window-body .review-v2-feedback { flex:1 0 auto; }
+.review-reply-window-body .review-share-files { flex:none; }
 .review-reply-window-body .review-feedback-size { flex:1; min-height:120px; }
 .review-reply-window-body .review-feedback-size > textarea.ant-input,
 .review-reply-window-body .review-feedback-size::after { padding-inline:0; border-inline:0; }

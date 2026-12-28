@@ -62,6 +62,6 @@ export function reconcileReviewV2(selected: string, current: UserInputDetails | 
 export function reviewV2AnswerPending(view: ReviewV2View): boolean {
   const last=view.conversation[view.conversation.length-1];
   const receipt=view.output?.receipt;
-  return view.phase==='waiting' && !!view.job && !view.job.cancel_requested && !!receipt?.request_id && !!receipt?.submission_id
+  return view.phase==='waiting' && view.output?.response.direction !== 'respond' && !!view.job && !view.job.cancel_requested && !!receipt?.request_id && !!receipt?.submission_id
     && last?.role==='human' && last.receipt?.request_id===receipt.request_id && last.receipt?.submission_id===receipt.submission_id;
 }

@@ -12,13 +12,24 @@ export function recordedTime(value: HistoryValue): { text: string; title?: strin
   if (!Number.isFinite(date.getTime())) return {text:'Time not recorded'};
   return {text:date.toLocaleString(undefined, {year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),title:date.toLocaleString(undefined,{timeZoneName:'long'})};
 }
+export function reviewDraftRecipient(direction?: {label?: unknown; draft?: unknown}): string | undefined {
+  return typeof direction?.draft === 'string' && typeof direction.label === 'string' ? direction.label.match(/^Ask (.+)$/i)?.[1] : undefined;
+}
+
 export function savedAnswers(fields: Record<string, unknown>, response: unknown, compact = false): string {
   if (object(fields.presentation).type === 'review/v2') {
     const request=object(fields.request), envelope=object(response), answer=object(envelope.response??response);
     const directions=Array.isArray(request.directions)?request.directions:[];
     const direction=directions.find(d=>object(d).id===answer.direction);
     const settings=Array.isArray(request.settings)?request.settings:[];
-    return [direction?.label??answer.direction,answer.feedback,...Object.entries(object(answer.settings)).map(([id,v])=>`${settings.find(s=>object(s).id===id)?.label??id}: ${valueText(v)}`)].filter(v=>v!==undefined&&v!=='').join(compact?' · ':'\n');
+    const recipient = reviewDraftRecipient(direction);
+    const sentSettings = Object.entries(object(answer.settings)).flatMap(([id, value]) => {
+      const setting = settings.find(s => object(s).id === id);
+      if (typeof setting?.document_id === 'string') return value === true ? [`Shared file: ${setting.document_id}`] : [];
+      return [`${setting?.label ?? id}: ${valueText(value)}`];
+    });
+    return [recipient ? `To: ${recipient}` : direction?.label ?? answer.direction, answer.feedback, ...sentSettings]
+      .filter(v => v !== undefined && v !== '').join(compact ? ' · ' : '\n');
   }
   const questions = Array.isArray(fields.fields) ? fields.fields : [];
   const label = (question: any, answer: unknown) => {

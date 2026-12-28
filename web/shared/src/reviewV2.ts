@@ -6,12 +6,12 @@ export interface ScalarSchema {
   minimum?: number; maximum?: number; exclusiveMinimum?: number; exclusiveMaximum?: number;
 }
 export type ReviewFeedbackMode = 'forbidden' | 'optional' | 'required';
-export type ReviewV2Direction = { id: string; label: string; continues_review: boolean } & (
+export type ReviewV2Direction = { id: string; label: string; continues_review: boolean; draft?: string } & (
   { feedback_mode: ReviewFeedbackMode; allow_attachments: boolean; feedback_required?: never } |
   { feedback_required: boolean; feedback_mode?: never; allow_attachments?: never }
 );
 export interface ReviewV2Setting {
-  id: string; control: 'text' | 'choice' | 'boolean' | 'number'; label: string; description?: string;
+  id: string; document_id?: string; control: 'text' | 'choice' | 'boolean' | 'number'; label: string; description?: string;
   value: ReviewScalar; default?: ReviewScalar; reset_label?: string; applies_to: string[]; schema: ScalarSchema;
   effect: string; choices?: { value: ReviewScalar; label: string }[];
 }
@@ -185,6 +185,7 @@ export function parseReviewV2(raw: unknown): ReviewV2Request {
       assert(!own(d,'feedback_required') && ['forbidden','optional','required'].includes(d.feedback_mode) && typeof d.allow_attachments === 'boolean', 'Mixed or incomplete direction rules');
       assert(d.feedback_mode !== 'forbidden' || !d.allow_attachments, 'Forbidden feedback cannot allow attachments');
     }
+    if (own(d, 'draft')) assert(!legacy && d.feedback_mode === 'required' && typeof d.draft === 'string', 'Draft requires a written response');
     assert(!directions.includes(d.id), 'Duplicate direction ID'); directions.push(d.id);
   }
   assert(!own(raw,'settings') || Array.isArray(raw.settings), 'Settings must be an ordered array');
@@ -195,6 +196,7 @@ export function parseReviewV2(raw: unknown): ReviewV2Request {
     assert(['text','choice','boolean','number'].includes(s.control), 'Unsupported setting control');
     assert(!own(s,'description') || typeof s.description === 'string', 'Invalid setting description');
     assert(Array.isArray(s.applies_to) && s.applies_to.length > 0 && unique(s.applies_to) && s.applies_to.every((id: unknown) => typeof id === 'string' && directions.includes(id)), 'Invalid setting applicability');
+    if (own(s, 'document_id')) assert(s.control === 'boolean' && s.value === false && ids.includes(s.document_id), 'Invalid document sharing option');
     validateSchema(s.schema,s.control);
     assert(own(s,'value') && !validateReviewScalar(s.value,s.schema), 'Invalid current setting value');
     assert(own(s,'default') === own(s,'reset_label'), 'Reset needs a default and a label');

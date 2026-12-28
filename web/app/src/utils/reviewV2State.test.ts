@@ -64,3 +64,10 @@ it('P02/P03 only matching accepted continuing contributions can await an answer'
  expect(reviewV2AnswerPending({...waiting,output:{...waiting.output!,receipt:{request_id:'wrong',submission_id:'wrong'}}})).toBe(false);
  expect(reviewV2AnswerPending({...waiting,conversation:[...waiting.conversation,{role:'agent',text:'Actual answer',attachments:[]}]})).toBe(false);
 });
+
+it('does not promise an answer to a general continuing response', () => {
+ const waiting = reconcileReviewV2('review-one',undefined,history(),job());
+ const accepted = {...waiting.output!, response:{...waiting.output!.response,direction:'respond'}};
+ expect(waiting.phase).toBe('waiting');
+ expect(reviewV2AnswerPending({...waiting,output:accepted})).toBe(false);
+});

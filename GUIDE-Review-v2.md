@@ -16,7 +16,7 @@ The request contains:
 | `title`, `question` | Review title and instructions. |
 | `documents` | Original stored artifact references keyed by document ID. Preserve their producer coordinates. |
 | `document_metadata`, `overview_document_id` | Optional document titles, roles, ordering, descriptions, sources and initial selection. |
-| `directions` | Ordered `{id, label, feedback_mode, allow_attachments, continues_review}` declarations. Both flags are required booleans; the mode is `forbidden`, `optional` or `required`. |
+| `directions` | Ordered `{id, label, feedback_mode, allow_attachments, continues_review}` declarations. Both flags are required booleans; the mode is `forbidden`, `optional` or `required`. A required direction may supply an editable `draft` string. |
 | `feedback` | `{label}` for new declarations. Each direction owns its upload permission. |
 | `settings` | Optional ordered declaration array. No settings means no gear. |
 | `conversation` | Ordered recipe-owned human and agent turns. Initially empty. |
@@ -31,11 +31,13 @@ For example, a recipe can declare clean approval as forbidden/false, Request cha
 
 Frozen earlier `review/v2` forms remain supported: every direction has boolean `feedback_required` and `continues_review`, and `feedback.allow_attachments` is boolean. True means required, false means optional, and the global permission applies to every direction. New forms omit both old properties entirely. Reject mixed collections, partial rules, both encodings together, null flags, unknown modes and forbidden-with-uploads. Property presence matters, even when null or false. The parser and server interpret frozen rules without rewriting retained forms or schemas; historical approvals with notes remain readable.
 
-Selecting a direction forbidding pending text or files preserves those drafts, explains the conflict and blocks confirmation. The reviewer must remove them explicitly or return to a permitted direction; Cortex never silently filters an approval. Direction changes invalidate confirmation and revalidate applicable settings. Unsent drafts remain local to the mounted logical review.
+In a form without destination-specific drafts or sharing options, selecting a direction that forbids pending text or files preserves the draft, explains the conflict and blocks confirmation. For destination-specific drafts, Cortex keeps the edited text, selected files and uploads separate per direction and native request. Opening or changing the direction sends nothing. Drafts are local to the browser tab and can survive navigation within it, not reloads.
 
 ## Settings
 
 Every setting declares `id`, `control`, `label`, `value`, `applies_to`, `schema` and readable `effect`. `description` is optional. Reset requires both an explicit `default` and `reset_label`; the default is an ordinary declared value, including null only when allowed.
+
+A boolean setting with `document_id` names an existing document in this review and starts with `value: false`. It appears in the file picker only for directions in `applies_to`; checking it sends the setting ID with `true`, not a file upload or artifact key. The recipe resolves the selection against its own document catalog.
 
 Supported controls are `text`, `choice`, `boolean` and `number`. A choice supplies ordered `{value, label}` pairs and preserves scalar JSON types. Choice values must be distinct; numeric 1 and 1.0 are equal, while false and zero differ. Current/default values must be offered choices, except a declared null reset default with a reset label.
 
@@ -43,7 +45,7 @@ The bounded scalar schema vocabulary is `type`, `enum`, `minLength`, `maxLength`
 
 Patterns use Unicode search semantics and a portable grammar checked before compilation. It permits literals, scalar classes/ranges, concatenation, nonempty alternatives/groups, one leading `^`, and greedy repeats on literals/classes with canonical decimal bounds through 1000 (no leading zeros). It rejects dot/end anchors, shorthand/property/POSIX classes, regex Unicode/hex escapes, lookaround, backreferences, special groups, lazy/possessive repeats and quantified groups. JSON decoding precedes grammar checking. Use the producer/consumer fixtures when authoring patterns.
 
-Opening, editing or closing the gear sends nothing. A direction submission includes only changed applicable setting IDs. Inapplicable drafts stay local; invalid applicable drafts block confirmation. A successor revalidates remaining drafts and flags removed/invalidated declarations. Drafts do not cross logical review identities or persist across leaving/reloading the page.
+Opening, editing or closing the gear sends nothing. A direction submission includes only changed applicable setting IDs. Inapplicable drafts stay local; invalid applicable drafts block confirmation. A successor revalidates remaining general settings drafts and flags removed or invalidated declarations. Drafts do not cross logical review identities.
 
 Recipes apply the submitted values and implement their documented effects. Cortex does not execute effect text or interpret names such as model, reasoning effort, or return stage.
 
@@ -82,9 +84,9 @@ The **Changes** attachment opens the latest saved main-workspace diff in a dialo
 
 Document controls preserve their state while you open Changes. The screen shows the latest comparison. API and CLI callers can select recorded task or scope occurrences, attempts, workspaces and before/after boundaries. Changes describes saved code independently of earlier checks and approvals. See [saved changes API and migration](README.md#reviewing-saved-changes).
 
-Response choices sit below the review. Every choice opens an inline composer with a response-type menu and an explicit Send button, including approvals without feedback. Back retains drafts. Incompatible drafts stay visible and block submission until you remove them or choose a compatible action. Settings edits remain visible with their applicability. Frozen legacy optional actions still open a composer.
+Response choices sit below the review. A single required written response without a draft opens its editor and **Send** action directly. Interviews retain their question flow, and multi-action reviews retain their action choices. Adaptive5 discussion actions labeled **Ask _cell_** show that cell as the recipient of the editable draft. **Start work** and **Approve merge** require separate confirmations and never send another direction's draft.
 
-An accepted continuing contribution shows “Response pending” near the reply controls. An actual successor answer replaces it. Sending, unavailable state, accepted exits, cancellation, and terminal status remain distinct. Another logical review remains separate. Read failures preserve saved material and disable uncertain actions.
+An accepted continuing contribution can show “Response pending” until a successor answers. The general Adaptive5 `respond` action confirms receipt without promising an answer: the recipe can start work instead. Sending, unavailable state, accepted exits, cancellation, and terminal status remain distinct. Read failures preserve saved material and disable uncertain actions.
 
 A successful response is only acceptance of that contribution. It does not prove publication or job success. An ambiguous submission triggers reconciliation, never an automatic repost. Submission IDs provide correlation, not an exactly-once guarantee.
 

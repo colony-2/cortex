@@ -1,0 +1,1926 @@
+[
+  {
+    "requested_at": "2026-12-27T19:23:28.656292041Z",
+    "request_id": "a3a0a04e-b868-4c0c-9492-4e263f369a4b",
+    "request": {
+      "conversation": [],
+      "directions": [
+        {
+          "allow_attachments": false,
+          "continues_review": true,
+          "feedback_mode": "required",
+          "id": "respond",
+          "label": "Respond"
+        }
+      ],
+      "documents": {},
+      "feedback": {
+        "label": "Comment"
+      },
+      "question": "Which events matter?",
+      "review_id": "6a3b9f76-342e-47c9-8380-8d4075168690",
+      "revision": 1,
+      "settings": [],
+      "title": "Notifications"
+    },
+    "request_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "conversation": {
+          "const": []
+        },
+        "directions": {
+          "const": [
+            {
+              "allow_attachments": false,
+              "continues_review": true,
+              "feedback_mode": "required",
+              "id": "respond",
+              "label": "Respond"
+            }
+          ]
+        },
+        "documents": {
+          "const": {}
+        },
+        "feedback": {
+          "const": {
+            "label": "Comment"
+          }
+        },
+        "question": {
+          "const": "Which events matter?"
+        },
+        "review_id": {
+          "const": "6a3b9f76-342e-47c9-8380-8d4075168690"
+        },
+        "revision": {
+          "const": 1
+        },
+        "settings": {
+          "const": []
+        },
+        "title": {
+          "const": "Notifications"
+        }
+      },
+      "required": [
+        "conversation",
+        "directions",
+        "documents",
+        "feedback",
+        "question",
+        "revision",
+        "settings",
+        "title",
+        "review_id"
+      ],
+      "type": "object"
+    },
+    "presentation": {
+      "type": "review/v2"
+    },
+    "title": "Notifications",
+    "context": {},
+    "response_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "properties": {
+                "feedback": {
+                  "pattern": "[^\t-\r    -     　﻿]"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "respond"
+            },
+            "feedback": {
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  {
+    "requested_at": "2026-12-27T19:23:33.690908419Z",
+    "request_id": "0586f13e-4eeb-4cfb-8ce2-824c436eca91",
+    "request": {
+      "conversation": [],
+      "directions": [
+        {
+          "allow_attachments": false,
+          "continues_review": true,
+          "feedback_mode": "required",
+          "id": "respond",
+          "label": "Respond"
+        },
+        {
+          "allow_attachments": false,
+          "continues_review": false,
+          "feedback_mode": "forbidden",
+          "id": "askme",
+          "label": "Generate AskMe questions"
+        }
+      ],
+      "documents": {
+        "plan/index.md": {
+          "kind": "stored",
+          "name": "plan/index.md",
+          "stored": {
+            "key": {
+              "jobId": "C23O4OWod8f8lGNajgOQIw9Fqtflh",
+              "name": "plan/index.md",
+              "sizeBytes": 17,
+              "taskOrdinal": 13
+            }
+          }
+        },
+        "plan/tests.md": {
+          "kind": "stored",
+          "name": "plan/tests.md",
+          "stored": {
+            "key": {
+              "jobId": "C23O4OWod8f8lGNajgOQIw9Fqtflh",
+              "name": "plan/tests.md",
+              "sizeBytes": 11,
+              "taskOrdinal": 13
+            }
+          }
+        }
+      },
+      "feedback": {
+        "label": "Comment"
+      },
+      "overview_document_id": "plan/index.md",
+      "question": "Outage alerts. See the [plan](plan/index.md) and [checks](plan/tests.md).",
+      "review_id": "c8a21713-e819-4fa7-af84-57c8e179e3fd",
+      "revision": 1,
+      "settings": [],
+      "title": "Notifications"
+    },
+    "request_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "conversation": {
+          "const": []
+        },
+        "directions": {
+          "const": [
+            {
+              "allow_attachments": false,
+              "continues_review": true,
+              "feedback_mode": "required",
+              "id": "respond",
+              "label": "Respond"
+            },
+            {
+              "allow_attachments": false,
+              "continues_review": false,
+              "feedback_mode": "forbidden",
+              "id": "askme",
+              "label": "Generate AskMe questions"
+            }
+          ]
+        },
+        "documents": {
+          "const": {
+            "plan/index.md": {
+              "kind": "stored",
+              "name": "plan/index.md",
+              "stored": {
+                "key": {
+                  "jobId": "C23O4OWod8f8lGNajgOQIw9Fqtflh",
+                  "name": "plan/index.md",
+                  "sizeBytes": 17,
+                  "taskOrdinal": 13
+                }
+              }
+            },
+            "plan/tests.md": {
+              "kind": "stored",
+              "name": "plan/tests.md",
+              "stored": {
+                "key": {
+                  "jobId": "C23O4OWod8f8lGNajgOQIw9Fqtflh",
+                  "name": "plan/tests.md",
+                  "sizeBytes": 11,
+                  "taskOrdinal": 13
+                }
+              }
+            }
+          }
+        },
+        "feedback": {
+          "const": {
+            "label": "Comment"
+          }
+        },
+        "overview_document_id": {
+          "const": "plan/index.md"
+        },
+        "question": {
+          "const": "Outage alerts. See the [plan](plan/index.md) and [checks](plan/tests.md)."
+        },
+        "review_id": {
+          "const": "c8a21713-e819-4fa7-af84-57c8e179e3fd"
+        },
+        "revision": {
+          "const": 1
+        },
+        "settings": {
+          "const": []
+        },
+        "title": {
+          "const": "Notifications"
+        }
+      },
+      "required": [
+        "conversation",
+        "directions",
+        "documents",
+        "feedback",
+        "overview_document_id",
+        "question",
+        "revision",
+        "settings",
+        "title",
+        "review_id"
+      ],
+      "type": "object"
+    },
+    "presentation": {
+      "type": "review/v2"
+    },
+    "title": "Notifications",
+    "context": {},
+    "response_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "properties": {
+                "feedback": {
+                  "pattern": "[^\t-\r    -     　﻿]"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "respond"
+            },
+            "feedback": {
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "askme"
+            },
+            "feedback": {
+              "maxLength": 0,
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  {
+    "requested_at": "2026-12-27T19:23:37.955269588Z",
+    "request_id": "e5cfa28f-bc5f-4e80-8106-1de0e481c38e",
+    "request": {
+      "conversation": [],
+      "directions": [
+        {
+          "allow_attachments": false,
+          "continues_review": false,
+          "feedback_mode": "optional",
+          "id": "send",
+          "label": "Submit"
+        }
+      ],
+      "documents": {
+        "plan/index.md": {
+          "kind": "stored",
+          "name": "plan/index.md",
+          "stored": {
+            "key": {
+              "jobId": "C23O4OWod8f8lGNajgOQIw9Fqtflh",
+              "name": "plan/index.md",
+              "sizeBytes": 17,
+              "taskOrdinal": 13
+            }
+          }
+        },
+        "plan/tests.md": {
+          "kind": "stored",
+          "name": "plan/tests.md",
+          "stored": {
+            "key": {
+              "jobId": "C23O4OWod8f8lGNajgOQIw9Fqtflh",
+              "name": "plan/tests.md",
+              "sizeBytes": 11,
+              "taskOrdinal": 13
+            }
+          }
+        }
+      },
+      "feedback": {
+        "label": "Comment"
+      },
+      "question": "Outage alerts. See the [plan](plan/index.md) and [checks](plan/tests.md).",
+      "question_dependencies": {
+        "q0": [],
+        "q1": [
+          {
+            "id": "q0",
+            "value": "1"
+          }
+        ]
+      },
+      "review_id": "7479cc57-70ab-4920-8674-0c5985b1ab43",
+      "revision": 1,
+      "settings": [
+        {
+          "applies_to": [
+            "send"
+          ],
+          "choices": [
+            {
+              "label": "Skip",
+              "value": "skip"
+            },
+            {
+              "label": "Push",
+              "value": "0"
+            },
+            {
+              "label": "Email",
+              "value": "1"
+            },
+            {
+              "label": "Other",
+              "value": "other"
+            }
+          ],
+          "control": "choice",
+          "effect": "Plan preference",
+          "id": "q0",
+          "label": "Where?",
+          "schema": {
+            "type": "string"
+          },
+          "value": "skip"
+        },
+        {
+          "applies_to": [
+            "send"
+          ],
+          "control": "text",
+          "effect": "Your answer",
+          "id": "other0",
+          "label": "Other — Where?",
+          "schema": {
+            "type": "string"
+          },
+          "value": ""
+        },
+        {
+          "applies_to": [
+            "send"
+          ],
+          "choices": [
+            {
+              "label": "Skip",
+              "value": "skip"
+            },
+            {
+              "label": "Bot",
+              "value": "0"
+            },
+            {
+              "label": "Administrator",
+              "value": "1"
+            },
+            {
+              "label": "Other",
+              "value": "other"
+            }
+          ],
+          "control": "choice",
+          "effect": "Plan preference",
+          "id": "q1",
+          "label": "Which sender?",
+          "schema": {
+            "type": "string"
+          },
+          "value": "skip"
+        },
+        {
+          "applies_to": [
+            "send"
+          ],
+          "control": "text",
+          "effect": "Your answer",
+          "id": "other1",
+          "label": "Other — Which sender?",
+          "schema": {
+            "type": "string"
+          },
+          "value": ""
+        }
+      ],
+      "title": "Notifications"
+    },
+    "request_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "conversation": {
+          "const": []
+        },
+        "directions": {
+          "const": [
+            {
+              "allow_attachments": false,
+              "continues_review": false,
+              "feedback_mode": "optional",
+              "id": "send",
+              "label": "Submit"
+            }
+          ]
+        },
+        "documents": {
+          "const": {
+            "plan/index.md": {
+              "kind": "stored",
+              "name": "plan/index.md",
+              "stored": {
+                "key": {
+                  "jobId": "C23O4OWod8f8lGNajgOQIw9Fqtflh",
+                  "name": "plan/index.md",
+                  "sizeBytes": 17,
+                  "taskOrdinal": 13
+                }
+              }
+            },
+            "plan/tests.md": {
+              "kind": "stored",
+              "name": "plan/tests.md",
+              "stored": {
+                "key": {
+                  "jobId": "C23O4OWod8f8lGNajgOQIw9Fqtflh",
+                  "name": "plan/tests.md",
+                  "sizeBytes": 11,
+                  "taskOrdinal": 13
+                }
+              }
+            }
+          }
+        },
+        "feedback": {
+          "const": {
+            "label": "Comment"
+          }
+        },
+        "question": {
+          "const": "Outage alerts. See the [plan](plan/index.md) and [checks](plan/tests.md)."
+        },
+        "question_dependencies": {
+          "const": {
+            "q0": [],
+            "q1": [
+              {
+                "id": "q0",
+                "value": "1"
+              }
+            ]
+          }
+        },
+        "review_id": {
+          "const": "7479cc57-70ab-4920-8674-0c5985b1ab43"
+        },
+        "revision": {
+          "const": 1
+        },
+        "settings": {
+          "const": [
+            {
+              "applies_to": [
+                "send"
+              ],
+              "choices": [
+                {
+                  "label": "Skip",
+                  "value": "skip"
+                },
+                {
+                  "label": "Push",
+                  "value": "0"
+                },
+                {
+                  "label": "Email",
+                  "value": "1"
+                },
+                {
+                  "label": "Other",
+                  "value": "other"
+                }
+              ],
+              "control": "choice",
+              "effect": "Plan preference",
+              "id": "q0",
+              "label": "Where?",
+              "schema": {
+                "type": "string"
+              },
+              "value": "skip"
+            },
+            {
+              "applies_to": [
+                "send"
+              ],
+              "control": "text",
+              "effect": "Your answer",
+              "id": "other0",
+              "label": "Other — Where?",
+              "schema": {
+                "type": "string"
+              },
+              "value": ""
+            },
+            {
+              "applies_to": [
+                "send"
+              ],
+              "choices": [
+                {
+                  "label": "Skip",
+                  "value": "skip"
+                },
+                {
+                  "label": "Bot",
+                  "value": "0"
+                },
+                {
+                  "label": "Administrator",
+                  "value": "1"
+                },
+                {
+                  "label": "Other",
+                  "value": "other"
+                }
+              ],
+              "control": "choice",
+              "effect": "Plan preference",
+              "id": "q1",
+              "label": "Which sender?",
+              "schema": {
+                "type": "string"
+              },
+              "value": "skip"
+            },
+            {
+              "applies_to": [
+                "send"
+              ],
+              "control": "text",
+              "effect": "Your answer",
+              "id": "other1",
+              "label": "Other — Which sender?",
+              "schema": {
+                "type": "string"
+              },
+              "value": ""
+            }
+          ]
+        },
+        "title": {
+          "const": "Notifications"
+        }
+      },
+      "required": [
+        "conversation",
+        "directions",
+        "documents",
+        "feedback",
+        "question",
+        "question_dependencies",
+        "revision",
+        "settings",
+        "title",
+        "review_id"
+      ],
+      "type": "object"
+    },
+    "presentation": {
+      "type": "review/v2"
+    },
+    "title": "Notifications",
+    "context": {},
+    "response_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "send"
+            },
+            "feedback": {
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {
+                "other0": {
+                  "type": "string"
+                },
+                "other1": {
+                  "type": "string"
+                },
+                "q0": {
+                  "enum": [
+                    "skip",
+                    "0",
+                    "1",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                "q1": {
+                  "enum": [
+                    "skip",
+                    "0",
+                    "1",
+                    "other"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  {
+    "requested_at": "2026-12-27T19:23:41.951806131Z",
+    "request_id": "1df13689-0942-4946-92a1-430b223dd714",
+    "request": {
+      "conversation": [],
+      "directions": [
+        {
+          "allow_attachments": false,
+          "continues_review": true,
+          "feedback_mode": "required",
+          "id": "respond",
+          "label": "Respond"
+        },
+        {
+          "allow_attachments": false,
+          "continues_review": false,
+          "feedback_mode": "forbidden",
+          "id": "askme",
+          "label": "Generate AskMe questions"
+        }
+      ],
+      "documents": {
+        "plan/index.md": {
+          "kind": "stored",
+          "name": "plan/index.md",
+          "stored": {
+            "key": {
+              "jobId": "C23O4OWod8f8lGNajgOQIw9Fqtflh",
+              "name": "plan/index.md",
+              "sizeBytes": 20,
+              "taskOrdinal": 28
+            }
+          }
+        }
+      },
+      "feedback": {
+        "label": "Comment"
+      },
+      "overview_document_id": "plan/index.md",
+      "question": "Use work email.",
+      "review_id": "6fee2e6f-1768-4386-835b-6fa5dc9deb6b",
+      "revision": 1,
+      "settings": [],
+      "title": "Notifications"
+    },
+    "request_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "conversation": {
+          "const": []
+        },
+        "directions": {
+          "const": [
+            {
+              "allow_attachments": false,
+              "continues_review": true,
+              "feedback_mode": "required",
+              "id": "respond",
+              "label": "Respond"
+            },
+            {
+              "allow_attachments": false,
+              "continues_review": false,
+              "feedback_mode": "forbidden",
+              "id": "askme",
+              "label": "Generate AskMe questions"
+            }
+          ]
+        },
+        "documents": {
+          "const": {
+            "plan/index.md": {
+              "kind": "stored",
+              "name": "plan/index.md",
+              "stored": {
+                "key": {
+                  "jobId": "C23O4OWod8f8lGNajgOQIw9Fqtflh",
+                  "name": "plan/index.md",
+                  "sizeBytes": 20,
+                  "taskOrdinal": 28
+                }
+              }
+            }
+          }
+        },
+        "feedback": {
+          "const": {
+            "label": "Comment"
+          }
+        },
+        "overview_document_id": {
+          "const": "plan/index.md"
+        },
+        "question": {
+          "const": "Use work email."
+        },
+        "review_id": {
+          "const": "6fee2e6f-1768-4386-835b-6fa5dc9deb6b"
+        },
+        "revision": {
+          "const": 1
+        },
+        "settings": {
+          "const": []
+        },
+        "title": {
+          "const": "Notifications"
+        }
+      },
+      "required": [
+        "conversation",
+        "directions",
+        "documents",
+        "feedback",
+        "overview_document_id",
+        "question",
+        "revision",
+        "settings",
+        "title",
+        "review_id"
+      ],
+      "type": "object"
+    },
+    "presentation": {
+      "type": "review/v2"
+    },
+    "title": "Notifications",
+    "context": {},
+    "response_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "properties": {
+                "feedback": {
+                  "pattern": "[^\t-\r    -     　﻿]"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "respond"
+            },
+            "feedback": {
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "askme"
+            },
+            "feedback": {
+              "maxLength": 0,
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  {
+    "requested_at": "2026-12-27T19:23:44.532536174Z",
+    "request_id": "dd61ffd1-65bc-4e64-9ad7-9a090da3e524",
+    "request": {
+      "conversation": [],
+      "directions": [
+        {
+          "allow_attachments": false,
+          "continues_review": false,
+          "feedback_mode": "optional",
+          "id": "send",
+          "label": "Submit"
+        }
+      ],
+      "documents": {
+        "plan/index.md": {
+          "kind": "stored",
+          "name": "plan/index.md",
+          "stored": {
+            "key": {
+              "jobId": "C23O4OWod8f8lGNajgOQIw9Fqtflh",
+              "name": "plan/index.md",
+              "sizeBytes": 20,
+              "taskOrdinal": 28
+            }
+          }
+        }
+      },
+      "feedback": {
+        "label": "Comment"
+      },
+      "question": "Use work email.",
+      "question_dependencies": {
+        "q0": [],
+        "q1": [
+          {
+            "id": "q0",
+            "value": "1"
+          }
+        ]
+      },
+      "review_id": "c166f5ca-993b-4e24-926a-041dc8add90a",
+      "revision": 1,
+      "settings": [
+        {
+          "applies_to": [
+            "send"
+          ],
+          "choices": [
+            {
+              "label": "Skip",
+              "value": "skip"
+            },
+            {
+              "label": "Push",
+              "value": "0"
+            },
+            {
+              "label": "Email",
+              "value": "1"
+            },
+            {
+              "label": "Other",
+              "value": "other"
+            }
+          ],
+          "control": "choice",
+          "effect": "Plan preference",
+          "id": "q0",
+          "label": "Where?",
+          "schema": {
+            "type": "string"
+          },
+          "value": "skip"
+        },
+        {
+          "applies_to": [
+            "send"
+          ],
+          "control": "text",
+          "effect": "Your answer",
+          "id": "other0",
+          "label": "Other — Where?",
+          "schema": {
+            "type": "string"
+          },
+          "value": ""
+        },
+        {
+          "applies_to": [
+            "send"
+          ],
+          "choices": [
+            {
+              "label": "Skip",
+              "value": "skip"
+            },
+            {
+              "label": "Bot",
+              "value": "0"
+            },
+            {
+              "label": "Administrator",
+              "value": "1"
+            },
+            {
+              "label": "Other",
+              "value": "other"
+            }
+          ],
+          "control": "choice",
+          "effect": "Plan preference",
+          "id": "q1",
+          "label": "Which sender?",
+          "schema": {
+            "type": "string"
+          },
+          "value": "skip"
+        },
+        {
+          "applies_to": [
+            "send"
+          ],
+          "control": "text",
+          "effect": "Your answer",
+          "id": "other1",
+          "label": "Other — Which sender?",
+          "schema": {
+            "type": "string"
+          },
+          "value": ""
+        }
+      ],
+      "title": "Notifications"
+    },
+    "request_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "conversation": {
+          "const": []
+        },
+        "directions": {
+          "const": [
+            {
+              "allow_attachments": false,
+              "continues_review": false,
+              "feedback_mode": "optional",
+              "id": "send",
+              "label": "Submit"
+            }
+          ]
+        },
+        "documents": {
+          "const": {
+            "plan/index.md": {
+              "kind": "stored",
+              "name": "plan/index.md",
+              "stored": {
+                "key": {
+                  "jobId": "C23O4OWod8f8lGNajgOQIw9Fqtflh",
+                  "name": "plan/index.md",
+                  "sizeBytes": 20,
+                  "taskOrdinal": 28
+                }
+              }
+            }
+          }
+        },
+        "feedback": {
+          "const": {
+            "label": "Comment"
+          }
+        },
+        "question": {
+          "const": "Use work email."
+        },
+        "question_dependencies": {
+          "const": {
+            "q0": [],
+            "q1": [
+              {
+                "id": "q0",
+                "value": "1"
+              }
+            ]
+          }
+        },
+        "review_id": {
+          "const": "c166f5ca-993b-4e24-926a-041dc8add90a"
+        },
+        "revision": {
+          "const": 1
+        },
+        "settings": {
+          "const": [
+            {
+              "applies_to": [
+                "send"
+              ],
+              "choices": [
+                {
+                  "label": "Skip",
+                  "value": "skip"
+                },
+                {
+                  "label": "Push",
+                  "value": "0"
+                },
+                {
+                  "label": "Email",
+                  "value": "1"
+                },
+                {
+                  "label": "Other",
+                  "value": "other"
+                }
+              ],
+              "control": "choice",
+              "effect": "Plan preference",
+              "id": "q0",
+              "label": "Where?",
+              "schema": {
+                "type": "string"
+              },
+              "value": "skip"
+            },
+            {
+              "applies_to": [
+                "send"
+              ],
+              "control": "text",
+              "effect": "Your answer",
+              "id": "other0",
+              "label": "Other — Where?",
+              "schema": {
+                "type": "string"
+              },
+              "value": ""
+            },
+            {
+              "applies_to": [
+                "send"
+              ],
+              "choices": [
+                {
+                  "label": "Skip",
+                  "value": "skip"
+                },
+                {
+                  "label": "Bot",
+                  "value": "0"
+                },
+                {
+                  "label": "Administrator",
+                  "value": "1"
+                },
+                {
+                  "label": "Other",
+                  "value": "other"
+                }
+              ],
+              "control": "choice",
+              "effect": "Plan preference",
+              "id": "q1",
+              "label": "Which sender?",
+              "schema": {
+                "type": "string"
+              },
+              "value": "skip"
+            },
+            {
+              "applies_to": [
+                "send"
+              ],
+              "control": "text",
+              "effect": "Your answer",
+              "id": "other1",
+              "label": "Other — Which sender?",
+              "schema": {
+                "type": "string"
+              },
+              "value": ""
+            }
+          ]
+        },
+        "title": {
+          "const": "Notifications"
+        }
+      },
+      "required": [
+        "conversation",
+        "directions",
+        "documents",
+        "feedback",
+        "question",
+        "question_dependencies",
+        "revision",
+        "settings",
+        "title",
+        "review_id"
+      ],
+      "type": "object"
+    },
+    "presentation": {
+      "type": "review/v2"
+    },
+    "title": "Notifications",
+    "context": {},
+    "response_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "send"
+            },
+            "feedback": {
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {
+                "other0": {
+                  "type": "string"
+                },
+                "other1": {
+                  "type": "string"
+                },
+                "q0": {
+                  "enum": [
+                    "skip",
+                    "0",
+                    "1",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                "q1": {
+                  "enum": [
+                    "skip",
+                    "0",
+                    "1",
+                    "other"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  {
+    "requested_at": "2026-12-27T19:23:56.849526638Z",
+    "request_id": "3e98b6af-194e-43ff-a3e4-dc14de4a5f42",
+    "request": {
+      "conversation": [],
+      "directions": [
+        {
+          "allow_attachments": false,
+          "continues_review": true,
+          "feedback_mode": "required",
+          "id": "respond",
+          "label": "Respond"
+        },
+        {
+          "allow_attachments": false,
+          "continues_review": false,
+          "feedback_mode": "forbidden",
+          "id": "merge",
+          "label": "Approve merge"
+        }
+      ],
+      "documents": {},
+      "feedback": {
+        "label": "Comment"
+      },
+      "question": "Already supported.",
+      "review_id": "a7cc95ba-2554-44e3-aa43-e081ef92d4cf",
+      "revision": 1,
+      "settings": [],
+      "title": "Ready to merge? Alerts"
+    },
+    "request_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "conversation": {
+          "const": []
+        },
+        "directions": {
+          "const": [
+            {
+              "allow_attachments": false,
+              "continues_review": true,
+              "feedback_mode": "required",
+              "id": "respond",
+              "label": "Respond"
+            },
+            {
+              "allow_attachments": false,
+              "continues_review": false,
+              "feedback_mode": "forbidden",
+              "id": "merge",
+              "label": "Approve merge"
+            }
+          ]
+        },
+        "documents": {
+          "const": {}
+        },
+        "feedback": {
+          "const": {
+            "label": "Comment"
+          }
+        },
+        "question": {
+          "const": "Already supported."
+        },
+        "review_id": {
+          "const": "a7cc95ba-2554-44e3-aa43-e081ef92d4cf"
+        },
+        "revision": {
+          "const": 1
+        },
+        "settings": {
+          "const": []
+        },
+        "title": {
+          "const": "Ready to merge? Alerts"
+        }
+      },
+      "required": [
+        "conversation",
+        "directions",
+        "documents",
+        "feedback",
+        "question",
+        "revision",
+        "settings",
+        "title",
+        "review_id"
+      ],
+      "type": "object"
+    },
+    "presentation": {
+      "type": "review/v2"
+    },
+    "title": "Ready to merge? Alerts",
+    "context": {},
+    "response_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "properties": {
+                "feedback": {
+                  "pattern": "[^\t-\r    -     　﻿]"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "respond"
+            },
+            "feedback": {
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "attachments": {
+              "items": {
+                "properties": {
+                  "kind": {
+                    "const": "stored"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "stored": {
+                    "properties": {
+                      "key": {
+                        "properties": {
+                          "jobId": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "taskOrdinal": {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "taskOrdinal",
+                          "name",
+                          "sizeBytes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "stored"
+                ],
+                "type": "object"
+              },
+              "maxItems": 0,
+              "type": "array"
+            },
+            "direction": {
+              "const": "merge"
+            },
+            "feedback": {
+              "maxLength": 0,
+              "type": "string"
+            },
+            "settings": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "direction",
+            "feedback",
+            "attachments",
+            "settings"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  }
+]

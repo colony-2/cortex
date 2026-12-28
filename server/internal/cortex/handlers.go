@@ -223,6 +223,14 @@ func (s *Server) handleSubmitJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	if recipe := strings.TrimSpace(req.Recipe); (recipe == "" || recipe == "build") && strings.TrimSpace(req.Title) != "" {
+		if _, explicit := req.Inputs["title"]; !explicit {
+			if req.Inputs == nil {
+				req.Inputs = make(map[string]interface{})
+			}
+			req.Inputs["title"] = req.Title
+		}
+	}
 	start, err := recipejob.BuildStartJob(recipejob.BuildStartJobRequest{
 		TenantID:  tenantID,
 		JobID:     req.JobID,

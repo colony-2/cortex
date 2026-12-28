@@ -45,12 +45,16 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
   }, [explicitDocument, summaryPreview, branching, reviewId, selection?.kind, location.key]);
   const attachmentOnly = branching || primary === undefined;
   useEffect(()=>{
-    if(selection?.kind!=='selected')return;
-    if(selection.unavailable)setUnavailableDocument(true);
-    const search = attachmentOnly && explicitDocument === null
-      ? reviewDocumentSearch(location.search, reviewId, undefined, 'review_id') : selection.search;
-    if(search!==location.search)navigate({pathname:location.pathname,search,hash:location.hash},{replace:true,state:location.state});
-  },[selection?.kind,selection?.kind==='selected'?selection.search:undefined,attachmentOnly,explicitDocument,reviewId,location,navigate]);
+    const openedDraft = location.state?.openReviewDraft && restoredDraft.current === location.state;
+    let search = location.search;
+    if (selection?.kind === 'selected') {
+      if (selection.unavailable) setUnavailableDocument(true);
+      search = attachmentOnly && explicitDocument === null
+        ? reviewDocumentSearch(location.search, reviewId, undefined, 'review_id') : selection.search;
+    }
+    const state = openedDraft ? {...location.state, openReviewDraft: undefined} : location.state;
+    if (search !== location.search || openedDraft) navigate({pathname:location.pathname,search,hash:location.hash},{replace:true,state});
+  },[selection?.kind,selection?.kind==='selected'?selection.search:undefined,attachmentOnly,explicitDocument,reviewId,location,navigate,view?.phase]);
   const validSelection=selection?.kind==='selected';
   if(!view)return <div className={`review-page review-v2${embedded?' embedded-review':''}`}>{!embedded&&<Button onClick={()=>navigate(reviewsPath)}>Back to Reviews</Button>}{error?<Alert type="error" message="Review unavailable" description={error} action={<Button loading={busy} onClick={()=>void refresh()}>Refresh</Button>}/>:<p role="status">Loading review…</p>}</div>;
   const {request}=view;

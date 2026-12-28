@@ -1,10 +1,11 @@
-import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {act,fireEvent,render,renderHook,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
-import {inputActivityService,type ReviewV2Output,type UserInputDetails} from '@colony2/shared';
+import {clearUserEmail,inputActivityService,setUserEmail,type ReviewV2Output,type UserInputDetails} from '@colony2/shared';
 import {amendedReviewV2Fixture,reviewV2Fixture} from '../../../shared/src/test/reviewV2Fixture';
 import {useReviewV2} from '../hooks/useReviewV2';
 import type {ReviewV2View} from '../utils/reviewV2State';
+import {useSavedReviewDrafts} from '../hooks/useReviewDraft';
 import ReviewV2 from './ReviewV2';
 
 vi.mock('./ReviewV2Context',()=>({default:()=>null}));
@@ -45,6 +46,34 @@ function successor(output:ReviewV2Output){
  const current={jobId:'job',status:'pending',startTime:'now',form:{request_id:'native-two',presentation:{type:'review/v2'},request,request_schema:{type:'object'},response_schema:{type:'object'}}} as UserInputDetails;
  view={request,current,phase:'actionable',conversation:request.conversation};
 }
+
+it('retires a request-scoped draft when the successor confirms another person answered',()=>{
+ setUserEmail('draft@example.com');
+ try {
+  const request={...view.request,directions:view.request.directions.map(direction=>direction.id==='ask'
+    ? {...direction,draft:'Suggested question'} : direction)};
+  view={...view,request,current:{...view.current!,form:{...view.current!.form,request}}};
+  const {rerender}=render(component());
+  const {result}=renderHook(()=>useSavedReviewDrafts('tenant'));
+  fireEvent.click(screen.getByRole('button',{name:'Ask a question',exact:true}));
+  fireEvent.change(screen.getByRole('textbox',{name:'Question or requested change (required)'}),{target:{value:'Unsent first-round text'}});
+  expect(result.current.map(draft=>draft.title)).toEqual(['Unsent first-round text']);
+
+  view={...view,current:undefined,phase:'unavailable'};
+  rerender(component());
+  expect(result.current.map(draft=>draft.title)).toEqual(['Unsent first-round text']);
+
+  successor({response:{direction:'fix',feedback:'Answered elsewhere',attachments:[],settings:{}},
+    receipt:{request_id:'native-one',submission_id:'other-submission'}});
+  rerender(component());
+  expect(result.current).toEqual([]);
+  fireEvent.click(screen.getByRole('button',{name:'Ask a question',exact:true}));
+  expect(screen.getByRole('textbox',{name:'Question or requested change (required)'})).toHaveValue('Suggested question');
+  expect(inputActivityService.submitReviewV2).not.toHaveBeenCalled();
+ } finally {
+  act(()=>clearUserEmail());
+ }
+});
 
 it.each(['history','successor'])('clears confirmed contributions recovered through %s and allows clean approval',async source=>{
  const {rerender}=render(component());

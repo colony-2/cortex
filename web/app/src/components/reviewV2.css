@@ -78,3 +78,23 @@
 .review-split-action > .ant-btn:first-child {border-start-end-radius:0;border-end-end-radius:0;min-width:0}
 .review-split-action > .ant-btn.review-quick-send {width:20px;min-width:20px;height:auto;padding:0;border-inline-start:0;border-start-start-radius:0;border-end-start-radius:0;background:#f0f4f8;color:#445970}
 .review-split-action > .ant-btn.review-quick-send:hover {background:#deebf8;color:#174a7a}
+
+.review-share-files {
+  margin: 8px 0;
+  padding: 4px 10px 8px;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+  min-width: 0;
+}
+.review-share-files legend {
+  width: auto;
+  margin: 0;
+  padding: 0 4px;
+  font-weight: 600;
+  font-size: inherit;
+}
+.review-share-files label {
+  display: block;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}

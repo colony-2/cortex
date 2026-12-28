@@ -33,11 +33,13 @@ export default function ReviewMessageBody({ request, hasDocument, children, docu
 }) {
   const answer = lastAgentTurn(request);
   const hasPrompt = !!request.question.trim();
+  const answerText = answer?.text.trim();
+  const repeatedAnswer = answerText && (request.question.trim() === answerText || request.question.trimStart().startsWith(`${answerText}\n\n`));
   if (!answer?.text.trim() && !hasPrompt && !children) return null;
 
   return <>
     <section aria-label="Review message" className="review-message-body">
-      {answer?.text.trim() && <p className="review-message-answer">{answer.text}</p>}
+      {answerText && !repeatedAnswer && <p className="review-message-answer">{answer?.text}</p>}
       {hasPrompt && <SafeMessageMarkdown documentLinks={documentLinks}>{request.question}</SafeMessageMarkdown>}
       {children}
     </section>
