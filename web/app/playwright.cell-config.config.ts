@@ -6,6 +6,7 @@ const baseURL = 'http://127.0.0.1:18095';
 export default defineConfig({
   ...base,
   testDir: './tests-local',
+  testMatch: 'cell-config-http.spec.ts',
   projects: [{ name: 'local-sqlite' }],
   workers: 1,
   use: { ...base.use, baseURL },

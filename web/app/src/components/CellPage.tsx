@@ -5,7 +5,7 @@ import { getCell } from '@colony2/shared/api';
 import type { CortexCell } from '@colony2/shared/types';
 import { cellInboxPath } from '../utils/goalTarget';
 import { AdminPanel } from './AdminPage';
-import type { AdminKind } from '@colony2/shared';
+import { CellSecretsPanel } from './CellSecretsPanel';
 
 export default function CellPage({ projectId, cellId }: { projectId: string; cellId: string }) {
   const [cell, setCell] = useState<CortexCell>();
@@ -25,7 +25,7 @@ export default function CellPage({ projectId, cellId }: { projectId: string; cel
       <Typography.Title level={3}>{cell.name}  <Tag>{cell.state}</Tag></Typography.Title>
       <Space wrap><Link className="compact-touch-link" to={cellInboxPath(projectId, cell.id)}>Jobs for this cell</Link>
         <Button onClick={() => setRevision(value => value + 1)}>Refresh</Button></Space>
-      <Tabs activeKey={['overview', 'hooks', 'configs', 'git'].includes(tab) ? tab : 'overview'} onChange={value => setSearch(previous => { const next = new URLSearchParams(previous); next.set('tab', value); return next; })} destroyOnHidden items={[
+      <Tabs className="cell-settings-tabs" activeKey={['overview', 'hooks', 'configs', 'git', 'secrets'].includes(tab) ? tab : 'overview'} onChange={value => setSearch(previous => { const next = new URLSearchParams(previous); next.set('tab', value); return next; })} destroyOnHidden items={[
         { key: 'overview', label: 'Overview', children: <Descriptions bordered column={1} items={[
         { key: 'repo', label: 'Repository', children: <Typography.Text code>{cell.repo}</Typography.Text> },
         { key: 'description', label: 'Description', children: cell.description || '—' },
@@ -33,8 +33,10 @@ export default function CellPage({ projectId, cellId }: { projectId: string; cel
         { key: 'aliases', label: 'Aliases', children: cell.aliases?.join(', ') || '—' },
         { key: 'metadata', label: 'Metadata', children: <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(cell.metadata, null, 2)}</pre> },
         ]} /> },
-        ...([['configs', 'Config'], ['git', 'Git profiles'], ['hooks', 'Hook permissions']] as const).map(([kind, label]) => ({
-          key: kind, label, children: <AdminPanel key={`${projectId}/${cellId}/${kind}`} projectId={projectId} cellId={cellId} kind={kind as AdminKind} />,
+        { key: 'configs', label: 'Config', children: <AdminPanel key={`${projectId}/${cellId}/configs`} projectId={projectId} cellId={cellId} kind="configs" /> },
+        { key: 'secrets', label: 'Secrets', children: <CellSecretsPanel key={JSON.stringify([projectId, cellId])} projectId={projectId} cellId={cellId} /> },
+        ...([['git', 'Git profiles'], ['hooks', 'Hook permissions']] as const).map(([kind, label]) => ({
+          key: kind, label, children: <AdminPanel key={`${projectId}/${cellId}/${kind}`} projectId={projectId} cellId={cellId} kind={kind} />,
         })),
       ]} />
     </>}

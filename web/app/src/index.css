@@ -225,6 +225,24 @@ body {
   .ant-tree .ant-tree-switcher { min-width: 44px; min-height: 44px; line-height: 44px; }
   .ant-tree .ant-tree-node-content-wrapper { min-height: 44px; line-height: 44px; }
   .ant-tabs-tab { min-height: 44px; }
+  .cell-settings-tabs > .ant-tabs-nav .ant-tabs-nav-list {
+    flex-wrap: wrap;
+    gap: 0 16px;
+    width: 100%;
+    transform: none !important;
+  }
+  .cell-settings-tabs > .ant-tabs-nav .ant-tabs-tab { margin-inline: 0; }
+  .cell-settings-tabs > .ant-tabs-nav .ant-tabs-nav-operations,
+  .cell-settings-tabs > .ant-tabs-nav .ant-tabs-ink-bar,
+  .cell-settings-tabs > .ant-tabs-nav .ant-tabs-nav-wrap::before,
+  .cell-settings-tabs > .ant-tabs-nav .ant-tabs-nav-wrap::after { display: none; }
+  .cell-settings-tabs > .ant-tabs-nav .ant-tabs-tab-active .ant-tabs-tab-btn::after {
+    position: absolute;
+    inset: auto 0 0;
+    height: 2px;
+    background: currentColor;
+    content: '';
+  }
   .compact-details-link { display: inline-flex; min-height: 44px; align-items: center; }
   .goal-search { width: 100%; margin-left: 0; }
   .goal-list-actions > .ant-space { width: 100%; }

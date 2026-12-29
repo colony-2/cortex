@@ -6,6 +6,10 @@
 - Keep custom pnpm stores outside the Cortex checkout. With a store inside it, Ask's nested pnpm install picked up the Cortex workspace instead of using the board's own lockfile.
 - Verify the new pin in a fresh checkout with an empty external store. Check that the frozen install leaves `pnpm-lock.yaml` unchanged and produces the board's `dist/index.js` and `dist/style.css`; pnpm can exit successfully with those exports missing if scripts are disabled. For a packaging-only change, compare the built board files against the previous pin before treating it as a UI change.
 
+## Verifying Go dependency pins
+
+- After changing Go dependency pins, run `GOWORK=off bash ../scripts/go.sh mod tidy -diff` from `server`, as the [verify suite](../.c2/recipes/hooks/build/verify-suite.yaml) does. Downloads and `go mod verify` can pass while obsolete checksums still fail the tidy gate.
+
 ## Testing review links and replies
 
 - React Markdown presents a URL-encoded `href`. In the relative document-link branch, decode once with `decodeURIComponent`, reject malformed or unsafe targets, and look up the resulting ID exactly. `+` is a literal plus at this stage. Let the review route encode the selected ID as a `document_id` query parameter. Exercise IDs with spaces, Unicode, and literal `+` or `%`, not just plain ASCII paths.
@@ -13,3 +17,19 @@
 - A receipt from a permissive browser stub proves transport, not native compatibility. Use the Draft 2020-12 response schemas included in the Adaptive5 review fixtures to validate the entire payload before returning a receipt. After reopening a review, verify that file sharing starts off. Select two files, deselect one, and wait for acceptance before asserting the exact settings sent: the deselected file's setting must be absent, not just unchecked in the UI.
 - For destination-specific drafts, leave text and a file selection unsent for one recipient, then send to another. After acceptance, check that the answered request disappears from Drafts and that neither the successor editor nor its accepted payload inherits the old text or file selection.
 - In browser tests for inline reviews, assert the exact title in the Thread message subject and the rendered document or prompt separately within the same message. The embedded reader does not repeat the title as a heading. For unchanged-refresh checks, compare the subject and reader positions before and after the refresh.
+
+## Testing cell secret authorization
+
+- Exercise inventory-only and edit-only callers against the real JobDB handler with fixture grants. A successful list must not imply write access, and a denied list must not prevent an authorized create-if-absent. `TestCellSecretOverridesSQLiteHTTP` covers both cases.
+- Send an otherwise authorized request with an `X-JobDB-Lease-Token` header and assert Cortex rejects it without contacting JobDB. Cortex's caller transport forwards `Authorization` but drops the lease header, so a JobDB-only test cannot verify this boundary.
+
+## Testing cell secret edits
+
+- Use a real clipboard paste in [browser tests](../web/app/tests-local/cell-secrets-http.spec.ts): a single-line password field can normalize line breaks before the change handler sees them. For a rejected paste, assert the draft is unchanged and pressing Enter sends no write. For an accepted paste, check the exact submitted value, including surrounding spaces and Unicode.
+- Valid UTF-8 can still contain a JSON escape for an unpaired surrogate. Go's `encoding/json` silently decodes it as U+FFFD. In `TestCellSecretOverridesSQLiteHTTP`, send raw JSON and check that rejection makes no upstream call and leaves storage unchanged. Verify that paired escapes, literal U+FFFD, and line breaks round-trip unchanged.
+- A full reload discards drafts even if in-app navigation is broken. Leave a draft open and switch cells without reloading. Check that a document marker survives, the inventory request targets the new cell, and a newly opened editor is blank.
+- A blank write-only input can accidentally submit an empty override. In the browser, leave the Add or Replace value untouched and check that Save is disabled, Enter sends no write, and the inventory and revision are unchanged. Separately verify that the API accepts and stores an explicitly submitted empty string.
+
+## Testing compact cell tab navigation
+
+- A tab can be locatable but not pointer-clickable when the row overflows. At a narrow viewport, navigate from the last tab to earlier tabs with ordinary clicks, not deep links or forced clicks. The [Admin browser test](../web/app/tests/admin.spec.ts) exercises Hook permissions → Config → Hook permissions → Secrets at 390 px and 1440 px.

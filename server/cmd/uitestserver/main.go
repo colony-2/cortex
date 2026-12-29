@@ -29,6 +29,7 @@ func main() {
 	var sqlite bool
 	var restartSource bool
 	cellConfig := flag.Bool("non-lease-cell-config", false, "serve the loopback-only non-lease cell Config browser fixture")
+	cellSecrets := flag.Bool("cell-secrets", false, "serve the loopback-only cell Secrets browser fixture")
 	retainedFixture := flag.String("retained-fixture-dir", "", "open the stopped previous-worker database in a disposable fixture directory")
 	flag.BoolVar(&restartSource, "restart-source", false, "seed restart-source scenarios in the disposable SQLite runtime")
 	flag.BoolVar(&jobdbOnly, "jobdb-only", false, "serve a test JobDB HTTP API for production integration tests")
@@ -38,8 +39,8 @@ func main() {
 	flag.StringVar(&cfg.DefaultTenantID, "tenant-id", cortexEnv("CORTEX_TENANT_ID", "1"), "default JobDB tenant ID")
 	flag.StringVar(&cors, "cors-origins", cortexEnv("CORTEX_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"), "comma-separated CORS origins")
 	flag.Parse()
-	if *cellConfig && (jobdbOnly || sqlite || restartSource || *retainedFixture != "") {
-		log.Fatal("--non-lease-cell-config runs its own disposable SQLite fixture")
+	if (*cellConfig && *cellSecrets) || ((*cellConfig || *cellSecrets) && (jobdbOnly || sqlite || restartSource || *retainedFixture != "")) {
+		log.Fatal("select one standalone cell settings fixture")
 	}
 	if restartSource && !sqlite {
 		log.Fatal("--restart-source requires --jobdb-only --sqlite")
@@ -53,8 +54,8 @@ func main() {
 	cfg.CORSOrigins = cortex.SplitCSV(cors)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if *cellConfig {
-		if err := serveCellConfigFixture(ctx, cfg); err != nil {
+	if *cellConfig || *cellSecrets {
+		if err := serveCellSettingsFixture(ctx, cfg, *cellSecrets); err != nil {
 			log.Fatal(err)
 		}
 		return

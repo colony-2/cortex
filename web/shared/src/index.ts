@@ -14,6 +14,7 @@ export * from './services/inputActivityService';
 export * from './services/reviewChangesService';
 export * from './contexts/InputActivityContext';
 export * from './admin';
+export * from './cellSecrets';
 
 export * from './buildInfo';
 

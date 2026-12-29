@@ -342,6 +342,18 @@ accepted by JobDB. The JobDB host must bind the verified caller's configuration
 actions to the project ID. Cortex forwards the credential to the configured
 JobDB origin without following redirects or retrying with service credentials.
 
+The cell’s **Secrets** tab lists only explicit overrides and never shows stored
+values. Add, replace, or remove an override without changing tenant Secrets or
+other cells. Removing an override returns the cell to normal secret resolution.
+JobDB independently authorizes inventory and edits for the project. The browser
+uses the ordinary Cortex API path: requests must arrive with a caller
+`Authorization` credential accepted by JobDB. The Cortex email cookie, Config
+permissions, and job lease credentials do not grant access. The panel does not
+collect or store authorization credentials.
+The masked browser editor requires a nonempty, single-line value for Add and
+Replace. It rejects multiline pastes instead of altering them. The cell override
+API still accepts intentional empty values and line breaks.
+
 Use **Job settings** in New Message to override ordinary JSON configuration for
 one job. Workers resolve the job value before the owning cell and then the
 tenant. Explicit `null` overrides an inherited value. Hook grants, Git default

@@ -66,6 +66,7 @@ type Server struct {
 	callerCells       jobdb.CellRuntime
 	callerSubmission  jobworkflow.Engine
 	secretAdmin       secretAdmin
+	callerCellSecrets jobdb.CellSecretAdmin
 	logger            *slog.Logger
 	started           time.Time
 }

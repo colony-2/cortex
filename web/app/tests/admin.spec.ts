@@ -101,6 +101,12 @@ for (const width of [390, 1440]) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   await page.getByRole('tab', { name: 'Config', exact: true }).click();
   await expect(page.getByText('configuration access forbidden', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Hook permissions', exact: true }).click();
+  const cellSecrets = page.getByRole('tab', { name: 'Secrets', exact: true });
+  await cellSecrets.click();
+  await expect(cellSecrets).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel', { name: 'Secrets', exact: true })).toContainText('You do not have permission to list cell secret overrides.');
+  await capture('cell-secrets-nav');
   await page.goto(`/project/${tenant}/admin?tab=git`);
   await page.getByRole('tab', { name: 'Git', exact: true }).click();
   await page.getByRole('button', { name: 'Add Git profile' }).click();
