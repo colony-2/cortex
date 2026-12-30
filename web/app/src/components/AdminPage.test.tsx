@@ -95,11 +95,52 @@ it('shows tenant, override and effective values and removes with the local revis
  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
  await waitFor(() => expect(updateAdmin).toHaveBeenCalledWith('other tenant', 'configs', { name: 'model', operation: 'remove', revision: 'local1' }, 'cell-1'));
 });
+it('shows stored tenant names without mixing in references or showing a warning', async () => {
+ vi.mocked(getAdmin).mockResolvedValue({ ...snapshot, secretNames: ['unreferenced'] });
+ render(<MemoryRouter><AdminPanel projectId="tenant" kind="secrets" /></MemoryRouter>);
+ await screen.findByText('unreferenced');
+ expect(getAdmin).toHaveBeenCalledWith('tenant', undefined, 'secrets');
+ expect(screen.queryByText('token', { exact: true })).not.toBeInTheDocument();
+ expect(screen.queryByText('Could not list stored tenant secrets')).not.toBeInTheDocument();
+});
+it('keeps JobDB names outside the Cortex write format visible without row actions', async () => {
+ vi.mocked(getAdmin).mockResolvedValue({ ...snapshot, secretNames: ['bot.token', 'bot_token'] });
+ render(<MemoryRouter><AdminPanel projectId="tenant" kind="secrets" /></MemoryRouter>);
+ expect(await screen.findByText('bot.token', { exact: true })).toBeVisible();
+ expect(screen.getByText('Read-only: Cortex cannot change secrets with this name.')).toBeVisible();
+ expect(screen.getByText('bot_token', { exact: true })).toBeVisible();
+ expect(screen.getByRole('button', { name: 'Remove', exact: true })).toBeEnabled();
+ fireEvent.click(screen.getByRole('button', { name: 'Replace value', exact: true }));
+ expect(within(screen.getByRole('dialog')).getByLabelText('Name')).toHaveValue('bot_token');
+ expect(updateAdmin).not.toHaveBeenCalled();
+});
+it('distinguishes whitespace-only and space-padded names from an ordinary name', async () => {
+ vi.mocked(getAdmin).mockResolvedValue({ ...snapshot, secretNames: [' ', ' release_token ', 'release_token'] });
+ render(<MemoryRouter><AdminPanel projectId="tenant" kind="secrets" /></MemoryRouter>);
+ const exact = { exact: true, normalizer: (text: string) => text };
+ expect(await screen.findByText('" "', exact)).toBeVisible();
+ expect(screen.getByText('" release_token "', exact)).toBeVisible();
+ expect(screen.getByText('release_token', exact)).toBeVisible();
+ expect(screen.getAllByText('Read-only: Cortex cannot change secrets with this name.')).toHaveLength(2);
+ fireEvent.click(screen.getByRole('button', { name: 'Replace value', exact: true }));
+ expect(within(screen.getByRole('dialog')).getByLabelText('Name')).toHaveValue('release_token');
+});
+it('warns only after an unavailable inventory and clears the warning after a successful empty refresh', async () => {
+ render(<MemoryRouter><AdminPanel projectId="tenant" kind="secrets" /></MemoryRouter>);
+ expect(screen.queryByText('Could not list stored tenant secrets')).not.toBeInTheDocument();
+ await screen.findByText('Could not list stored tenant secrets');
+ expect(screen.getByText('token', { exact: true })).toBeVisible();
+ vi.mocked(getAdmin).mockResolvedValue({ ...snapshot, secretNames: [] });
+ fireEvent.click(screen.getByRole('button', { name: 'Refresh', exact: true }));
+ await screen.findByText('No stored tenant secrets');
+ expect(screen.queryByText('token', { exact: true })).not.toBeInTheDocument();
+ expect(screen.queryByText('Could not list stored tenant secrets')).not.toBeInTheDocument();
+});
 it('never fetches existing secret values, masks replacements and discards failed drafts', async () => {
  vi.mocked(updateAdmin).mockRejectedValue(new Error('Secret update failed.'));
  render(<MemoryRouter><AdminPanel projectId="tenant" kind="secrets" /></MemoryRouter>);
  await screen.findByText('token');
- expect(screen.getByText(/not an inventory or proof/)).toBeVisible();
+ expect(screen.getByText(/A reference is not proof that a secret exists/)).toBeVisible();
  fireEvent.click(screen.getByRole('button', { name: 'Replace value' }));
  const input = screen.getByLabelText('New secret value');
  expect(input).toHaveAttribute('type', 'password');

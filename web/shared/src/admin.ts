@@ -10,6 +10,7 @@ export interface AdminSnapshot {
   configs: AdminEntry[];
   git: AdminEntry[];
   secretReferences: string[];
+  secretNames?: string[];
   secretWrites: boolean;
   repository?: string;
 }

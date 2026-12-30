@@ -7,11 +7,17 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/colony-2/c2j/pkg/gitprofile"
 	"github.com/colony-2/colony2/server/internal/testjobdb"
 	"github.com/colony-2/jobdb/pkg/jobdb"
+	"github.com/colony-2/jobdb/pkg/jobdb/runtime/remote"
+	"github.com/colony-2/jobdb/pkg/jobdb/runtime/sqlite"
+	"github.com/stretchr/testify/require"
 )
 
 func adminRequest(t *testing.T, server *httptest.Server, path string, body any, want int) string {
@@ -143,12 +149,104 @@ func TestAdminSecretsNeverReturned(t *testing.T) {
 	}
 	adminRequest(t, ts, base+"/secrets", map[string]any{"name": "token", "operation": "set", "value": nil}, 400)
 }
+func TestTenantSecretInventorySnapshot(t *testing.T) {
+	ctx := testjobdb.Context(t.Context())
+	store, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "jobdb.sqlite"), Projects: testjobdb.Projects("project", "empty")})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
+	require.NoError(t, store.SetDevSecret(ctx, "project", "unreferenced", "value-canary"))
+	setConfig := func(project, name, value string) {
+		t.Helper()
+		_, err := store.SetTenantConfigurationValue(testjobdb.HookAdminContext(ctx, project), jobdb.SetTenantConfigurationValueRequest{TenantID: project, Name: name, Value: json.RawMessage(value)})
+		require.NoError(t, err)
+	}
+	setConfig("project", "git-profile-ro", `true`)
+	setConfig("project", gitprofile.ProfilePrefix+"read", `{"version":1,"entries":[{"url":"https://example.test/","username":"git","secret_ref":"referenced"}]}`)
+	setConfig("empty", gitprofile.ProfilePrefix+"bad", `true`)
+	nativeDev, nativeRemote := remote.NewDevelopmentServer(store), remote.NewServer(store)
+	for _, testcase := range []struct {
+		name       string
+		project    string
+		panel      string
+		lease      bool
+		generic    bool
+		wantCalled bool
+		wantNames  string
+		wantRefs   string
+		wantError  string
+	}{
+		{name: "stored name by default", project: "project", panel: "secrets", wantCalled: true, wantNames: `["unreferenced"]`},
+		{name: "empty store", project: "empty", panel: "secrets", wantCalled: true, wantNames: `[]`},
+		{name: "route disabled upstream", project: "project", panel: "secrets", generic: true, wantCalled: true, wantRefs: `["referenced"]`},
+		{name: "malformed profile skipped in fallback", project: "empty", panel: "secrets", generic: true, wantCalled: true},
+		{name: "lease not accepted", project: "project", panel: "secrets", lease: true, wantRefs: `["referenced"]`},
+		{name: "Git rejects malformed selector", project: "project", panel: "git", wantError: "stored Git profile default is invalid"},
+		{name: "Git rejects malformed profile", project: "empty", panel: "git", wantError: "stored Git profile is invalid"},
+	} {
+		t.Run(testcase.name, func(t *testing.T) {
+			var called atomic.Bool
+			upstream := httptest.NewServer(testjobdb.Handler(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if strings.HasPrefix(request.URL.Path, "/dev/v1/") {
+					called.Store(true)
+					if request.Method != http.MethodGet || request.URL.Path != "/dev/v1/tenants/"+testcase.project+"/secrets/list" || request.Header.Get("Authorization") != "" {
+						t.Error("unexpected inventory request")
+					}
+				}
+				if testcase.generic {
+					nativeRemote.ServeHTTP(writer, request)
+				} else {
+					nativeDev.ServeHTTP(writer, request)
+				}
+			})))
+			t.Cleanup(upstream.Close)
+			srv, err := NewRemoteServer(Config{WorkingDir: writeC2JConfig(t), JobDBURL: upstream.URL})
+			require.NoError(t, err)
+			request := httptest.NewRequest(http.MethodGet, "/api/projects/"+testcase.project+"/admin?panel="+testcase.panel, nil)
+			if testcase.lease {
+				request.Header.Set("X-JobDB-Lease-Token", "lease")
+			}
+			response := httptest.NewRecorder()
+			srv.ServeHTTP(response, request)
+			require.Equal(t, testcase.wantCalled, called.Load())
+			if testcase.wantError != "" {
+				require.Equal(t, http.StatusUnprocessableEntity, response.Code)
+				require.Contains(t, response.Body.String(), testcase.wantError)
+				return
+			}
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+			require.NotContains(t, response.Body.String(), "value-canary")
+			var snapshot map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &snapshot))
+			wantRefs := testcase.wantRefs
+			if wantRefs == "" {
+				wantRefs = `[]`
+			}
+			require.Equal(t, wantRefs, string(snapshot["secretReferences"]))
+			require.Equal(t, testcase.wantNames, string(snapshot["secretNames"]))
+		})
+	}
+}
+
+func TestTenantSecretInventoryRejectsUnsafeResponses(t *testing.T) {
+	for _, body := range []string{`null`, `{"names":["sensitive"]}`, `[""]`, `["z","a"]`, `["repeat","repeat"]`} {
+		upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(writer, body)
+		}))
+		admin := remoteSecretAdmin{base: upstream.URL, client: upstream.Client()}
+		names, err := admin.ListDevSecretNames(t.Context(), "project")
+		upstream.Close()
+		require.ErrorContains(t, err, "invalid secret inventory response")
+		require.Nil(t, names)
+	}
+}
+
 func TestRemoteSecretAdminDoesNotFollowRedirect(t *testing.T) {
 	reached := false
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = true }))
 	defer target.Close()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/dev/v1/tenants/tenant/secrets/set" {
+		if r.URL.Path != "/dev/v1/tenants/tenant/secrets/set" && r.URL.Path != "/dev/v1/tenants/tenant/secrets/list" {
 			t.Errorf("unexpected path %s", r.URL.Path)
 		}
 		http.Redirect(w, r, target.URL, 307)
@@ -157,6 +255,9 @@ func TestRemoteSecretAdminDoesNotFollowRedirect(t *testing.T) {
 	admin := remoteSecretAdmin{base: upstream.URL, client: upstream.Client()}
 	if admin.SetDevSecret(context.Background(), "tenant", "token", "private-value") == nil || reached {
 		t.Fatal("secret followed redirect")
+	}
+	if _, err := admin.ListDevSecretNames(t.Context(), "tenant"); err == nil || reached {
+		t.Fatal("secret inventory followed redirect")
 	}
 }
 

@@ -70,7 +70,9 @@ func NewRemoteServer(cfg Config) (*Server, error) {
 		server.cellConfiguration = callerRuntime
 		server.cellDefaults = callerRuntime
 		server.callerCellSecrets = callerRuntime
-		server.secretAdmin = &remoteSecretAdmin{base: strings.TrimRight(cfg.JobDBURL, "/"), client: client}
+		secretAdmin := &remoteSecretAdmin{base: strings.TrimRight(cfg.JobDBURL, "/"), client: client}
+		server.secretAdmin = secretAdmin
+		server.tenantSecretNames = secretAdmin.ListDevSecretNames
 	}
 	return server, err
 }

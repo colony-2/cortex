@@ -27,6 +27,11 @@
 - Exercise inventory-only and edit-only callers against the real JobDB handler with fixture grants. A successful list must not imply write access, and a denied list must not prevent an authorized create-if-absent. `TestCellSecretOverridesSQLiteHTTP` covers both cases.
 - Send an otherwise authorized request with an `X-JobDB-Lease-Token` header and assert Cortex rejects it without contacting JobDB. Cortex's caller transport forwards `Authorization` but drops the lease header, so a JobDB-only test cannot verify this boundary.
 
+## Testing tenant secret inventory
+
+- Test a stored name with no hook or Git reference, an empty store, and a server without the list route. `TestTenantSecretInventorySnapshot` uses the actual SQLite development and generic JobDB handlers to distinguish those cases. An empty inventory returns `secretNames: []` and must suppress both the warning and fallback references; an unavailable inventory omits `secretNames`.
+- To verify successful listing with the default startup command, run the built Cortex against JobDB's loopback SQLite development listener. The production Admin Playwright fixture uses the generic JobDB handler, so it exercises fallback, not successful tenant listing.
+
 ## Testing cell secret edits
 
 - Use a real clipboard paste in [browser tests](../web/app/tests-local/cell-secrets-http.spec.ts): a single-line password field can normalize line breaks before the change handler sees them. For a rejected paste, assert the draft is unchanged and pressing Enter sends no write. For an accepted paste, check the exact submitted value, including surrounding spaces and Unicode.
@@ -37,3 +42,7 @@
 ## Testing compact cell tab navigation
 
 - A tab can be locatable but not pointer-clickable when the row overflows. At a narrow viewport, navigate from the last tab to earlier tabs with ordinary clicks, not deep links or forced clicks. The [Admin browser test](../web/app/tests/admin.spec.ts) exercises Hook permissions → Config → Hook permissions → Secrets at 390 px and 1440 px.
+
+## Testing responsive layout after native zoom
+
+- Wait for the control in the new layout before choosing how to interact. Chromium can report the zoomed viewport before Cortex renders compact navigation. In the [composer zoom test](../web/app/tests/new-goal-composer.spec.ts), wait for **Open navigation** before opening the composer; a one-time visibility check can skip the drawer and leave **New message** hidden.

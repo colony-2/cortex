@@ -66,6 +66,7 @@ type Server struct {
 	callerSubmission  jobworkflow.Engine
 	secretAdmin       secretAdmin
 	callerCellSecrets jobdb.CellSecretAdmin
+	tenantSecretNames func(context.Context, string) ([]string, error)
 	logger            *slog.Logger
 	started           time.Time
 }

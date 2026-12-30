@@ -350,6 +350,8 @@ The masked browser editor requires a nonempty, single-line value for Add and
 Replace. It rejects multiline pastes instead of altering them. The cell override
 API still accepts intentional empty values and line breaks.
 
+For tenant **Admin → Secrets**, see [tenant secret listing](docs/Cortex-Admin.md#tenant-secret-listing).
+
 Use **Job settings** in New Message to override ordinary JSON configuration for
 one job. Workers resolve the job value before the owning cell and then the
 tenant. Explicit `null` overrides an inherited value. Hook grants, Git default

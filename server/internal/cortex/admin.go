@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/colony-2/c2j/pkg/gitprofile"
 	"github.com/colony-2/c2j/pkg/hookpolicy"
@@ -34,6 +36,7 @@ type adminSnapshot struct {
 	Configs          []adminEntry `json:"configs"`
 	Git              []adminEntry `json:"git"`
 	SecretReferences []string     `json:"secretReferences"`
+	SecretNames      *[]string    `json:"secretNames,omitempty"`
 	SecretWrites     bool         `json:"secretWrites"`
 	Repository       string       `json:"repository,omitempty"`
 }
@@ -47,6 +50,10 @@ func (s *Server) handleAdminRead(w http.ResponseWriter, r *http.Request) {
 	}
 	if panel == "hooks" || r.URL.Query().Get("cellId") != "" {
 		s.readHooks(w, r)
+		return
+	}
+	if panel == "secrets" {
+		s.readTenantSecrets(w, r)
 		return
 	}
 	if s.configuration == nil {
@@ -76,11 +83,7 @@ func (s *Server) handleAdminRead(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			out.Git = append(out.Git, adminEntry{Name: strings.TrimPrefix(name, gitprofile.ProfilePrefix), Value: profile, Source: "tenant"})
-			for _, entry := range profile.Entries {
-				if entry.SecretRef != "" {
-					refs[entry.SecretRef] = true
-				}
-			}
+			addGitSecretReferences(refs, profile)
 		case gitDefaultSelector(name):
 			if err := validateGitDefault(raw); err != nil {
 				writeHTTPError(w, 422, errors.New("stored Git profile default is invalid"))
@@ -101,10 +104,51 @@ func (s *Server) handleAdminRead(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
+func (s *Server) readTenantSecrets(w http.ResponseWriter, r *http.Request) {
+	project := s.tenantID(r)
+	out := adminSnapshot{Hooks: []adminEntry{}, Configs: []adminEntry{}, Git: []adminEntry{}, SecretReferences: []string{}, SecretWrites: s.secretAdmin != nil}
+	if s.tenantSecretNames != nil && len(r.Header.Values("X-JobDB-Lease-Token")) == 0 {
+		if names, err := s.tenantSecretNames(r.Context(), project); err == nil {
+			out.SecretNames = &names
+			writeJSON(w, http.StatusOK, out)
+			return
+		}
+	}
+	if s.configuration != nil {
+		if snapshot, err := s.configuration.GetTenantConfiguration(r.Context(), project); err == nil {
+			out.Revision = snapshot.Revision
+			refs := map[string]bool{}
+			view := hookpolicy.PolicyView{Tenant: hookpolicy.PolicySnapshot{TenantID: project, Revision: snapshot.Revision, Value: snapshot.Values[hookpolicy.TenantKey]}}
+			if entries, err := view.Entries(""); err == nil {
+				for _, entry := range entries {
+					addHookSecretReferences(refs, entry.Effective)
+				}
+			}
+			for name, raw := range snapshot.Values {
+				if strings.HasPrefix(name, gitprofile.ProfilePrefix) {
+					if profile, err := gitprofile.Decode(raw, false); err == nil {
+						addGitSecretReferences(refs, profile)
+					}
+				}
+			}
+			out.SecretReferences = sortedHookSecretReferences(refs)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func addHookSecretReferences(refs map[string]bool, entry hookpolicy.Entry) {
 	if entry.Perms.JobDB != nil {
 		for _, name := range entry.Perms.JobDB.Secrets.Resolve {
 			refs[name] = true
+		}
+	}
+}
+
+func addGitSecretReferences(refs map[string]bool, profile gitprofile.Profile) {
+	for _, entry := range profile.Entries {
+		if entry.SecretRef != "" {
+			refs[entry.SecretRef] = true
 		}
 	}
 }
@@ -252,11 +296,39 @@ func (s *Server) writeSecret(w http.ResponseWriter, r *http.Request, req adminMu
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// JobDB publishes this write-only API, but its public remote Go runtime does
-// not yet provide a client for it. Do not follow redirects or read error bodies.
+// remoteSecretAdmin uses JobDB's development API, not the portable runtime.
 type remoteSecretAdmin struct {
 	base   string
 	client *http.Client
+}
+
+func (a *remoteSecretAdmin) ListDevSecretNames(ctx context.Context, tenant string) ([]string, error) {
+	limits := (jobdb.SecretLimits{}).WithDefaults()
+	ctx, cancel := context.WithTimeout(ctx, limits.LookupTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, a.base+"/dev/v1/tenants/"+url.PathEscape(tenant)+"/secrets/list", nil)
+	if err != nil {
+		return nil, errors.New("invalid secret inventory request")
+	}
+	response, err := a.do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("secret inventory HTTP %d", response.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, limits.MaxResponseBytes+1))
+	var names []string
+	if err != nil || int64(len(raw)) > limits.MaxResponseBytes || !utf8.Valid(raw) || json.Unmarshal(raw, &names) != nil || names == nil {
+		return nil, errors.New("invalid secret inventory response")
+	}
+	for index, name := range names {
+		if name == "" || (index > 0 && names[index-1] >= name) {
+			return nil, errors.New("invalid secret inventory response")
+		}
+	}
+	return names, nil
 }
 
 func (a *remoteSecretAdmin) SetDevSecret(ctx context.Context, tenant, name, value string) error {
@@ -272,15 +344,23 @@ func (a *remoteSecretAdmin) write(ctx context.Context, tenant, op string, body m
 		return errors.New("invalid secret request")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := *a.client
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	response, err := client.Do(req)
+	response, err := a.do(req)
 	if err != nil {
-		return errors.New("secret administration unavailable")
+		return err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("secret administration HTTP %d", response.StatusCode)
 	}
 	return nil
+}
+
+func (a *remoteSecretAdmin) do(request *http.Request) (*http.Response, error) {
+	client := *a.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, errors.New("secret administration unavailable")
+	}
+	return response, nil
 }

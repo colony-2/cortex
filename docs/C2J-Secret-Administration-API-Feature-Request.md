@@ -1,13 +1,17 @@
 # Secret administration APIs for Cortex
 
-Baseline: c2j `0252e9b3c1da`, JobDB `v0.0.71`.
+Historical proposal. Baseline: c2j `0252e9b3c1da`, JobDB `v0.0.71`.
 
-Cortex now has an Admin page for tenant hook policies, configuration, Git
+For current behavior, see [Cortex administration](Cortex-Admin.md). Cortex now
+supports listing of tenant development-store names and authorized listing
+of explicit cell overrides. Neither is a portable inventory of external providers.
+
+At the time of this request, Cortex had an Admin page for tenant hook policies, configuration, Git
 profiles, and secrets. Cell pages expose the existing repository-bound hook
 policy overrides and read-only views of tenant settings. This request does not
 propose additional cell-scoped settings or authentication work.
 
-## Existing capabilities
+## Capabilities at the time of the request
 
 - `jobdb.ConfigurationAdmin` provides coherent reads and revision-checked writes.
 - c2j's public `hookpolicy` package validates, selects and edits tenant/cell hook
@@ -39,10 +43,10 @@ propose additional cell-scoped settings or authentication work.
    accept expected versions to avoid overwriting or deleting a concurrent update.
    Report unsupported conditional writes explicitly for other providers.
 
-## Current Cortex behavior and acceptance criteria
+## Baseline Cortex behavior and proposed acceptance criteria
 
-Cortex shows names referenced by effective hook policies and Git profiles,
-explicitly labeled as references rather than stored-secret inventory. It accepts
+Cortex showed names referenced by effective hook policies and Git profiles,
+explicitly labeled as references rather than stored-secret inventory. It accepted
 new/replacement values and removes known names using the existing writable-store
 API. Password inputs have no reveal control, values are never fetched, drafts
 are discarded after submission, and provider error bodies are never forwarded.

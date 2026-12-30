@@ -10,6 +10,7 @@ import type { GitProfile, HookPolicy } from './admin/models';
 
 const labels: Record<AdminKind, string> = { hooks: 'Hook permissions', configs: 'Configs', git: 'Git', secrets: 'Secrets' };
 const kinds = Object.keys(labels) as AdminKind[];
+const writableTenantSecretName = /^[A-Za-z_][A-Za-z0-9_-]{0,255}$/;
 
 
 export default function AdminPage({ projectId }: { projectId: string }) {
@@ -46,7 +47,7 @@ function ScopedAdminPanel({ projectId, cellId, kind }: { projectId: string; cell
   useEffect(() => {
     let current = true;
     setError(undefined); setData(undefined);
-    getAdmin(projectId, cellId, hooks || layered ? kind : undefined).then(value => { if (current) setData(value); }).catch(reason => { if (current) setError(reason.message); });
+    getAdmin(projectId, cellId, hooks || layered || kind === 'secrets' ? kind : undefined).then(value => { if (current) setData(value); }).catch(reason => { if (current) setError(reason.message); });
     return () => { current = false; };
   }, [projectId, cellId, kind, hooks, layered, reload]);
   const refresh = () => { setEditor(undefined); setPending(undefined); setData(undefined); setError(undefined); setSuccess(undefined); setReload(value => value + 1); };
@@ -73,7 +74,8 @@ function ScopedAdminPanel({ projectId, cellId, kind }: { projectId: string; cell
   };
   const profiles = data?.git.filter(entry => !entry.selector) ?? [];
   const defaults = ['git-profile-ro', 'git-profile-rw'].map(name => data?.git.find(entry => entry.selector && entry.name === name) ?? { name, selector: true });
-  const entries: AdminEntry[] = data ? kind === 'secrets' ? data.secretReferences.map(name => ({ name })) : kind === 'git' ? [...defaults, ...profiles] : data[kind] : [];
+  const secretNames = data?.secretNames;
+  const entries: AdminEntry[] = data ? kind === 'secrets' ? (secretNames ?? data.secretReferences).map(name => ({ name })) : kind === 'git' ? [...defaults, ...profiles] : data[kind] : [];
   const openEditor = (entry?: AdminEntry) => setEditor({
     entry: hooks && cellId && entry ? { ...entry, value: entry.local } : entry,
     revision: data?.revision,
@@ -88,7 +90,8 @@ function ScopedAdminPanel({ projectId, cellId, kind }: { projectId: string; cell
       : 'Manage saved tenant defaults. Open a cell to edit its separate cell-ID overrides.'}</Typography.Paragraph>}
     {kind === 'configs' && <Typography.Paragraph type="secondary">Named JSON values available to recipes. Keep credentials in Secrets.{layered ? ' Cell overrides replace the entire tenant value.' : ''}</Typography.Paragraph>}
     {kind === 'git' && <Typography.Paragraph type="secondary">Git profiles route repository URLs and reference secrets by name. With no selection, profiles named read and write are used if present. Disabling the default also disables that fallback.</Typography.Paragraph>}
-    {kind === 'secrets' && <Alert type="info" showIcon message="Secret values are never displayed" description="JobDB cannot list stored secrets yet. The names below are references from hook permissions and Git profiles, not an inventory or proof that a secret exists. Add or replace a value by name in JobDB’s writable secret store; external providers are managed separately." />}
+    {kind === 'secrets' && <Typography.Paragraph type="secondary">Secret values are never displayed. External providers are managed separately.</Typography.Paragraph>}
+    {kind === 'secrets' && data && !secretNames && <Alert type="warning" showIcon message="Could not list stored tenant secrets" description="Only references from hook permissions and Git profiles are shown. A reference is not proof that a secret exists." />}
     {success && <Alert type="success" message={success} showIcon />}
     {error && <Alert type="error" message={error} showIcon action={<Button onClick={refresh}>Refresh settings</Button>} />}
     {!data && !error && <Spin />}
@@ -99,8 +102,10 @@ function ScopedAdminPanel({ projectId, cellId, kind }: { projectId: string; cell
         {kind === 'secrets' && <Button disabled={!data.secretWrites} onClick={() => setPending({ name: '', operation: 'remove' })}>Remove secret by name</Button>}
       </Space>
       {kind === 'secrets' && !data.secretWrites && <Alert type="info" message="Secret writes are unavailable on this connection." />}
-      {entries.length === 0 ? <Empty description={kind === 'secrets' ? 'No referenced secret names' : 'No settings configured'} /> : entries.map(entry => <div key={`${entry.selector ? 'default' : 'entry'}:${entry.name}`} role={hooks ? 'region' : undefined} aria-label={hooks ? entry.name : undefined} style={{ border: '1px solid #d9d9d9', borderRadius: 8, padding: 16, minWidth: 0 }}>
-        <Space wrap><Typography.Text strong style={{ overflowWrap: 'anywhere' }}>{entry.selector ? (entry.name === 'git-profile-ro' ? 'Read-only default' : 'Read-write default') : entry.name}</Typography.Text>
+      {entries.length === 0 ? <Empty description={kind === 'secrets' ? (secretNames ? 'No stored tenant secrets' : 'No referenced secret names') : 'No settings configured'} /> : entries.map(entry => <div key={`${entry.selector ? 'default' : 'entry'}:${entry.name}`} role={hooks ? 'region' : undefined} aria-label={hooks ? entry.name : undefined} style={{ border: '1px solid #d9d9d9', borderRadius: 8, padding: 16, minWidth: 0 }}>
+        <Space wrap><Typography.Text strong style={{ overflowWrap: 'anywhere', whiteSpace: kind === 'secrets' ? 'break-spaces' : undefined }}>
+          {entry.selector ? (entry.name === 'git-profile-ro' ? 'Read-only default' : 'Read-write default') : kind === 'secrets' && /[\s"]/.test(entry.name) ? JSON.stringify(entry.name) : entry.name}
+        </Typography.Text>
           {!hooks && entry.source && <Tag>{entry.source === 'cell' ? 'Cell override' : cellId ? 'Inherited' : 'Tenant'}</Tag>}
         </Space>
         {hooks && <HookLayers entry={entry} cell={!!cellId} />}
@@ -111,11 +116,15 @@ function ScopedAdminPanel({ projectId, cellId, kind }: { projectId: string; cell
             </div>)}
         </div>}
         {!layered && (kind === 'git' || kind === 'configs') && <SettingValue kind={kind} selector={entry.selector} value={entry.value} fallback={defaultFallback(entry, profiles)} />}
-        <Space wrap style={{ marginTop: 8 }}>
-          <Button disabled={kind === 'secrets' && !data.secretWrites} onClick={() => openEditor(entry)}>{entry.selector ? 'Change default' : kind === 'secrets' ? 'Replace value' : (layered || hooks && cellId) && entry.source !== 'cell' ? 'Set override' : 'Edit'}</Button>
-          {hooks && <Button onClick={() => confirm(entry, 'clear')}>Clear permissions</Button>}
-          {(!cellId || entry.source === 'cell') && (!entry.selector || entry.source) && <Button danger disabled={kind === 'secrets' && !data.secretWrites} onClick={() => confirm(entry, hooks && cellId ? 'inherit' : 'remove')}>{cellId ? hooks ? 'Inherit' : 'Use tenant default' : 'Remove'}</Button>}
-        </Space>
+        {kind === 'secrets' && !writableTenantSecretName.test(entry.name) ? (
+          <Typography.Paragraph type="secondary" style={{ margin: '8px 0 0' }}>Read-only: Cortex cannot change secrets with this name.</Typography.Paragraph>
+        ) : (
+          <Space wrap style={{ marginTop: 8 }}>
+            <Button disabled={kind === 'secrets' && !data.secretWrites} onClick={() => openEditor(entry)}>{entry.selector ? 'Change default' : kind === 'secrets' ? 'Replace value' : (layered || hooks && cellId) && entry.source !== 'cell' ? 'Set override' : 'Edit'}</Button>
+            {hooks && <Button onClick={() => confirm(entry, 'clear')}>Clear permissions</Button>}
+            {(!cellId || entry.source === 'cell') && (!entry.selector || entry.source) && <Button danger disabled={kind === 'secrets' && !data.secretWrites} onClick={() => confirm(entry, hooks && cellId ? 'inherit' : 'remove')}>{cellId ? hooks ? 'Inherit' : 'Use tenant default' : 'Remove'}</Button>}
+          </Space>
+        )}
       </div>)}
     </>}
     {editor && <AdminEditor kind={kind} entry={editor.entry} cell={!!cellId} onClose={() => setEditor(undefined)} onSave={async input => {

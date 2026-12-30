@@ -366,9 +366,14 @@ func TestAdminHookEditorCLIInterop(t *testing.T) {
 			var snapshot adminSnapshot
 			require.NoError(t, json.Unmarshal(res.Body.Bytes(), &snapshot))
 			require.Equal(t, revision, snapshot.Revision)
-			require.ElementsMatch(t, []adminEntry{{Name: "ordinary", Value: float64(42), Source: "tenant"}, {Name: "competing", Value: true, Source: "tenant"}}, snapshot.Configs)
-			require.Len(t, snapshot.Git, 1)
-			require.Equal(t, "read", snapshot.Git[0].Name)
+			if query == "?panel=secrets" {
+				require.Empty(t, snapshot.Configs)
+				require.Empty(t, snapshot.Git)
+			} else {
+				require.ElementsMatch(t, []adminEntry{{Name: "ordinary", Value: float64(42), Source: "tenant"}, {Name: "competing", Value: true, Source: "tenant"}}, snapshot.Configs)
+				require.Len(t, snapshot.Git, 1)
+				require.Equal(t, "read", snapshot.Git[0].Name)
+			}
 			require.Equal(t, []string{"git_token"}, snapshot.SecretReferences)
 			require.True(t, snapshot.SecretWrites)
 			require.Empty(t, snapshot.Hooks)

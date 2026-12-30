@@ -129,7 +129,8 @@ for (const width of [390, 1440]) {
   await page.getByRole('tab', { name: 'Secrets', exact: true }).click();
   await expect(page.getByText('git_token', { exact: true })).toBeVisible();
   await expect(page.getByText('token', { exact: true })).toBeVisible();
-  await expect(page.getByText(/not an inventory or proof/)).toBeVisible();
+  await expect(page.getByText('Could not list stored tenant secrets', { exact: true })).toBeVisible();
+  await expect(page.getByText(/A reference is not proof that a secret exists\./)).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   const snap = await (await request.get(`/api/projects/${tenant}/admin`)).json();
   expect(snap.configs).toEqual([{ name: 'model', value: 'updated', source: 'tenant' }]);
@@ -178,7 +179,7 @@ for (const width of [390, 1440]) {
    await expect(page.getByText('read', { exact: true })).toBeVisible();
    await page.getByRole('tab', { name: 'Secrets', exact: true }).click();
    await expect(page.getByText('git_token', { exact: true })).toBeVisible();
-   await expect(page.getByText('Secret values are never displayed', { exact: true })).toBeVisible();
+   await expect(page.getByText('Could not list stored tenant secrets', { exact: true })).toBeVisible();
    await expect(invalidPolicy).toHaveCount(0);
    await capture('tenant-secrets-with-invalid-hook-policy');
   }

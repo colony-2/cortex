@@ -741,8 +741,8 @@ test.describe('RC-09 native desktop zoom', () => {
   test('200% zoom preserves the draft, editor focus and reachable controls', async ({ page }, testInfo) => {
     await page.goto('/project/composer/jobs');
     await setNativeZoom(page, 2);
-    await openCompose(page);
-    const dialog = page.getByRole('region', { name: 'New message' });
+    await expect(page.getByRole('button', { name: 'Open navigation', exact: true })).toBeVisible();
+    const dialog = await openCompose(page);
     const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
     const text = 'A substantial prompt\n'.repeat(35);
     await prompt.fill(text);
