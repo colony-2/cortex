@@ -22,7 +22,7 @@ export default function CellPage({ projectId, cellId }: { projectId: string; cel
   return <div className="app-page" style={{ padding: 24 }}><Space direction="vertical" size="large" style={{ width: '100%' }}>
     <Link to={`/project/${encodeURIComponent(projectId)}/cells`}>Back to Cells</Link>
     {error ? <Alert type="error" showIcon message={error} action={<Button onClick={() => setRevision(value => value + 1)}>Retry cell</Button>} /> : !cell ? <Spin /> : <>
-      <Typography.Title level={3}>{cell.name}  <Tag>{cell.state}</Tag></Typography.Title>
+      <Typography.Title level={3}>{cell.name}  <Tag>{cell.state === 'RETIRED' ? 'Archived' : 'Active'}</Tag></Typography.Title>
       <Space wrap><Link className="compact-touch-link" to={cellInboxPath(projectId, cell.id)}>Jobs for this cell</Link>
         <Button onClick={() => setRevision(value => value + 1)}>Refresh</Button></Space>
       <Tabs className="cell-settings-tabs" activeKey={['overview', 'hooks', 'configs', 'git', 'secrets'].includes(tab) ? tab : 'overview'} onChange={value => setSearch(previous => { const next = new URLSearchParams(previous); next.set('tab', value); return next; })} destroyOnHidden items={[

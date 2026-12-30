@@ -36,7 +36,10 @@ func (s *Server) handleListCells(w http.ResponseWriter, r *http.Request) {
 		cells.Cells = []jobdb.Cell{}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, cells)
+	writeJSON(w, http.StatusOK, struct {
+		jobdb.ListCellsResponse
+		LifecycleSupport string `json:"lifecycleSupport"`
+	}{cells, s.cellLifecycleSupport()})
 }
 
 func (s *Server) handleGetCell(w http.ResponseWriter, r *http.Request) {

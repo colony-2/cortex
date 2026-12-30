@@ -176,7 +176,7 @@ If submission fails, the cell remains registered. JobDB assigns the job ID.
 
 ## Cells and creation
 
-The Cells page lists the registry with active/retired/all filters,
+The Cells page lists active cells by default, with **Archived** and **All states** filters,
 exact-name/alias lookup, and pagination. **Create cell** requires a name and
 repository, with optional description and JSON metadata. It registers a cell
 without submitting work; creating or publishing its Git repository is separate.
@@ -185,10 +185,48 @@ JobDB. Local filesystem paths cannot serve as cell identity.
 
 A cell's detail page shows its current name, repository, state, aliases and metadata.
 **Goals for this cell** opens the goals list filtered by its stable ID;
-**New goal in this cell** preselects it for submission. Retired cells remain
+**New goal in this cell** preselects it for submission. Archived cells remain
 inspectable but cannot receive new jobs. `root` is an ordinary cell name with no
 special designation or creation restrictions.
-Cell editing and retirement UI are deferred.
+
+**Archive** and **Unarchive** ask for confirmation and act on the selected
+cell's displayed revision. Unarchive restores the same cell ID. Archived cells
+are omitted from the sidebar and New Message but remain readable by direct link
+and in job history. A busy cell cannot be archived. If a write outcome is
+unclear, refresh and inspect the current state before confirming another write.
+
+### Deploying Archive and Unarchive
+
+The actions are shown by default. Cortex enables them when the configured
+JobDB deployment is verified; there is no separate feature switch. On a
+disposable project, verify that the exact deployed endpoint and backend can
+archive and restore the same ID, reject busy archives, and enforce project-write
+admission and operation grants. Have deployment automation mount a read-only
+JSON record and point `CORTEX_JOBDB_CAPABILITIES_FILE` (or
+`--jobdb-capabilities-file`) at it:
+
+```json
+{"origin":"https://jobdb.example.com","cellLifecycle":"verified"}
+```
+
+Set `origin` to the exact scheme and host (including any port) of `--jobdb`.
+Cortex reads the file at startup. Remove the record and restart Cortex before
+changing the backend or routing, even behind the same origin; reverify before
+mounting a replacement and restarting. Missing, invalid or mismatched evidence
+leaves the controls visible but unavailable. A route or a local fixture alone
+does not prove deployed support.
+
+Serve the Cortex UI and API behind an existing trusted, same-origin sign-in
+proxy, with no direct access to the Cortex listener. For the Archive and
+Unarchive POST routes, configure the proxy to verify the signed-in session and
+request origin, discard client-supplied authorization, lease and identity
+headers, and inject exactly one `Authorization` credential that JobDB accepts
+for that caller. If there is no verified session or per-caller credential,
+deny the write. Cortex forwards that credential only to the configured JobDB
+origin, without redirects; JobDB enforces project and operation permissions.
+The browser does not handle JobDB credentials, and neither the display email
+cookie nor a service or lease token is a substitute. Verify this path with a
+signed-in caller before declaring the deployment ready.
 
 Job rows display current cell names while retaining each job's submitted repository
 snapshot. Changing a registry repo does not change historical source links.

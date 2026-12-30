@@ -64,6 +64,19 @@ export async function getCell(projectId: string, cellId: string): Promise<Cortex
   return cell;
 }
 
+export async function changeCellLifecycle(projectId: string, cell: Pick<CortexCell, 'id' | 'revision'>, action: 'archive' | 'unarchive'): Promise<CortexCell> {
+  const response = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/cells/${encodeURIComponent(cell.id)}/${action}`, {
+    method: 'POST', headers: { 'If-Match': `"${cell.revision}"` }, redirect: 'error',
+  });
+  await handleResponse(response, `${action === 'archive' ? 'Archive' : 'Unarchive'} cell`);
+  const updated: CortexCell = await response.json();
+  validateCell(updated, projectId);
+  if (updated.id !== cell.id || updated.state !== (action === 'archive' ? 'RETIRED' : 'ACTIVE')) {
+    throw new Error('The operation returned an unexpected cell.');
+  }
+  return updated;
+}
+
 export async function createCell(projectId: string, input: CreateCellRequest): Promise<CortexCell> {
   const response = await fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/cells`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),

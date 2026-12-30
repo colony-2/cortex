@@ -47,3 +47,8 @@
 ## Testing responsive layout after native zoom
 
 - Wait for the control in the new layout before choosing how to interact. Chromium can report the zoomed viewport before Cortex renders compact navigation. In the [composer zoom test](../web/app/tests/new-goal-composer.spec.ts), wait for **Open navigation** before opening the composer; a one-time visibility check can skip the drawer and leave **New message** hidden.
+
+## Testing cell archive and restore
+
+- A reachable restore route does not prove the backing runtime can restore a cell. [TestRemoteCellLifecycle](../server/internal/cortex/cell_lifecycle_test.go) keeps the route mounted while swapping in a runtime without restore support, then checks for `501 cell_restore_unsupported` and an unchanged revision.
+- To test browser authorization, give the browser a session and let the fixture proxy attach the caller's JobDB credential. Injecting `Authorization` from Playwright would bypass that handoff. The [lifecycle browser test](../web/app/tests-local/cell-lifecycle-http.spec.ts) checks that browser requests carry no `Authorization` header, that a display cookie alone cannot archive, and that a viewer cannot archive or restore the same cell an editor can.

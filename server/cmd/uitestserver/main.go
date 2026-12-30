@@ -30,6 +30,7 @@ func main() {
 	var restartSource bool
 	cellConfigJobDB := flag.Bool("cell-config-jobdb", false, "serve the loopback-only SQLite JobDB for the Cell Config browser test")
 	cellSecrets := flag.Bool("cell-secrets", false, "serve the loopback-only cell Secrets browser fixture")
+	cellLifecycle := flag.Bool("cell-lifecycle", false, "serve the loopback-only cell lifecycle browser fixture")
 	retainedFixture := flag.String("retained-fixture-dir", "", "open the stopped previous-worker database in a disposable fixture directory")
 	flag.BoolVar(&restartSource, "restart-source", false, "seed restart-source scenarios in the disposable SQLite runtime")
 	flag.BoolVar(&jobdbOnly, "jobdb-only", false, "serve a test JobDB HTTP API for production integration tests")
@@ -39,7 +40,7 @@ func main() {
 	flag.StringVar(&cfg.DefaultTenantID, "tenant-id", cortexEnv("CORTEX_TENANT_ID", "1"), "default JobDB tenant ID")
 	flag.StringVar(&cors, "cors-origins", cortexEnv("CORTEX_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"), "comma-separated CORS origins")
 	flag.Parse()
-	if (*cellConfigJobDB && *cellSecrets) || ((*cellConfigJobDB || *cellSecrets) && (jobdbOnly || sqlite || restartSource || *retainedFixture != "")) {
+	if (*cellConfigJobDB && *cellSecrets) || (*cellLifecycle && (*cellConfigJobDB || *cellSecrets)) || ((*cellConfigJobDB || *cellSecrets || *cellLifecycle) && (jobdbOnly || sqlite || restartSource || *retainedFixture != "")) {
 		log.Fatal("select one standalone cell settings fixture")
 	}
 	if restartSource && !sqlite {
@@ -54,6 +55,12 @@ func main() {
 	cfg.CORSOrigins = cortex.SplitCSV(cors)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *cellLifecycle {
+		if err := serveCellLifecycleFixture(ctx, cfg); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *cellConfigJobDB || *cellSecrets {
 		if err := serveCellSettingsFixture(ctx, cfg, *cellSecrets); err != nil {
 			log.Fatal(err)

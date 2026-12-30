@@ -65,7 +65,7 @@ it('rejects a cell retired since selection', async () => {
   await screen.findAllByText('platform · github.com/acme/platform');
   vi.mocked(getCell).mockResolvedValue({ ...registryCell('platform', 'one'), state: 'RETIRED' });
   fireEvent.click(screen.getByRole('button', { name: 'Create goal' }));
-  await screen.findByText('This cell is retired. Choose an active cell.');
+  await screen.findByText('This cell is archived. Choose an active cell.');
   expect(submitJob).not.toHaveBeenCalled();
 });
 it('blocks submission while the registry is unavailable and allows retry', async () => {

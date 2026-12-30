@@ -1,17 +1,17 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { createCell, getCell, listCells } from '@colony2/shared/api';
+import { APIError, changeCellLifecycle, createCell, getCell, listCells } from '@colony2/shared/api';
 import { registryCell } from '../test/cellFixtures';
 import CreateCellDialog from './CreateCellDialog';
 import CellsList from './CellsList';
 import CellPage from './CellPage';
 vi.mock('@colony2/shared/api', async importOriginal => ({
   ...await importOriginal<typeof import('@colony2/shared/api')>(),
-  createCell: vi.fn(), getCell: vi.fn(), listCells: vi.fn(),
+  changeCellLifecycle: vi.fn(), createCell: vi.fn(), getCell: vi.fn(), listCells: vi.fn(),
 }));
 beforeEach(() => {
-  vi.mocked(createCell).mockReset(); vi.mocked(getCell).mockReset(); vi.mocked(listCells).mockReset();
+  vi.mocked(changeCellLifecycle).mockReset(); vi.mocked(createCell).mockReset(); vi.mocked(getCell).mockReset(); vi.mocked(listCells).mockReset();
 });
 it('creates a cell without a job and opens its detail page with a stable inbox link', async () => {
   const cell = registryCell('payments');
@@ -47,10 +47,46 @@ it('paginates registry cells with no jobs and sends lifecycle filters to the bac
     .mockResolvedValueOnce({ cells: [registryCell('second')] }).mockResolvedValue({ cells: [] });
   render(<MemoryRouter><CellsList projectId="tenant" /></MemoryRouter>);
   await screen.findByRole('link', { name: 'first' });
+  expect(screen.getByRole('button', { name: 'Archive', exact: true })).toBeDisabled();
+  expect(screen.getByText('Cell restore support has not been verified for this deployment.')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Next cells' }));
   await screen.findByRole('link', { name: 'second' });
   expect(listCells).toHaveBeenLastCalledWith('tenant', { state: 'ACTIVE', pageSize: 50, pageToken: 'next' });
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Cell state' }));
-  fireEvent.click(await screen.findByText('Retired'));
+  fireEvent.click(await screen.findByText('Archived'));
   await waitFor(() => expect(listCells).toHaveBeenLastCalledWith('tenant', expect.objectContaining({ state: 'RETIRED', pageToken: undefined })));
+});
+it('refreshes the first page with both filters after one confirmed write', async () => {
+  const archived = { ...registryCell('legacy'), state: 'RETIRED' as const };
+  const name = 'legacy-alias';
+  vi.mocked(listCells).mockImplementation(async (_project, options) => {
+    if (options?.state !== 'RETIRED' || options.name !== name || vi.mocked(changeCellLifecycle).mock.calls.length) return { cells: [], lifecycleSupport: 'confirmed' };
+    return options.pageToken ? { cells: [archived], lifecycleSupport: 'confirmed' } : { cells: [], nextPageToken: 'next', lifecycleSupport: 'confirmed' };
+  });
+  vi.mocked(changeCellLifecycle).mockResolvedValue({ ...archived, state: 'ACTIVE', revision: 'restored' });
+  render(<MemoryRouter><CellsList projectId="tenant" /></MemoryRouter>);
+  const search = screen.getByRole('searchbox', { name: 'Find cell by name' });
+  fireEvent.change(search, { target: { value: name } });
+  fireEvent.keyDown(search, { key: 'Enter', code: 'Enter', keyCode: 13 });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Cell state' }));
+  fireEvent.click(await screen.findByText('Archived'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Next cells' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Unarchive' }));
+  expect(listCells).toHaveBeenLastCalledWith('tenant', { name, state: 'RETIRED', pageSize: 50, pageToken: 'next' });
+  const dialog = screen.getByRole('dialog', { name: 'Unarchive legacy?' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Unarchive' }));
+  await screen.findByText('Unarchived legacy.');
+  expect(changeCellLifecycle).toHaveBeenCalledExactlyOnceWith('tenant', archived, 'unarchive');
+  expect(listCells).toHaveBeenLastCalledWith('tenant', { name, state: 'RETIRED', pageSize: 50, pageToken: undefined });
+  expect(search).toHaveValue(name);
+});
+it('asks the operator to inspect state after an unrecognized coded server error', async () => {
+  const cell = registryCell('platform');
+  vi.mocked(listCells).mockResolvedValue({ cells: [cell], lifecycleSupport: 'confirmed' });
+  vi.mocked(changeCellLifecycle).mockRejectedValue(new APIError('Gateway lost response', 503, 'upstream_unavailable'));
+  render(<MemoryRouter><CellsList projectId="tenant" /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Archive' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Archive platform?' })).getByRole('button', { name: 'Archive' }));
+  await screen.findByText('The change could not be confirmed. Refresh and check the cell before trying again.');
+  expect(changeCellLifecycle).toHaveBeenCalledExactlyOnceWith('tenant', cell, 'archive');
 });

@@ -35,6 +35,8 @@ type Config struct {
 	AuthorizeJobLabelEdit func(*http.Request, jobdb.JobKey) bool
 	// Deprecated: retained for Go configuration compatibility; saved diff reads do not reconstruct Git history.
 	Changes jobinspect.ChangesConfig
+
+	JobDBCapabilitiesFile string
 }
 
 type crashConcernRuntime interface {
@@ -69,6 +71,9 @@ type Server struct {
 	tenantSecretNames func(context.Context, string) ([]string, error)
 	logger            *slog.Logger
 	started           time.Time
+
+	callerCellRestore      jobdb.CellRestoreRuntime
+	cellLifecycleConfirmed bool
 }
 
 func normalizeConfig(cfg Config) Config {

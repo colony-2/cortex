@@ -44,6 +44,18 @@ it('shows pending counts without changing them on navigation width changes', asy
   expect(screen.getByLabelText('1 pending response')).toBeVisible();
   expect(screen.getByLabelText('1 job')).toBeVisible();
 });
+it('keeps a selected archived cell with pending work out of both sidebar modes', async () => {
+  const archived = { ...registryCell('legacy', 'navigation'), state: 'RETIRED' as const };
+  vi.mocked(listCells).mockResolvedValue({ cells: [registryCell('platform', 'navigation'), archived] });
+  activity.pendingInputs = [{ id: 'historical-job', cell_id: archived.id }];
+  render(shell(`/project/navigation/jobs?inbox=cell&cellId=${archived.id}`));
+  await screen.findByRole('link', { name: 'platform', exact: true });
+  expect(screen.queryByRole('link', { name: 'legacy', exact: true })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Search all cells' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search cells' }), { target: { value: 'legacy' } });
+  expect(screen.queryByRole('link', { name: 'legacy', exact: true })).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Page draft')).toBeVisible();
+});
 it('never shows another tenant count as current or empty', () => {
   activity.currentProjectId='other'; activity.pendingInputs=[{id:'one',cell_id:'cell-platform'}]; render(shell());
   expect(screen.getByRole('link',{name:'Reviews',exact:true})).toHaveTextContent('?');

@@ -24,7 +24,7 @@ export interface CortexCell {
   retiredAt?: string;
 }
 
-export interface ListCellsResponse { cells: CortexCell[]; nextPageToken?: string }
+export interface ListCellsResponse { cells: CortexCell[]; nextPageToken?: string; lifecycleSupport?: 'confirmed' | 'unconfirmed' }
 export interface ListCellsOptions {
   name?: string;
   state?: 'ACTIVE' | 'RETIRED' | 'ALL';

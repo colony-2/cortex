@@ -29,7 +29,7 @@ it('validates body and rechecks the active recipient before submission', async (
   fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Build' } });
   vi.mocked(getCell).mockResolvedValue({ ...registryCell(), state: 'RETIRED' });
   fireEvent.click(screen.getByRole('button', { name: 'Send', exact: true }));
-  await screen.findByText('This cell is retired. Choose an active cell.');
+  await screen.findByText('This cell is archived. Choose an active cell.');
   expect(submitJob).not.toHaveBeenCalled();
 });
 it('prevents concurrent sends and leaves job ID assignment to JobDB on every submission', async () => {

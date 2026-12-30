@@ -66,6 +66,8 @@ func NewRemoteServer(cfg Config) (*Server, error) {
 		server.configureChanges(runtime)
 		server.configuration = runtime
 		server.callerCells = callerRuntime
+		server.callerCellRestore = callerRuntime
+		server.cellLifecycleConfirmed = confirmedCellLifecycle(cfg.JobDBCapabilitiesFile, origin)
 		server.callerSubmission = jobdbschema.WorkflowEngine{Engine: callerEngine, Registry: callerRuntime}
 		server.cellConfiguration = callerRuntime
 		server.cellDefaults = callerRuntime

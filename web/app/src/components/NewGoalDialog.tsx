@@ -61,7 +61,7 @@ export default function NewGoalDialog({ projectId, filters, onClose, onCreated }
       const payload = JSON.stringify({ ...values, attachments: attachments.map(item => item.id), images: files.slice(attachments.length).map(file => file.name) });
       if (attempt.current?.payload !== payload) {
         const current = await getCell(projectId, values.target!);
-        if (current.state !== 'ACTIVE') throw new Error('This cell is retired. Choose an active cell.');
+        if (current.state !== 'ACTIVE') throw new Error('This cell is archived. Choose an active cell.');
         if (active.current) setSelected(current);
         const cell = current.name;
         attempt.current = { payload, files, input: { cell, inputs: { prompt: values.prompt, type: 'build' } } };
@@ -88,7 +88,7 @@ export default function NewGoalDialog({ projectId, filters, onClose, onCreated }
           <Select aria-label="Cell" showSearch optionFilterProp="label" loading={registry.loading} options={targets}
             onChange={id => setSelected(choices.get(id))} />
         </Form.Item>
-        {selected && <Typography.Paragraph className="goal-target-summary" type="secondary">{selected.name} · {selected.repo}{selected.state === 'RETIRED' && ' · Retired'}</Typography.Paragraph>}
+        {selected && <Typography.Paragraph className="goal-target-summary" type="secondary">{selected.name} · {selected.repo}{selected.state === 'RETIRED' && ' · Archived'}</Typography.Paragraph>}
       <Form.Item className="goal-prompt-field" label="Prompt" name="prompt" rules={[{ required: true, validator: (_, value) => hasPromptContent(value || '') ? Promise.resolve() : Promise.reject(new Error('Enter a prompt with text or an image')) }]}><GoalPromptEditor images={images} disabled={submitting} locked={() => pending.current} /></Form.Item>
       {(() => {
         const live = markdownImages(prompt);

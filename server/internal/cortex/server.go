@@ -119,6 +119,8 @@ func (s *Server) buildRouter(inputService ops.ManagementService) http.Handler {
 	api.HandleFunc("/projects/{projectId}/cells", s.handleListCells).Methods(http.MethodGet, http.MethodOptions)
 	api.HandleFunc("/projects/{projectId}/cells", s.handleCreateCell).Methods(http.MethodPost, http.MethodOptions)
 	api.HandleFunc("/projects/{projectId}/cells/{cellId}", s.handleGetCell).Methods(http.MethodGet, http.MethodOptions)
+	api.HandleFunc("/projects/{projectId}/cells/{cellId}/archive", s.cellLifecycle(false)).Methods(http.MethodPost, http.MethodOptions)
+	api.HandleFunc("/projects/{projectId}/cells/{cellId}/unarchive", s.cellLifecycle(true)).Methods(http.MethodPost, http.MethodOptions)
 	api.HandleFunc("/projects/{projectId}/cells/{cellId}/secret-overrides", s.handleCellSecretOverrides).Methods(http.MethodGet, http.MethodPost, http.MethodOptions)
 	api.HandleFunc("/projects/{projectId}/admin", s.handleAdminRead).Methods(http.MethodGet, http.MethodOptions)
 	api.HandleFunc("/projects/{projectId}/admin/{kind}", s.handleAdminWrite).Methods(http.MethodPost, http.MethodOptions)
@@ -187,7 +189,7 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", allowed)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Requested-With")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Requested-With, If-Match")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		}
 		if r.Method == http.MethodOptions {

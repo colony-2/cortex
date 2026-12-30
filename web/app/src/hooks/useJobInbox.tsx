@@ -85,14 +85,8 @@ function useInboxValue(tenant: string) {
     window.addEventListener('storage', changed);
     return () => window.removeEventListener('storage', changed);
   }, []);
-  const activeCellIds = new Set(allJobs.map(job => job.cell_id));
-  const cells = new Map(tenantCells.map(cell => [cell.id, cell]));
-  for (const job of knownJobs) if (job.cell_id && job.cell_name && !cells.has(job.cell_id)) cells.set(job.cell_id, {
-    id: job.cell_id, tenantId: tenant, name: job.cell_name, repo: job.repo, state: 'RETIRED', description: '', metadata: {}, aliases: [], revision: '', createdAt: '', updatedAt: '',
-  });
-  const ranked = rankInboxCells([...cells.values()]
-    .map(cell => ({ ...cell, pendingReviews: counts.status === 'current' ? counts.byCell.get(cell.id) ?? 0 : 0 }))
-    .filter(cell => cell.state === 'ACTIVE' || activeCellIds.has(cell.id) || cell.pendingReviews > 0 || cell.id === cellId));
+  const ranked = rankInboxCells(tenantCells.filter(cell => cell.state === 'ACTIVE')
+    .map(cell => ({ ...cell, pendingReviews: counts.status === 'current' ? counts.byCell.get(cell.id) ?? 0 : 0 })));
   const revision = (job: RecipeJobSummary) => {
     const request = pending.find(input => input.id === job.job_id);
     return inboxRevision(job, request?.requested_at, request?.request_id);

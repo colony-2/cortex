@@ -80,7 +80,7 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
       if (!recipient) throw new Error('Choose a registered cell');
       const submissionFiles = images.submission(body, files);
       const cell = await getCell(inbox.tenant, recipient);
-      if (cell.state !== 'ACTIVE') throw new Error('This cell is retired. Choose an active cell.');
+      if (cell.state !== 'ACTIVE') throw new Error('This cell is archived. Choose an active cell.');
       try {
         await submitJob(inbox.tenant, {
           cell: cell.name,
