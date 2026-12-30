@@ -25,6 +25,7 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
   const reviewsPath=reviewReturnPath(tenant,location.search,location.state);
   const target={tenant,job,reviewId,returnTo:reviewsPath,title:view?.request.title || "Review reply",cellName:metadata?.cell_name ?? view?.job?.cell_name};
   const replyKey=reviewReplyKey(target);
+  const previewOpener = useRef<HTMLElement>();
   const restoredDraft = useRef<unknown>();
   const restoreDraft = useCallback(() => {
     if (!location.state?.openReviewDraft || restoredDraft.current === location.state) return false;
@@ -37,12 +38,7 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
   const selection=view&&requestDocuments?resolveReviewDocumentLocation(location.search,reviewId,requestDocuments,view.request.document_metadata,primary,'review_id'):undefined;
   const branching = !!(view?.request.question_dependencies && planningInterview(view.request));
   const explicitDocument = new URLSearchParams(location.search).get('document_id');
-  const summaryPreview = branching && explicitDocument !== null && location.state?.reviewSummaryPreview === replyKey;
-  const evidenceRef = useRef<HTMLDetailsElement>(null);
-  const [evidenceOpen, setEvidenceOpen] = useState(false);
-  useEffect(() => {
-    if (evidenceRef.current && explicitDocument !== null && !summaryPreview) evidenceRef.current.open = true;
-  }, [explicitDocument, summaryPreview, branching, reviewId, selection?.kind, location.key]);
+  const threadPreview = branching && explicitDocument !== null && location.state?.reviewAttachmentPreview === replyKey;
   const attachmentOnly = branching || primary === undefined;
   useEffect(()=>{
     const openedDraft = location.state?.openReviewDraft && restoredDraft.current === location.state;
@@ -63,18 +59,20 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
   const documentLocation = (id?: string) => ({
     pathname: location.pathname, search: reviewDocumentSearch(location.search, reviewId, id, 'review_id'), hash: location.hash,
   });
+  const previewState = branching && explicitDocument === null
+    ? { ...location.state, reviewAttachmentPreview: replyKey } : location.state;
   const source = {
     identity: reviewId,
     contentIdentity: (id: string) => stringifyJobJSON(documents[id]?.stored) ?? id,
     url: (id: string) => documents[id]?.stored ? storedDocumentURL(tenant, documents[id].stored.key) : '',
   };
-  const evidence = selection?.kind === 'selected' && <ReviewDocuments attachmentLayout={summaryPreview ? 'preview' : attachmentOnly ? 'attachments' : 'primary'}
-        hideAttachmentHeading={branching}
-        changes={summaryPreview ? undefined : <ReviewChanges projectId={tenant} jobId={job} selection={view.diffSelection}/>} projectId={tenant} jobId={job} requestId={reviewId}
+  const evidence = selection?.kind === 'selected' && <ReviewDocuments attachmentLayout={attachmentOnly ? 'attachments' : 'primary'}
+        changes={<ReviewChanges projectId={tenant} jobId={job} selection={view.diffSelection}/>} projectId={tenant} jobId={job} requestId={reviewId}
         source={source} documents={documents} documentMetadata={request.document_metadata} overviewDocumentId={primary}
         selection={{ documentId: attachmentOnly && explicitDocument === null ? undefined : selection.documentId,
-          onSelect: (id, options) => navigate(documentLocation(id), { replace: summaryPreview || options?.replace, state: location.state }),
-          onClosePreview: summaryPreview ? () => navigate(-1) : attachmentOnly
+          previewOpener,
+          onSelect: (id, options) => navigate(documentLocation(id), { replace: threadPreview || options?.replace, state: previewState }),
+          onClosePreview: threadPreview ? () => navigate(-1) : attachmentOnly
             ? () => navigate(documentLocation(), { replace: true, state: location.state }) : undefined }} />;
   return <div className={`review-page review-v2${embedded?' embedded-review':''}`}>
     {!embedded && <header className="review-v2-heading">
@@ -89,15 +87,12 @@ export default function ReviewV2({tenant,job,reviewId,initial,embedded=false,met
     {!validSelection?<Alert type="warning" message={selection?.kind==='invalid'?'This review link is malformed':'This linked review is unavailable'} action={<Button onClick={()=>navigate({pathname:location.pathname,search:reviewDocumentSearch(location.search,reviewId,undefined,'review_id'),hash:location.hash})}>Open selected review</Button>}/>:<>
     <div className="review-v2-layout">
       <ReviewMessageBody request={request} hasDocument={primary !== undefined && !branching}
-        documentLinks={{ state: branching && !evidenceOpen && explicitDocument === null
-          ? { ...location.state, reviewSummaryPreview: replyKey } : location.state,
+        documentLinks={{ state: previewState,
+          onActivate: (id, trigger) => {
+            if (attachmentOnly || id !== primary) previewOpener.current = trigger;
+          },
           to: id => Object.prototype.hasOwnProperty.call(request.documents, id) ? documentLocation(id) : undefined }} />
-      {hasDocuments && (branching
-        ? <><details className="review-evidence" ref={evidenceRef} onToggle={event => setEvidenceOpen(event.currentTarget.open)}>
-            <summary>Attachments</summary>
-            {!summaryPreview && (evidenceOpen || explicitDocument !== null) && evidence}
-          </details>{summaryPreview && evidence}</>
-        : evidence)}
+      {hasDocuments && evidence}
     </div>
     {!error && reviewV2AnswerPending(view) && <p role="status" className="review-v2-pending">Response pending</p>}
     {dock?.has(replyKey) ? <Button type="text" onClick={()=>dock.activate(replyKey)}>Show popped-out reply</Button>

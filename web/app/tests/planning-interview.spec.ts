@@ -561,14 +561,18 @@ for (const { variant, form, direction } of adaptive5Forms) {
     });
 
     const thread = `/project/v2/jobs/one/story?inbox=reviews&review_id=${review.review_id}`;
-    const supporting = page.locator('.review-evidence');
+    const supporting = page.getByRole('navigation', { name: 'Review attachments' });
+    const attachment = (id: string) => supporting.getByRole('button', { name: id, exact: true });
+    const dialog = page.getByRole('dialog');
     const message = page.getByRole('region', { name: 'Review message' });
     await page.goto(thread);
     await expect(message).toContainText('Wrote the plan and contract notes.');
     await expect(heading(page, question(0))).toHaveCount(0);
-    await expect(supporting).toHaveJSProperty('open', false);
-    await expect(supporting.locator('.review-reading-track')).toHaveCount(0);
+    await expect(attachment('plan/index.md')).toBeVisible();
+    await expect(attachment('plan/contract.md')).toBeVisible();
+    await expect(dialog).toBeHidden();
     expect(storedReads).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath(`${variant}-inline-attachments.png`), animations: 'disabled' });
     await launch(page).click();
     await expect(heading(page, question(0))).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath(`${variant}-first-question.png`), animations: 'disabled' });
@@ -580,10 +584,13 @@ for (const { variant, form, direction } of adaptive5Forms) {
     }
 
     await page.goto(`${thread}&document_id=plan%2Fcontract.md`);
-    await expect(supporting).toHaveJSProperty('open', true);
-    await expect(heading(page, 'Contract notes preview fixture')).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Contract notes preview fixture' })).toBeVisible();
     expect(new Set(storedReads)).toEqual(new Set(['plan/contract.md']));
-    await page.goto(thread);
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(attachment('plan/contract.md')).toBeVisible();
+    expect(new URL(page.url()).searchParams.has('document_id')).toBe(false);
+    expect(new Set(storedReads)).toEqual(new Set(['plan/contract.md']));
     await launch(page).click();
 
     await choice(page, review.settings![0].choices![1].label).click();
@@ -591,30 +598,53 @@ for (const { variant, form, direction } of adaptive5Forms) {
     await questionsDialog(page).getByRole('button', { name: 'Close', exact: true }).click();
     await expect(questionsDialog(page)).toBeHidden();
     const interviewURL = page.url();
-    const dialog = page.getByRole('dialog');
-    for (const [name, id, exit] of [
-      ['plan', 'plan/index.md', 'close'], ['contract notes', 'plan/contract.md', 'close'],
-      ['plan', 'plan/index.md', 'back'], ['contract notes', 'plan/contract.md', 'back'],
+    const planLink = message.getByRole('link', { name: 'plan', exact: true });
+    expect(new URL((await planLink.getAttribute('href'))!, interviewURL).searchParams.get('document_id')).toBe('plan/index.md');
+    for (const modifier of ['ctrlKey', 'metaKey']) {
+      expect(await planLink.evaluate((link, key) => {
+        const click = new MouseEvent('click', { bubbles: true, cancelable: true, [key]: true });
+        let intercepted: boolean | undefined;
+        document.addEventListener('click', event => {
+          intercepted = event.defaultPrevented;
+          event.preventDefault();
+        }, { once: true });
+        link.dispatchEvent(click);
+        return intercepted;
+      }, modifier)).toBe(false);
+    }
+    await expect(page).toHaveURL(interviewURL);
+    await expect(dialog).toBeHidden();
+    for (const { name, id, exit, fromButton } of [
+      { name: 'plan', id: 'plan/index.md', exit: 'close' },
+      { name: 'contract notes', id: 'plan/contract.md', exit: 'close' },
+      { name: 'plan', id: 'plan/index.md', exit: 'back' },
+      { name: 'contract notes', id: 'plan/contract.md', exit: 'back' },
+      { id: 'plan/index.md', exit: 'close', fromButton: true },
+      { id: 'plan/contract.md', exit: 'back', fromButton: true },
     ]) {
       storedReads.length = 0;
-      await message.getByRole('link', { name, exact: true }).click();
+      const opener = fromButton ? attachment(id) : message.getByRole('link', { name, exact: true });
+      if (!fromButton && exit === 'close') await opener.press('Enter');
+      else await opener.click();
       await expect.poll(() => new URL(page.url()).searchParams.get('document_id')).toBe(id);
       const preview = dialog.getByRole('heading', { name: files.get(id)!, exact: true });
       await expect(preview).toBeVisible();
-      await expect(supporting).toHaveJSProperty('open', false);
-      await expect(supporting.locator('.review-reading-track')).toHaveCount(0);
       expect(new Set(storedReads)).toEqual(new Set([id]));
-      if (name === 'plan' && exit === 'close') {
-        await page.screenshot({ path: testInfo.outputPath(`${variant}-plan-preview.png`), animations: 'disabled' });
+      if (fromButton) {
+        const file = id === 'plan/index.md' ? 'plan' : 'contract';
+        await expect(dialog).not.toHaveClass(/ant-zoom/);
+        await expect(dialog).toHaveCSS('opacity', '1');
+        await page.screenshot({ path: testInfo.outputPath(`${variant}-${file}-preview.png`), animations: 'disabled' });
       }
       if (exit === 'close') await dialog.getByRole('button', { name: 'Close', exact: true }).click();
       else await page.goBack();
       await expect(dialog).toBeHidden();
+      if (exit === 'close') await expect(opener).toBeFocused();
       await expect(page).toHaveURL(interviewURL);
-      await expect(supporting).toHaveJSProperty('open', false);
-      await expect(supporting.locator('.review-reading-track')).toHaveCount(0);
+      await expect(attachment('plan/index.md')).toBeVisible();
+      await expect(attachment('plan/contract.md')).toBeVisible();
       expect(new Set(storedReads)).toEqual(new Set([id]));
-      if (name === 'plan' && exit === 'close') {
+      if (fromButton && exit === 'close') {
         await launch(page).scrollIntoViewIfNeeded();
         await page.screenshot({ path: testInfo.outputPath(`${variant}-after-preview-close.png`), animations: 'disabled' });
       }
@@ -662,6 +692,22 @@ for (const { variant, form, direction } of adaptive5Forms) {
     expect(state.submits).toHaveLength(1);
     expect(state.submits[0]).toMatchObject({ request_id: 'native-one' });
     expect(state.submits[0].response).toEqual({ direction, feedback: '', attachments: [], settings: { q0: '0', q4: '0' } });
+
+    storedReads.length = 0;
+    await page.goto('/project/v2/jobs/one');
+    await page.locator('.thread-message > summary').filter({ hasText: review.title.slice(0, 60) }).click();
+    const recorded = page.getByRole('region', { name: 'Recorded request', exact: true });
+    const recordedFiles = recorded.getByRole('navigation', { name: 'Review attachments' });
+    const recordedPlan = recordedFiles.getByRole('button', { name: 'plan/index.md', exact: true });
+    await expect(recordedPlan).toBeVisible();
+    await expect(recordedFiles.getByRole('button', { name: 'plan/contract.md', exact: true })).toBeVisible();
+    expect(storedReads).toEqual([]);
+    await recordedPlan.click();
+    await expect(dialog.getByRole('heading', { name: 'Plan preview fixture', exact: true })).toBeVisible();
+    expect(new Set(storedReads)).toEqual(new Set(['plan/index.md']));
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(recordedPlan).toBeFocused();
   });
 }
 
@@ -689,7 +735,7 @@ test('an encoded summary link opens the exact review document ID', async ({ page
   state.request.question_dependencies = {};
   await page.goto(`/project/v2/jobs/one/story?input=1&review_id=${encodeURIComponent(state.request.review_id)}`);
   const message = page.getByRole('region', { name: 'Review message' });
-  await expect(page.locator('.review-evidence')).toHaveJSProperty('open', false);
+  await expect(page.getByRole('navigation', { name: 'Review attachments' })).toBeVisible();
   await message.getByRole('link', { name: 'acceptance checks' }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get('document_id')).toBe(id);
   const preview = page.getByRole('dialog', { name: 'Acceptance checks' });
@@ -717,28 +763,25 @@ for (const { size, width, height } of [{ size: 'desktop', width: 1280, height: 1
       return route.fulfill({ contentType: 'text/markdown; charset=utf-8', body: localDocs[name] });
     });
     const thread = `/project/v2/jobs/one/story?input=1&review_id=${askMeExample.review_id}`;
-    const supporting = page.locator('.review-evidence');
-    const toggle = supporting.locator('summary');
+    const supporting = page.getByRole('navigation', { name: 'Review attachments' });
     const overview = heading(page, 'Alert delivery');
     const history = page.getByRole('dialog').getByRole('heading', { name: 'Alert history' });
     await page.goto(thread);
     await expect(page.getByText(askMeExample.question, { exact: true })).toBeVisible();
     await expect(heading(page, alertsQuestion)).toHaveCount(0);
     await expect(launch(page)).toBeVisible();
-    await expect(toggle).toHaveText('Attachments');
+    await expect(supporting.getByRole('button', { name: /alerts\.md/ })).toBeVisible();
     await expect(overview).toBeHidden();
     expect(new URL(page.url()).searchParams.has('document_id')).toBe(false);
-    await toggle.click();
-    await expect(overview).toBeHidden();
-    await page.getByRole('navigation', { name: 'Review attachments' }).getByRole('button', { name: /history\.md/ }).click();
+    await supporting.getByRole('button', { name: /history\.md/ }).click();
     await expect(history).toBeVisible();
     const documentLink = page.url();
     expect(new URL(documentLink).searchParams.get('document_id')).toBe('review/history.md');
     await page.goto(documentLink);
-    await expect(supporting).toHaveJSProperty('open', true);
     await expect(history).toBeVisible();
     await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
-    await toggle.click();
+    await expect(history).toBeHidden();
+    await expect(supporting.getByRole('button', { name: /history\.md/ })).toBeVisible();
     await expect(overview).toBeHidden();
 
     await launch(page).click();

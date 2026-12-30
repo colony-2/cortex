@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Alert, Button, Card, Empty, Modal, Select, Spin, Tabs, Tag, Typography } from 'antd';
 import { CodeOutlined, DiffOutlined, FileExcelOutlined, FileImageOutlined, FileMarkdownOutlined, FilePdfOutlined, FileTextOutlined, FileWordOutlined, FileZipOutlined, PaperClipOutlined } from '@ant-design/icons';
 import { useCompact } from '../hooks/useCompact';
@@ -12,8 +12,13 @@ import { loadDocument, type DocumentData } from './review/document';
 export interface DocumentSource { identity: string; contentIdentity?: (id: string) => string; url: (id: string) => string; onError?: (error: unknown) => void }
 export type ReaderDocument = { name?: string; stored?: ReviewDocument['stored']; sizeBytes?: number; details?: ReactNode; listDetails?: ReactNode; linkHref?: string; unavailableReason?: string; hideIdentifier?: boolean };
 export interface ReviewDocumentLayout { navigationVisible: boolean; stacked: boolean; navigationId: string; separator: ReactNode }
-interface DocumentSelection { documentId: string | undefined; onSelect: (id: string, options?: { replace?: boolean }) => void; onClosePreview?: () => void }
-interface Props { changes?: ReactNode; layout?: ReviewDocumentLayout; attachmentLayout?: 'primary' | 'attachments' | 'preview'; attachmentsLabel?: string; hideAttachmentHeading?: boolean; previewTitle?: string; primaryActions?: ReactNode; navigationDefault?: boolean; stackNavigation?: boolean; source?: DocumentSource; projectId: string; jobId: string; requestId: string; documents: Record<string, ReaderDocument>; documentMetadata?: Record<string, ReviewDocumentMetadata>; overviewDocumentId?: string; response?: ReactNode; selection?: DocumentSelection }
+interface DocumentSelection {
+  documentId: string | undefined;
+  onSelect: (id: string, options?: { replace?: boolean }) => void;
+  onClosePreview?: () => void;
+  previewOpener?: MutableRefObject<HTMLElement | undefined>;
+}
+interface Props { changes?: ReactNode; layout?: ReviewDocumentLayout; attachmentLayout?: 'primary' | 'attachments'; attachmentsLabel?: string; previewTitle?: string; primaryActions?: ReactNode; navigationDefault?: boolean; stackNavigation?: boolean; source?: DocumentSource; projectId: string; jobId: string; requestId: string; documents: Record<string, ReaderDocument>; documentMetadata?: Record<string, ReviewDocumentMetadata>; overviewDocumentId?: string; response?: ReactNode; selection?: DocumentSelection }
 type DocumentIntent = NavigationIntent & { documentId: string };
 interface ReaderProps extends Props {
   bare?: boolean;
@@ -63,14 +68,15 @@ export default function ReviewDocuments(props: Props) {
   return <Reader key={JSON.stringify([props.projectId, props.jobId, props.requestId, props.source?.identity])} {...props} />;
 }
 
-function ReviewAttachmentReader({ changes, selection, documents, documentMetadata = {}, overviewDocumentId, attachmentLayout, attachmentsLabel, hideAttachmentHeading, previewTitle, primaryActions, ...props }: Props) {
+function ReviewAttachmentReader({ changes, selection, documents, documentMetadata = {}, overviewDocumentId, attachmentLayout, attachmentsLabel, previewTitle, primaryActions, ...props }: Props) {
   const primary = attachmentLayout === 'primary' ? startingReviewDocument(documents, documentMetadata, overviewDocumentId) : undefined;
   const [picked, setPicked] = useState<string>();
   const [showChanges, setShowChanges] = useState(false);
   const [intent, setIntent] = useState<DocumentIntent>();
   const nextIntent = useRef(0);
   const track = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLElement>();
+  const localOpener = useRef<HTMLElement>();
+  const opener = selection?.previewOpener ?? localOpener;
   const selected = (selection ? selection.documentId : picked) ?? primary;
   const attachment = selected !== primary && selected !== undefined && Object.prototype.hasOwnProperty.call(documents, selected) ? selected : undefined;
   const open = attachment !== undefined || showChanges;
@@ -101,7 +107,8 @@ function ReviewAttachmentReader({ changes, selection, documents, documentMetadat
       // The Markdown renderer can recreate links while the preview is open.
       const href = trigger.getAttribute('href');
       const label = trigger.textContent;
-      trigger = Array.from(track.current?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])
+      const scope = selection?.previewOpener ? track.current?.parentElement : track.current;
+      trigger = Array.from(scope?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])
         .find(link => link.getAttribute('href') === href && link.textContent === label);
     }
     trigger?.focus({ preventScroll: true });
@@ -129,8 +136,8 @@ function ReviewAttachmentReader({ changes, selection, documents, documentMetadat
   return <div ref={track} className="review-reading-track">
     {primary !== undefined && <ReviewReader {...reader} primary primaryActions={primaryActions} selection={{ documentId: primary, onSelect: select }}
       linkedIntent={intent?.documentId === primary ? intent : undefined} />}
-    {attachmentLayout !== 'preview' && (attachments.length > 0 || changes) && <section className="review-attachments" aria-label={attachmentsLabel}>
-      {!hideAttachmentHeading && <Typography.Title level={5}>Attachments</Typography.Title>}
+    {(attachments.length > 0 || changes) && <section className="review-attachments" aria-label={attachmentsLabel}>
+      <Typography.Title level={5}>Attachments</Typography.Title>
       <nav aria-label={attachmentsLabel ? 'Attachment files' : 'Review attachments'}>
         {attachments.map(id => {
           const document = documents[id];

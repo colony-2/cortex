@@ -24,7 +24,11 @@ function proseBreaks() {
   };
 }
 
-type DocumentLinks = { to: (id: string) => To | undefined; state?: unknown };
+type DocumentLinks = {
+  to: (id: string) => To | undefined;
+  state?: unknown;
+  onActivate?: (id: string, trigger: HTMLAnchorElement) => void;
+};
 const DocumentLinkContext = createContext<DocumentLinks | undefined>(undefined);
 
 function documentId(href: string | undefined) {
@@ -45,7 +49,11 @@ const MessageLink: NonNullable<Components['a']> = ({ children, href }) => {
   }
   const id = documents && documentId(href);
   const to = id ? documents.to(id) : undefined;
-  return to ? <Link to={to} state={documents?.state}>{children}</Link> : <span>{children} (link unavailable)</span>;
+  return to && id ? <Link to={to} state={documents.state} onClick={event => {
+    if (!event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      documents.onActivate?.(id, event.currentTarget);
+    }
+  }}>{children}</Link> : <span>{children} (link unavailable)</span>;
 };
 
 const components: Components = {

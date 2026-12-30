@@ -410,10 +410,10 @@ function RecordedRequest({ tenant, job, detail, onBack, onError, error, onRetry,
     inlineReview ? detail.request_manifest.filter(member => !shownMembers.has(member.artifact_id)) : [], catalog.documents, new Set(answerFiles));
   const requestDocuments = {...(showDocuments ? catalog.documents : {}), ...extra.documents};
   const documents = review ? withAnswerAttachments(review, requestDocuments) : requestDocuments;
-  const collapsibleAttachments = !!(inlineReview && review?.question_dependencies && planningInterview(review));
+  const inlineInterview = !!(inlineReview && review?.question_dependencies && planningInterview(review));
   const evidence = (Object.keys(documents).length > 0 || (!inlineReview && !review)) && <ReviewDocuments
-    attachmentLayout={review || inlineReview ? (!collapsibleAttachments && showDocuments && primary !== undefined ? 'primary' : 'attachments') : undefined}
-    hideAttachmentHeading={collapsibleAttachments} projectId={tenant} jobId={job} requestId={detail.request_id || detail.entry_id}
+    attachmentLayout={review || inlineReview ? (!inlineInterview && showDocuments && primary !== undefined ? 'primary' : 'attachments') : undefined}
+    projectId={tenant} jobId={job} requestId={detail.request_id || detail.entry_id}
     documents={documents} documentMetadata={catalog.metadata} overviewDocumentId={primary}
     source={{identity:detail.entry_id,url:id => extra.urls[id] ?? (documents[id]?.stored ? storedDocumentURL(tenant,documents[id].stored.key) : catalog.members[id] ? artifactURL(catalog.members[id]) : ''),onError}} />;
   const repeatedContent = repeated && hasDocuments && <p><button type="button" className="review-repeated-content" aria-expanded={showRepeated}
@@ -430,10 +430,10 @@ function RecordedRequest({ tenant, job, detail, onBack, onError, error, onRetry,
     {!inlineReview && detail.summary.present && <p>{valueText(detail.summary.raw)}</p>}
     {error && <Alert type="warning" message={error} action={<Button onClick={onRetry}>Retry request</Button>} />}
     {catalog.limited && <Alert type="info" message="Limited history: the original form or document metadata was not recorded. Available documents and answers are shown below." />}
-    {review && <ReviewMessageBody request={review} hasDocument={!collapsibleAttachments && hasDocuments && (!repeated || showRepeated)}>
+    {review && <ReviewMessageBody request={review} hasDocument={!inlineInterview && hasDocuments && (!repeated || showRepeated)}>
       {repeatedContent}
     </ReviewMessageBody>}
-    {evidence && (collapsibleAttachments ? <details><summary>Attachments</summary>{evidence}</details> : evidence)}
+    {evidence}
     {!inlineReview && <>
     {detail.accepted_response.present && (isPlanningResponse(detail)
       ? <details><summary>Submitted answers</summary><pre className="conversation-answer expanded">{savedAnswers(detail.form_fields,detail.accepted_response.raw)}</pre></details>
