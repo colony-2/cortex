@@ -64,7 +64,11 @@ func TestAdminCellSettingsHTTPPolicyAndInheritance(t *testing.T) {
 			http.Redirect(w, r, redirectDestination.URL, http.StatusTemporaryRedirect)
 			return
 		}
-		callerCtx := jobdb.WithCellAuthority(r.Context(), jobdb.CellAuthority{Principal: auth, TenantID: "*", Permissions: map[string]bool{"cells.get": true}})
+		principal := auth
+		if principal == "" {
+			principal = "registry-reader"
+		}
+		callerCtx := jobdb.WithCellAuthority(r.Context(), jobdb.CellAuthority{Principal: principal, TenantID: "*", Permissions: map[string]bool{"cells.get": true}})
 		policyCtx := jobdb.WithTenantConfigurationPolicy(callerCtx, func(id string, action jobdb.TenantConfigurationAction) bool {
 			return id == tenant && (auth == "all" || auth == string(action))
 		})
@@ -115,10 +119,9 @@ func TestAdminCellSettingsHTTPPolicyAndInheritance(t *testing.T) {
 	}
 
 	request(cell, tenant, "configs", "", "", 403)
-	require.Empty(t, observed())
 	request(cell, tenant, "configs", "set", "", 403)
-	require.Len(t, observed(), 2)
-	require.Contains(t, observed()[1], "/configuration")
+	path := "/v1/tenants/" + tenant + "/cells/" + cell.ID
+	require.Equal(t, []string{" GET " + path, " GET " + path + "/configuration", "set GET " + path, "set GET " + path + "/configuration"}, observed())
 	request(cell, tenant, "configs", "redirect", "", 502)
 	request(foreign, other, "configs", "read", "", 403)
 	request(foreign, tenant, "configs", "read", "", 404)

@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNonLeaseCellConfigSQLiteHTTP(t *testing.T) {
+func TestCellConfigSQLiteHTTP(t *testing.T) {
 	const tenant, foreign = "tenant", "foreign"
 	store, err := sqlite.StartEmbeddedRuntime(t.Context(), sqlite.WithProjects(testjobdb.Projects(tenant, foreign)))
 	require.NoError(t, err)
@@ -59,28 +59,30 @@ func TestNonLeaseCellConfigSQLiteHTTP(t *testing.T) {
 		native.ServeHTTP(w, r.WithContext(policy))
 	})))
 	t.Cleanup(upstream.Close)
-	app, err := NewRemoteServer(Config{JobDBURL: upstream.URL, WorkingDir: writeC2JConfig(t)})
+	app, err := NewRemoteServer(Config{JobDBURL: upstream.URL, WorkingDir: writeC2JConfig(t), CORSOrigins: []string{"*"}})
 	require.NoError(t, err)
-	admitted := app.NonLeaseCellConfigHandler()
-	request := func(handler http.Handler, project, cellID, panel, body string, headers map[string]string, status int) *httptest.ResponseRecorder {
+	const cortexOrigin = "http://cortex.example.test"
+	request := func(project, cellID, panel, body string, headers http.Header, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		method, path := http.MethodGet, "/api/projects/"+project+"/admin"
 		if body != "" {
 			method, path = http.MethodPost, path+"/"+panel
 		}
-		req := httptest.NewRequest(method, path+"?panel="+panel+"&cellId="+cellID, strings.NewReader(body))
-		for name, value := range headers {
-			req.Header.Set(name, value)
+		req := httptest.NewRequest(method, cortexOrigin+path+"?panel="+panel+"&cellId="+cellID, strings.NewReader(body))
+		for name, values := range headers {
+			for _, value := range values {
+				req.Header.Add(name, value)
+			}
 		}
 		res := httptest.NewRecorder()
-		handler.ServeHTTP(res, req)
+		app.ServeHTTP(res, req)
 		require.Equal(t, status, res.Code, res.Body.String())
 		return res
 	}
 	read := func(cell jobdb.Cell) adminSnapshot {
 		t.Helper()
 		var snapshot adminSnapshot
-		res := request(admitted, cell.TenantID, cell.ID, "configs", "", nil, 200)
+		res := request(cell.TenantID, cell.ID, "configs", "", nil, 200)
 		require.NoError(t, json.Unmarshal(res.Body.Bytes(), &snapshot))
 		require.Len(t, snapshot.Configs, 1)
 		return snapshot
@@ -92,9 +94,8 @@ func TestNonLeaseCellConfigSQLiteHTTP(t *testing.T) {
 		return string(body)
 	}
 	readPath := "/v1/tenants/" + tenant + "/cells/" + cell.ID
-	request(app, tenant, cell.ID, "configs", "", map[string]string{"X-Cortex-Non-Lease": "true"}, 403)
-	request(admitted, tenant, cell.ID, "git", "", nil, 403)
-	request(admitted, tenant, cell.ID, "hooks", "", nil, 403)
+	request(tenant, cell.ID, "git", "", nil, 403)
+	request(tenant, cell.ID, "hooks", "", nil, 403)
 	require.Empty(t, observed())
 	initial := read(cell)
 	require.Equal(t, "tenant", initial.Configs[0].Source)
@@ -113,30 +114,54 @@ func TestNonLeaseCellConfigSQLiteHTTP(t *testing.T) {
 	observed()
 
 	set := mutation("set", `"canary"`, &initial.Revision)
-	for _, handler := range []http.Handler{app, admitted} {
-		for _, lease := range []string{"", "invalid-jobdb-lease", leaseToken} {
-			headers := map[string]string{"X-JobDB-Lease-Token": lease, "Authorization": "Bearer unrelated"}
-			request(handler, tenant, cell.ID, "configs", "", headers, 403)
-			request(handler, tenant, cell.ID, "configs", set, headers, 403)
+	t.Run("reject browser origins before contacting JobDB", func(t *testing.T) {
+		for name, headers := range map[string]http.Header{
+			"foreign origin":      {"Origin": {"https://other.example.test"}},
+			"different scheme":    {"Origin": {"https://cortex.example.test"}},
+			"opaque origin":       {"Origin": {"null"}},
+			"duplicate origin":    {"Origin": {cortexOrigin, "https://other.example.test"}},
+			"cross-site metadata": {"Sec-Fetch-Site": {"cross-site"}},
+			"same-site metadata":  {"Origin": {cortexOrigin}, "Sec-Fetch-Site": {"same-site"}},
+			"forwarded header":    {"Origin": {"https://other.example.test"}, "X-Forwarded-Host": {"other.example.test"}, "X-Forwarded-Proto": {"https"}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				headers.Set("Content-Type", "text/plain")
+				request(tenant, cell.ID, "configs", set, headers, 403)
+				request(tenant, cell.ID, "configs", mutation("remove", "", &initial.Revision), headers, 403)
+				require.Empty(t, observed())
+			})
 		}
+		after, err := store.Runtime.GetCellConfiguration(testjobdb.HookAdminContext(ctx, tenant), jobdb.CellKey{TenantID: tenant, CellID: cell.ID})
+		require.NoError(t, err)
+		require.Equal(t, initial.Revision, after.Revision)
+		require.Empty(t, after.Values)
+	})
+	for _, headers := range []http.Header{
+		{"X-JobDB-Lease-Token": {""}},
+		{"X-JobDB-Lease-Token": {"invalid-jobdb-lease"}},
+		{"X-JobDB-Lease-Token": {leaseToken}, "Authorization": {"Bearer unrelated"}},
+		{"Authorization": {""}},
+		{"Authorization": {"Bearer first", "Bearer second"}},
+	} {
+		request(tenant, cell.ID, "configs", "", headers, 403)
+		request(tenant, cell.ID, "configs", set, headers, 403)
 	}
-	request(app, tenant, cell.ID, "configs", set, nil, 403)
 	require.Empty(t, observed())
-	restricted := map[string]string{"Authorization": "Bearer restricted"}
-	request(app, tenant, cell.ID, "configs", "", restricted, 403)
-	require.Equal(t, []call{{"GET", readPath, "", restricted["Authorization"]}, {"GET", readPath + "/configuration", "", restricted["Authorization"]}}, observed())
-	request(app, tenant, cell.ID, "configs", set, restricted, 403)
-	require.Equal(t, []call{{"GET", readPath, "", restricted["Authorization"]}, {"POST", readPath + "/configuration/set", strconv.Quote(initial.Revision), restricted["Authorization"]}}, observed())
+	restricted := http.Header{"Authorization": {"Bearer restricted"}}
+	request(tenant, cell.ID, "configs", "", restricted, 403)
+	require.Equal(t, []call{{"GET", readPath, "", restricted.Get("Authorization")}, {"GET", readPath + "/configuration", "", restricted.Get("Authorization")}}, observed())
+	request(tenant, cell.ID, "configs", set, restricted, 403)
+	require.Equal(t, []call{{"GET", readPath, "", restricted.Get("Authorization")}, {"POST", readPath + "/configuration/set", strconv.Quote(initial.Revision), restricted.Get("Authorization")}}, observed())
 
-	request(admitted, tenant, other.ID, "configs", "", nil, 404)
-	request(admitted, tenant, other.ID, "configs", set, nil, 404)
-	request(admitted, foreign, other.ID, "configs", "", nil, 403)
-	request(admitted, foreign, other.ID, "configs", set, nil, 403)
-	request(admitted, tenant, cell.ID, "configs", mutation("set", `"canary"`, nil), nil, 400)
+	request(tenant, other.ID, "configs", "", nil, 404)
+	request(tenant, other.ID, "configs", set, nil, 404)
+	request(foreign, other.ID, "configs", "", nil, 403)
+	request(foreign, other.ID, "configs", set, nil, 403)
+	request(tenant, cell.ID, "configs", mutation("set", `"canary"`, nil), nil, 400)
 	observed()
-	request(admitted, tenant, cell.ID, "configs", set, nil, 200)
+	request(tenant, cell.ID, "configs", set, http.Header{"Origin": {cortexOrigin}}, 200)
 	require.Equal(t, []call{{"GET", readPath, "", ""}, {"POST", readPath + "/configuration/set", strconv.Quote(initial.Revision), ""}}, observed())
-	request(admitted, tenant, cell.ID, "configs", set, nil, 409)
+	request(tenant, cell.ID, "configs", set, nil, 409)
 	changed := read(cell)
 	require.Equal(t, "cell", changed.Configs[0].Source)
 	require.JSONEq(t, `"canary"`, string(changed.Configs[0].Local))
@@ -144,7 +169,8 @@ func TestNonLeaseCellConfigSQLiteHTTP(t *testing.T) {
 	require.Equal(t, initial.TenantRevision, changed.TenantRevision)
 	require.Equal(t, "tenant", read(sibling).Configs[0].Source)
 	observed()
-	request(admitted, tenant, cell.ID, "configs", mutation("remove", "", &changed.Revision), nil, 200)
+	proxied := http.Header{"Origin": {"https://public.example.test"}, "Sec-Fetch-Site": {"same-origin"}}
+	request(tenant, cell.ID, "configs", mutation("remove", "", &changed.Revision), proxied, 200)
 	require.Equal(t, []call{{"GET", readPath, "", ""}, {"POST", readPath + "/configuration/remove", strconv.Quote(changed.Revision), ""}}, observed())
 	require.Equal(t, initial.Configs, read(cell).Configs)
 	foreignSnapshot, err := store.Runtime.GetCellConfiguration(testjobdb.HookAdminContext(ctx, foreign), jobdb.CellKey{TenantID: foreign, CellID: other.ID})

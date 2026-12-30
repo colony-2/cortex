@@ -21,7 +21,7 @@ func (s *Server) hookView(w http.ResponseWriter, r *http.Request) (context.Conte
 	if r.URL.Query().Get("cellId") == "" {
 		view.Tenant, err = editor.ReadTenant(ctx, tenantID)
 	} else {
-		caller, cell, ok := s.scopedSettingsTarget(w, r)
+		caller, cell, ok := s.scopedSettingsTarget(w, r, "hooks")
 		if !ok {
 			return ctx, editor, view, "", false
 		}

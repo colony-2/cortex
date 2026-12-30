@@ -15,24 +15,6 @@ import (
 
 type callerAuthorization struct{}
 
-type nonLeaseCellConfigAdmission struct{}
-
-type cellConfigClient interface {
-	GetCell(context.Context, jobdb.CellKey) (jobdb.Cell, error)
-	jobdb.CellConfigurationAdmin
-	GetTenantConfiguration(context.Context, string) (jobdb.ConfigurationSnapshot, error)
-}
-
-// NonLeaseCellConfigHandler is for a trusted ingress that already admits tenant
-// settings requests and excludes all lease traffic, including requests without
-// a credential. Do not mount it on a mixed listener or use it as a fallback.
-// The JobDB endpoint must enforce that same admission for cell configuration.
-func (s *Server) NonLeaseCellConfigHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), nonLeaseCellConfigAdmission{}, true)))
-	})
-}
-
 func callerContext(r *http.Request) (context.Context, bool) {
 	authorization := r.Header.Values("Authorization")
 	if len(authorization) != 1 || strings.TrimSpace(authorization[0]) == "" {
@@ -47,12 +29,16 @@ type callerTransport struct {
 }
 
 func (transport callerTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	authorization, _ := request.Context().Value(callerAuthorization{}).(string)
-	if authorization == "" || request.URL.Scheme != transport.origin.Scheme || request.URL.Host != transport.origin.Host {
+	authorization, ok := request.Context().Value(callerAuthorization{}).(string)
+	if !ok || request.URL.Scheme != transport.origin.Scheme || request.URL.Host != transport.origin.Host {
 		return nil, jobdb.ErrConfigurationForbidden
 	}
 	forwarded := request.Clone(request.Context())
-	forwarded.Header.Set("Authorization", authorization)
+	if authorization == "" {
+		forwarded.Header.Del("Authorization")
+	} else {
+		forwarded.Header.Set("Authorization", authorization)
+	}
 	return transport.base.RoundTrip(forwarded)
 }
 
@@ -110,13 +96,19 @@ func settingMutation(panel string, req adminMutation) (string, json.RawMessage, 
 	return key, value, err
 }
 
-func (s *Server) scopedSettingsTarget(w http.ResponseWriter, r *http.Request) (context.Context, jobdb.Cell, bool) {
+func (s *Server) scopedSettingsTarget(w http.ResponseWriter, r *http.Request, panel string) (context.Context, jobdb.Cell, bool) {
 	ctx := r.Context()
+	if panel == "configs" && len(r.Header.Values("X-JobDB-Lease-Token")) != 0 {
+		writeAdminError(w, jobdb.ErrConfigurationForbidden)
+		return ctx, jobdb.Cell{}, false
+	}
 	registry := s.cells
 	if s.callerCells != nil {
 		var ok bool
 		ctx, ok = callerContext(r)
-		if !ok {
+		if panel == "configs" && len(r.Header.Values("Authorization")) == 0 {
+			ctx = context.WithValue(ctx, callerAuthorization{}, "")
+		} else if !ok {
 			writeAdminError(w, jobdb.ErrConfigurationForbidden)
 			return ctx, jobdb.Cell{}, false
 		}
@@ -126,59 +118,31 @@ func (s *Server) scopedSettingsTarget(w http.ResponseWriter, r *http.Request) (c
 		writeAdminError(w, jobdb.ErrScopedConfigurationUnsupported)
 		return ctx, jobdb.Cell{}, false
 	}
-	cell, ok := s.settingsCell(w, r, ctx, registry.GetCell)
-	return ctx, cell, ok
-}
-
-func (s *Server) settingsCell(w http.ResponseWriter, r *http.Request, ctx context.Context, lookup func(context.Context, jobdb.CellKey) (jobdb.Cell, error)) (jobdb.Cell, bool) {
 	key := jobdb.CellKey{TenantID: s.tenantID(r), CellID: r.URL.Query().Get("cellId")}
-	cell, err := lookup(ctx, key)
+	cell, err := registry.GetCell(ctx, key)
 	if err != nil {
 		writeError(w, err)
-		return jobdb.Cell{}, false
+		return ctx, jobdb.Cell{}, false
 	}
 	if cell.ID != key.CellID || cell.TenantID != key.TenantID {
 		writeAdminError(w, jobdb.ErrCellNotFound)
-		return jobdb.Cell{}, false
+		return ctx, jobdb.Cell{}, false
 	}
-	return cell, true
-}
-
-func (s *Server) cellSettingsTarget(w http.ResponseWriter, r *http.Request, panel string) (context.Context, jobdb.Cell, jobdb.CellConfigurationAdmin, func(context.Context, string) (jobdb.ConfigurationSnapshot, error), bool) {
-	ctx := r.Context()
-	if panel == "configs" {
-		if len(r.Header.Values("X-JobDB-Lease-Token")) != 0 {
-			writeAdminError(w, jobdb.ErrConfigurationForbidden)
-			return ctx, jobdb.Cell{}, nil, nil, false
-		}
-		if admitted, _ := ctx.Value(nonLeaseCellConfigAdmission{}).(bool); admitted {
-			if s.nonLeaseConfig == nil {
-				writeAdminError(w, jobdb.ErrScopedConfigurationUnsupported)
-				return ctx, jobdb.Cell{}, nil, nil, false
-			}
-			cell, ok := s.settingsCell(w, r, ctx, s.nonLeaseConfig.GetCell)
-			return ctx, cell, s.nonLeaseConfig, s.nonLeaseConfig.GetTenantConfiguration, ok
-		}
-	}
-	ctx, cell, ok := s.scopedSettingsTarget(w, r)
-	if !ok {
-		return ctx, cell, nil, nil, false
-	}
-	return ctx, cell, s.cellConfiguration, s.cellDefaults.GetTenantConfiguration, true
+	return ctx, cell, true
 }
 
 func (s *Server) readCellSettings(w http.ResponseWriter, r *http.Request, panel string) {
-	ctx, cell, localConfig, getDefaults, ok := s.cellSettingsTarget(w, r, panel)
+	ctx, cell, ok := s.scopedSettingsTarget(w, r, panel)
 	if !ok {
 		return
 	}
 	key := jobdb.CellKey{TenantID: s.tenantID(r), CellID: cell.ID}
-	local, err := localConfig.GetCellConfiguration(ctx, key)
+	local, err := s.cellConfiguration.GetCellConfiguration(ctx, key)
 	if err != nil {
 		writeAdminError(w, err)
 		return
 	}
-	tenant, err := getDefaults(ctx, key.TenantID)
+	tenant, err := s.cellDefaults.GetTenantConfiguration(ctx, key.TenantID)
 	if err != nil {
 		writeAdminError(w, err)
 		return
@@ -241,8 +205,19 @@ func projectSettings(panel string, tenant, local map[string]json.RawMessage) ([]
 	return entries, nil
 }
 
+func allowsCellConfigWriteOrigin(r *http.Request) bool {
+	if len(r.Header.Values("Origin")) > 1 || len(r.Header.Values("Sec-Fetch-Site")) > 1 {
+		return false
+	}
+	return r.Header.Get("Sec-Fetch-Site") == "same-origin" || sameProjectOrigin(r)
+}
+
 func (s *Server) writeCellSettings(w http.ResponseWriter, r *http.Request, panel string) {
-	ctx, cell, localConfig, _, ok := s.cellSettingsTarget(w, r, panel)
+	if panel == "configs" && !allowsCellConfigWriteOrigin(r) {
+		writeAdminError(w, jobdb.ErrConfigurationForbidden)
+		return
+	}
+	ctx, cell, ok := s.scopedSettingsTarget(w, r, panel)
 	if !ok {
 		return
 	}
@@ -259,9 +234,9 @@ func (s *Server) writeCellSettings(w http.ResponseWriter, r *http.Request, panel
 	key := jobdb.CellKey{TenantID: s.tenantID(r), CellID: cell.ID}
 	var revision string
 	if req.Operation == "remove" {
-		revision, err = localConfig.RemoveCellConfigurationValue(ctx, jobdb.RemoveCellConfigurationValueRequest{CellKey: key, Name: name, ExpectedRevision: *req.Revision})
+		revision, err = s.cellConfiguration.RemoveCellConfigurationValue(ctx, jobdb.RemoveCellConfigurationValueRequest{CellKey: key, Name: name, ExpectedRevision: *req.Revision})
 	} else {
-		revision, err = localConfig.SetCellConfigurationValue(ctx, jobdb.SetCellConfigurationValueRequest{CellKey: key, Name: name, Value: value, ExpectedRevision: *req.Revision})
+		revision, err = s.cellConfiguration.SetCellConfigurationValue(ctx, jobdb.SetCellConfigurationValueRequest{CellKey: key, Name: name, Value: value, ExpectedRevision: *req.Revision})
 	}
 	if err != nil {
 		writeAdminError(w, err)

@@ -45,14 +45,6 @@ func NewRemoteServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	nonLeaseConfig, err := remote.New(origin.String(), &http.Client{
-		Transport:     callerBase,
-		Timeout:       client.Timeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	})
-	if err != nil {
-		return nil, err
-	}
 	runtime := artifactNameRuntime{clientRuntime}
 	engine, err := jobworkflow.NewEngineBuilder().WithRuntime(runtime).WithWorkerTenantId(cfg.DefaultTenantID).BuildEngine()
 	if err != nil {
@@ -77,7 +69,6 @@ func NewRemoteServer(cfg Config) (*Server, error) {
 		server.callerSubmission = jobdbschema.WorkflowEngine{Engine: callerEngine, Registry: callerRuntime}
 		server.cellConfiguration = callerRuntime
 		server.cellDefaults = callerRuntime
-		server.nonLeaseConfig = nonLeaseConfig
 		server.callerCellSecrets = callerRuntime
 		server.secretAdmin = &remoteSecretAdmin{base: strings.TrimRight(cfg.JobDBURL, "/"), client: client}
 	}

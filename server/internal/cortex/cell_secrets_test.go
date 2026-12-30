@@ -140,7 +140,6 @@ func TestCellSecretOverridesSQLiteHTTP(t *testing.T) {
 		request(app, target, "", 403, headers)
 		request(app, target, add, 403, headers)
 	}
-	request(app.NonLeaseCellConfigHandler(), target, "", 403, nil)
 	require.Zero(t, cellTraffic.Load(), "locally denied requests must not reach JobDB")
 
 	empty := `{"overrides":[]}`

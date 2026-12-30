@@ -37,7 +37,7 @@ func serveCellSettingsFixture(ctx context.Context, cfg cortex.Config, cellSecret
 		}
 	}
 	jobdbHandler := remote.NewServer(store.Runtime)
-	backend := httptest.NewServer(testjobdb.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fixture := testjobdb.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestCtx := r.Context()
 		if cellSecrets {
 			if auth := r.Header.Get("Authorization"); auth == "Bearer fixture-cell-editor" || (auth == "Bearer fixture-cell-inventory" && r.Method == http.MethodGet) {
@@ -52,16 +52,16 @@ func serveCellSettingsFixture(ctx context.Context, cfg cortex.Config, cellSecret
 			requestCtx = jobdb.WithTenantConfigurationPolicy(requestCtx, func(project string, _ jobdb.TenantConfigurationAction) bool { return project == tenant })
 		}
 		jobdbHandler.ServeHTTP(w, r.WithContext(requestCtx))
-	})))
-	defer backend.Close()
-	cfg.JobDBURL, cfg.StaticFS, cfg.DefaultTenantID = backend.URL, webdist.FS(), tenant
-	app, err := cortex.NewRemoteServer(cfg)
-	if err != nil {
-		return err
-	}
-	var handler http.Handler = app
-	if !cellSecrets {
-		handler = app.NonLeaseCellConfigHandler()
+	}))
+	var handler http.Handler = fixture
+	if cellSecrets {
+		backend := httptest.NewServer(fixture)
+		defer backend.Close()
+		cfg.JobDBURL, cfg.StaticFS, cfg.DefaultTenantID = backend.URL, webdist.FS(), tenant
+		handler, err = cortex.NewRemoteServer(cfg)
+		if err != nil {
+			return err
+		}
 	}
 	server := &http.Server{Addr: cfg.Addr, Handler: handler}
 	go func() {

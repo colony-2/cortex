@@ -18,6 +18,10 @@
 - For destination-specific drafts, leave text and a file selection unsent for one recipient, then send to another. After acceptance, check that the answered request disappears from Drafts and that neither the successor editor nor its accepted payload inherits the old text or file selection.
 - In browser tests for inline reviews, assert the exact title in the Thread message subject and the rendered document or prompt separately within the same message. The embedded reader does not repeat the title as a heading. For unchanged-refresh checks, compare the subject and reader positions before and after the refresh.
 
+## Testing Cell Config through the shipping server
+
+- Run the [Cell Config browser regression](../web/app/playwright.cell-config.config.ts) against the built `cortex serve` command and a separate disposable SQLite JobDB HTTP server. A fixture that replaces the Cortex handler can pass while the shipping command still rejects the browser request. Open the tab, save and reload an override, then restore inheritance and verify the tenant default is unchanged.
+
 ## Testing cell secret authorization
 
 - Exercise inventory-only and edit-only callers against the real JobDB handler with fixture grants. A successful list must not imply write access, and a denied list must not prevent an authorized create-if-absent. `TestCellSecretOverridesSQLiteHTTP` covers both cases.
