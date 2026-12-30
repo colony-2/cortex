@@ -1,0 +1,472 @@
+{
+  "requested_at": "2026-12-30T01:38:05.308780673Z",
+  "request_id": "83ade6c3-ed09-46ce-b84d-5b9f9f305786",
+  "request": {
+    "conversation": [],
+    "directions": [
+      {
+        "allow_attachments": false,
+        "continues_review": true,
+        "document_ids": [
+          "plan/index.md",
+          "requests/b.md"
+        ],
+        "draft": "",
+        "feedback_mode": "required",
+        "id": "ask_target",
+        "label": "Discuss with ui",
+        "recipient_cell": "ui"
+      },
+      {
+        "allow_attachments": false,
+        "continues_review": true,
+        "document_ids": [
+          "plan/index.md",
+          "requests/b.md"
+        ],
+        "draft": "",
+        "feedback_mode": "required",
+        "id": "ask_requester",
+        "label": "Discuss with root",
+        "recipient_cell": "root"
+      },
+      {
+        "allow_attachments": false,
+        "continues_review": false,
+        "document_ids": [
+          "plan/index.md",
+          "requests/b.md"
+        ],
+        "draft": "Check the selected plan against the current checkout. Raise material conflicts before editing. Otherwise implement and test the plan.",
+        "feedback_mode": "required",
+        "id": "launch",
+        "label": "Start ui work",
+        "recipient_cell": "ui"
+      }
+    ],
+    "documents": {
+      "plan/index.md": {
+        "kind": "stored",
+        "name": "plan/index.md",
+        "stored": {
+          "key": {
+            "jobId": "C23OAmIHoiOaFeNL2JFmOhVPpHaqJ",
+            "name": "plan/index.md",
+            "sizeBytes": 30,
+            "taskOrdinal": 20
+          }
+        }
+      },
+      "requests/b.md": {
+        "kind": "stored",
+        "name": "requests/b.md",
+        "stored": {
+          "key": {
+            "jobId": "C23OAmIHoiOaFeNL2JFmOhVPpHaqJ",
+            "name": "requests/b.md",
+            "sizeBytes": 26,
+            "taskOrdinal": 4
+          }
+        }
+      }
+    },
+    "feedback": {
+      "label": "Comment"
+    },
+    "overview_document_id": "plan/index.md",
+    "question": "C2 is presenting proposal 2 of 2 for ui. C2 already started work in storage. The requester can continue without waiting for this result.\n\nThe UI can link to completed writes.",
+    "review_id": "5ba85d70-707f-4844-bd58-c9fe8b8b740d",
+    "revision": 1,
+    "sender_cell": "ui",
+    "settings": [],
+    "title": "root and ui — Display receipts"
+  },
+  "request_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "conversation": {
+        "const": []
+      },
+      "directions": {
+        "const": [
+          {
+            "allow_attachments": false,
+            "continues_review": true,
+            "document_ids": [
+              "plan/index.md",
+              "requests/b.md"
+            ],
+            "draft": "",
+            "feedback_mode": "required",
+            "id": "ask_target",
+            "label": "Discuss with ui",
+            "recipient_cell": "ui"
+          },
+          {
+            "allow_attachments": false,
+            "continues_review": true,
+            "document_ids": [
+              "plan/index.md",
+              "requests/b.md"
+            ],
+            "draft": "",
+            "feedback_mode": "required",
+            "id": "ask_requester",
+            "label": "Discuss with root",
+            "recipient_cell": "root"
+          },
+          {
+            "allow_attachments": false,
+            "continues_review": false,
+            "document_ids": [
+              "plan/index.md",
+              "requests/b.md"
+            ],
+            "draft": "Check the selected plan against the current checkout. Raise material conflicts before editing. Otherwise implement and test the plan.",
+            "feedback_mode": "required",
+            "id": "launch",
+            "label": "Start ui work",
+            "recipient_cell": "ui"
+          }
+        ]
+      },
+      "documents": {
+        "const": {
+          "plan/index.md": {
+            "kind": "stored",
+            "name": "plan/index.md",
+            "stored": {
+              "key": {
+                "jobId": "C23OAmIHoiOaFeNL2JFmOhVPpHaqJ",
+                "name": "plan/index.md",
+                "sizeBytes": 30,
+                "taskOrdinal": 20
+              }
+            }
+          },
+          "requests/b.md": {
+            "kind": "stored",
+            "name": "requests/b.md",
+            "stored": {
+              "key": {
+                "jobId": "C23OAmIHoiOaFeNL2JFmOhVPpHaqJ",
+                "name": "requests/b.md",
+                "sizeBytes": 26,
+                "taskOrdinal": 4
+              }
+            }
+          }
+        }
+      },
+      "feedback": {
+        "const": {
+          "label": "Comment"
+        }
+      },
+      "overview_document_id": {
+        "const": "plan/index.md"
+      },
+      "question": {
+        "const": "C2 is presenting proposal 2 of 2 for ui. C2 already started work in storage. The requester can continue without waiting for this result.\n\nThe UI can link to completed writes."
+      },
+      "review_id": {
+        "const": "5ba85d70-707f-4844-bd58-c9fe8b8b740d"
+      },
+      "revision": {
+        "const": 1
+      },
+      "sender_cell": {
+        "const": "ui"
+      },
+      "settings": {
+        "const": []
+      },
+      "title": {
+        "const": "root and ui — Display receipts"
+      }
+    },
+    "required": [
+      "conversation",
+      "directions",
+      "documents",
+      "feedback",
+      "overview_document_id",
+      "question",
+      "revision",
+      "sender_cell",
+      "settings",
+      "title",
+      "review_id"
+    ],
+    "type": "object"
+  },
+  "presentation": {
+    "type": "review/v2"
+  },
+  "title": "root and ui — Display receipts",
+  "context": {},
+  "response_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "oneOf": [
+      {
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "feedback": {
+                "pattern": "[^\t-\r    -     　﻿]"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "attachments": {
+            "items": {
+              "properties": {
+                "kind": {
+                  "const": "stored"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "stored": {
+                  "properties": {
+                    "key": {
+                      "properties": {
+                        "jobId": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "sizeBytes": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "taskOrdinal": {
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "jobId",
+                        "taskOrdinal",
+                        "name",
+                        "sizeBytes"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "key"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kind",
+                "stored"
+              ],
+              "type": "object"
+            },
+            "maxItems": 0,
+            "type": "array"
+          },
+          "direction": {
+            "const": "ask_target"
+          },
+          "feedback": {
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "direction",
+          "feedback",
+          "attachments",
+          "settings"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "feedback": {
+                "pattern": "[^\t-\r    -     　﻿]"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "attachments": {
+            "items": {
+              "properties": {
+                "kind": {
+                  "const": "stored"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "stored": {
+                  "properties": {
+                    "key": {
+                      "properties": {
+                        "jobId": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "sizeBytes": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "taskOrdinal": {
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "jobId",
+                        "taskOrdinal",
+                        "name",
+                        "sizeBytes"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "key"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kind",
+                "stored"
+              ],
+              "type": "object"
+            },
+            "maxItems": 0,
+            "type": "array"
+          },
+          "direction": {
+            "const": "ask_requester"
+          },
+          "feedback": {
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "direction",
+          "feedback",
+          "attachments",
+          "settings"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "feedback": {
+                "pattern": "[^\t-\r    -     　﻿]"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "attachments": {
+            "items": {
+              "properties": {
+                "kind": {
+                  "const": "stored"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "stored": {
+                  "properties": {
+                    "key": {
+                      "properties": {
+                        "jobId": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "sizeBytes": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "taskOrdinal": {
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "jobId",
+                        "taskOrdinal",
+                        "name",
+                        "sizeBytes"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "key"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kind",
+                "stored"
+              ],
+              "type": "object"
+            },
+            "maxItems": 0,
+            "type": "array"
+          },
+          "direction": {
+            "const": "launch"
+          },
+          "feedback": {
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "direction",
+          "feedback",
+          "attachments",
+          "settings"
+        ],
+        "type": "object"
+      }
+    ]
+  }
+}

@@ -7,7 +7,7 @@ import RecordedTaskInfo from './RecordedTaskInfo';
 import { compactDuration, recordedTimeline } from '../utils/recordedTaskTiming';
 import { useRecordedTasks } from '../hooks/useRecordedTasks';
 import { hasThreadInput, ThreadSnapshotContext, useThreadInput, type ThreadSnapshot } from '../hooks/useThreadInput';
-import { object, valueText } from './conversationPresentation';
+import { object, senderCell, valueText } from './conversationPresentation';
 import { messagePreview, readInboxSort, threadTitle } from '../utils/jobInbox';
 import { useInboxReadReceipt, useOptionalJobInbox } from '../hooks/useJobInbox';
 import { useSavedReviewDrafts } from '../hooks/useReviewDraft';
@@ -414,6 +414,8 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
   const currentReviewId = pendingForm?.presentation?.type === 'review/v2' && typeof reviewRequest.review_id === 'string'
     ? reviewRequest.review_id : undefined;
   const threadReviewId = threadParams.get('review_id') ?? currentReviewId;
+  const currentRequestSender = threadReviewId === currentReviewId && pendingForm?.presentation?.type === 'review/v2'
+    ? senderCell(reviewRequest) : undefined;
   const pendingTitle = pendingForm?.title?.trim() || valueText(reviewRequest.title ?? '').trim();
   const pendingLabel = messagePreview(pendingTitle || pendingForm?.question || valueText(reviewRequest.question ?? ''));
   const pendingInputError = selectedInput.error;
@@ -938,6 +940,7 @@ function JobStoryContent({ projectId, onThreadChange }: JobStoryPageProps) {
           initial={initialMessage}
           currentIsReview={pendingIsReview || !!threadReviewId}
           currentReviewId={threadReviewId}
+          currentRequestSender={currentRequestSender}
           currentRequestTime={pendingInputDetails?.startTime}
           currentRequestTitle={pendingTitle || undefined}
           currentRequestLabel={pendingLabel} currentSubjectIsPrompt={!pendingTitle && !!pendingLabel} openCurrent={threadWantsInput || threadParams.has('review_id')} currentRequestId={threadRequestId === null && (!threadReviewId || threadReviewId === currentReviewId) ? pendingInputDetails?.form.request_id : undefined} cellName={job?.cell_name} onInventory={receiveInventory} onBack={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('occurrenceId'); next.delete('requestId'); return next; })} tenant={projectId} job={jobId} occurrence={threadParams.get('occurrenceId') ?? undefined}

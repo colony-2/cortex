@@ -2,6 +2,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import type { ReviewV2Request } from '@colony2/shared';
 import type { ReaderDocument } from './ReviewDocuments';
 import { referenceIdentity } from './historicalDocuments';
+import { senderCell } from './conversationPresentation';
 import SafeMessageMarkdown from './SafeMessageMarkdown';
 
 function lastAgentTurn(request: ReviewV2Request) {
@@ -32,13 +33,16 @@ export default function ReviewMessageBody({ request, hasDocument, children, docu
   documentLinks?: ComponentProps<typeof SafeMessageMarkdown>['documentLinks'];
 }) {
   const answer = lastAgentTurn(request);
+  const answerSender = senderCell(answer);
   const hasPrompt = !!request.question.trim();
   const answerText = answer?.text.trim();
+  const showAnswerSender = !!answerSender && (!!answerText || !!answer?.attachments.length);
   const repeatedAnswer = answerText && (request.question.trim() === answerText || request.question.trimStart().startsWith(`${answerText}\n\n`));
-  if (!answer?.text.trim() && !hasPrompt && !children) return null;
+  if (!answerText && !showAnswerSender && !hasPrompt && !children) return null;
 
   return <>
     <section aria-label="Review message" className="review-message-body">
+      {showAnswerSender && <p><strong>Reply from {answerSender}</strong></p>}
       {answerText && !repeatedAnswer && <p className="review-message-answer">{answer?.text}</p>}
       {hasPrompt && <SafeMessageMarkdown documentLinks={documentLinks}>{request.question}</SafeMessageMarkdown>}
       {children}

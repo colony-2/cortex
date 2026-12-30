@@ -1,6 +1,10 @@
 import { stringifyJobJSON, type HistoryEntry, type HistoryValue } from '@colony2/shared';
 export const object = (v: unknown): Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, any> : {};
 export const valueText = (v: unknown): string => typeof v === 'string' ? v : stringifyJobJSON(v, 2) ?? 'Unavailable';
+export function senderCell(message: unknown): string | undefined {
+  const sender = object(message).sender_cell;
+  return typeof sender === 'string' ? sender.trim() || undefined : undefined;
+}
 export function recordedTime(value: HistoryValue): { text: string; title?: string } {
   const raw = value.raw;
   if (!value.present || typeof raw !== 'string' || !/^\d{4}-\d\d-\d\dT/.test(raw) || raw.startsWith('0001-') || raw.startsWith('0000-')) return {text:'Time not recorded'};

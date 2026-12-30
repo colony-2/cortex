@@ -12,7 +12,7 @@ import ReviewDocuments, { type ReaderDocument } from './ReviewDocuments';
 import FinalDocuments from './FinalDocuments';
 import SafeMessageMarkdown from './SafeMessageMarkdown';
 import { historicalDocuments, referenceIdentity } from './historicalDocuments';
-import { object, valueText, recordedTime, savedAnswers, reviewer } from './conversationPresentation';
+import { object, valueText, recordedTime, savedAnswers, reviewer, senderCell } from './conversationPresentation';
 import './conversation.css';
 import ReviewMessageBody, { withAnswerAttachments } from './ReviewMessageBody';
 import { parseReviewV2 } from '@colony2/shared';
@@ -127,7 +127,7 @@ export function FoldedConversationTimeline({
     const response = part === 'response';
     const actor = object(object(entry.actor.receipt).actor).id
       || (entry.actor.legacy_user_id?.present ? entry.actor.legacy_user_id.raw : undefined);
-    const sender = response ? (actor ? valueText(actor) : 'Unknown') : cellName || 'Cell';
+    const sender = response ? (actor ? valueText(actor) : 'Unknown') : senderCell(review) || cellName || 'Cell';
     const planningResponse = response && isPlanningResponse(entry);
     const preview = response ? (planningResponse ? 'Planning answers' : savedAnswers(fields, entry.accepted_response.raw, true)) : title || prompt || `${entry.kind} request`;
     let label: MessageLabel = isReview ? 'Review' : 'Question';
@@ -465,6 +465,7 @@ export function CurrentActivity({ metadata, freshness, inline = false, dependenc
 }
 type ConversationProps = {
   children?: ReactNode; initial?: InitialMessage; currentRequestLabel?: string; currentRequestTitle?: string; currentSubjectIsPrompt?: boolean; currentRequestTime?: string; currentReviewId?: string; currentIsReview?: boolean; openCurrent?: boolean; folded?: boolean; currentRequestId?: string; cellName?: string;
+  currentRequestSender?: string;
   onSnapshot?: (snapshot:ThreadSnapshot) => void;
   onInventory?: (rows: HistoryPage['input_artifacts'], denied?: boolean) => void;
   tenant: string; job: string; occurrence?: string; requestId?: string; onOpen: (entry: string) => void; onBack?: () => void; refreshKey?: unknown;
@@ -477,7 +478,7 @@ export default function JobConversation(props: ConversationProps) {
   const identity = JSON.stringify([getUserEmail(), props.tenant, props.job]);
   return <Conversation key={identity} identity={identity} {...props}/>;
 }
-function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurrence, requestId, onOpen, onBack, refreshKey, folded=false, currentRequestId, cellName, children, initial, metadata, currentRequestLabel, currentRequestTitle, currentSubjectIsPrompt, currentRequestTime, currentReviewId, currentIsReview, openCurrent, autoRefresh = false, refreshIntervalMs = 5000 }: ConversationProps & {identity: string}) {
+function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurrence, requestId, onOpen, onBack, refreshKey, folded=false, currentRequestId, cellName, children, initial, metadata, currentRequestLabel, currentRequestTitle, currentSubjectIsPrompt, currentRequestTime, currentRequestSender, currentReviewId, currentIsReview, openCurrent, autoRefresh = false, refreshIntervalMs = 5000 }: ConversationProps & {identity: string}) {
   const [page, setPage] = useState<HistoryPage>();
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [error, setError] = useState('');
@@ -654,7 +655,7 @@ function Conversation({ tenant, job, identity, onInventory, onSnapshot, occurren
     key: currentReviewId ? JSON.stringify(['review', currentReviewId]) : currentRequestId || 'current',
     reviewId: currentReviewId, forceOpen: openCurrent, occurrence: activeRequest?.entry_id,
     time: { value: activeRequest?.requested_at?.present ? activeRequest.requested_at.raw : currentRequestTime },
-    sender: cellName || 'Cell', subject: currentRequestLabel || 'Waiting for your response', subjectIsBodyPreview: currentSubjectIsPrompt, label: currentIsReview ? 'Review' : 'Question', node: children,
+    sender: currentRequestSender || cellName || 'Cell', subject: currentRequestLabel || 'Waiting for your response', subjectIsBodyPreview: currentSubjectIsPrompt, label: currentIsReview ? 'Review' : 'Question', node: children,
     expandedSubject: currentRequestTitle,
   } : undefined;
   if (accessDenied) return <section aria-label="Thread messages"><Alert type="warning" message="History unavailable" description={error} /></section>;

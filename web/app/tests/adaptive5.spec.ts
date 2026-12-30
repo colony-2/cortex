@@ -1,8 +1,15 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { adaptive5Fixture } from './helpers/adaptive5';
+import { adaptive5Fixture, adaptive5FixtureWithOptions } from './helpers/adaptive5';
 import { authorizeV2, v2Path } from './helpers/reviewV2';
 import negotiation from './fixtures/adaptive5/negotiation-forms.json' with { type: 'json' };
 import planning from './fixtures/adaptive5/plan-forms.json' with { type: 'json' };
+import receipts from './fixtures/adaptive5/display-receipts/review-form.json' with { type: 'json' };
+
+const receiptDocuments = {
+  'plan/index.md': readFileSync(new URL('./fixtures/adaptive5/display-receipts/plan.md', import.meta.url), 'utf8'),
+  'requests/b.md': readFileSync(new URL('./fixtures/adaptive5/display-receipts/request.md', import.meta.url), 'utf8'),
+};
 
 async function capture(page: Page, name: string, width: number) {
   if (process.env.CORTEX_ADAPTIVE5_CAPTURE) await page.screenshot({
@@ -13,6 +20,15 @@ async function capture(page: Page, name: string, width: number) {
 const composer = (page: Page) => page.getByRole('region',{name:'Response composer'});
 const action = (page: Page, name: string) => page.getByRole('button',{name,exact:true});
 const comment = (page: Page) => composer(page).getByRole('textbox',{name:'Comment (required)'});
+const messageRow = (page: Page, text: string) => page.locator('.thread-message').filter({hasText:text});
+const messageHeader = (page: Page, text: string) => messageRow(page,text).locator(':scope > summary');
+const speaker = (page: Page, subject: string) => messageHeader(page,subject).locator('.thread-message-sender');
+async function discuss(page: Page, cell: string, text: string) {
+  await action(page,`Discuss with ${cell}`).click();
+  await comment(page).fill(text);
+  await action(page,`Send · Discuss with ${cell}`).click();
+  await expect(page).toHaveURL(/\/jobs\?inbox=reviews$/);
+}
 async function switchRecipient(page: Page, from: string, to: string) {
   await composer(page).getByRole('button',{name:`Change response type: Ask ${from}`}).click();
   await page.getByRole('menuitem',{name:`Ask ${to}`}).click();
@@ -64,6 +80,122 @@ const mixedForm = {
 for (const width of [1440,390]) test.describe(`${width}px`, () => {
   test.use({viewport:{width,height:width<768?844:980},isMobile:width<768,hasTouch:width<768});
   test.beforeEach(async ({page,baseURL}) => authorizeV2(page,baseURL!));
+
+  test('attributes the Display receipts proposal to ui before and after responding', async ({page}) => {
+    const fixture = await adaptive5FixtureWithOptions(page,[receipts],{unified:true,documents:receiptDocuments});
+    const jobPath = '/project/v2/jobs/one';
+    const reply = 'Please verify the restart guarantee.';
+    const author = speaker(page,receipts.title);
+    await page.goto(jobPath);
+    await expect(page.getByLabel('Job cell')).toHaveText('root');
+    await expect(page.getByText('Verify recovery after restart.',{exact:true})).toBeVisible();
+    await expect(author).toHaveText('ui');
+    await capture(page,'display-receipts-pending',width);
+
+    await discuss(page,'root',reply);
+    expect(fixture.submissions).toEqual([{direction:'ask_requester',feedback:reply,settings:{},attachments:[]}]);
+    await page.goto(jobPath);
+    await expect(author).toHaveText('ui');
+    await expect(speaker(page,reply)).toHaveText('review@example.com');
+    await page.reload();
+    await expect(author).toHaveText('ui');
+    await expect(speaker(page,reply)).toHaveText('review@example.com');
+    await expect(page.getByLabel('Job cell')).toHaveText('root');
+    await expect(action(page,'Discuss with root')).toHaveCount(0);
+    await capture(page,'display-receipts-history',width);
+  });
+
+  test('attributes an attachment-only agent turn after reopening the review', async ({page}) => {
+    const replyDocumentBody = 'Storage verified the restart guarantee.';
+    const replyAttachment = {
+      kind:'stored', name:'reply.md', stored:{key:{...receipts.request.documents['plan/index.md'].stored.key,
+        name:'reply.md', sizeBytes:Buffer.byteLength(replyDocumentBody)}},
+    };
+    const conversation = [{role:'agent', text:'', sender_cell:'storage', attachments:[replyAttachment]}];
+    const form = {
+      ...receipts, request:{...receipts.request, question:'', conversation},
+      request_schema:{...receipts.request_schema,properties:{...receipts.request_schema.properties,
+        question:{const:''},conversation:{const:conversation}}},
+    };
+    const fixture = await adaptive5FixtureWithOptions(page,[form],{
+      unified:true,documents:{...receiptDocuments,'reply.md':replyDocumentBody},
+    });
+    const jobPath = '/project/v2/jobs/one';
+    const humanReply = 'Thanks for the attachment.';
+    const review = messageRow(page,form.title);
+    const attachment = review.getByRole('button',{name:'reply.md',exact:true});
+    const replyAuthor = review.getByText('Reply from storage',{exact:true});
+    await page.goto(jobPath);
+    await expect(attachment).toBeVisible();
+    await expect(replyAuthor).toBeVisible();
+    await capture(page,'attachment-only-pending',width);
+    await discuss(page,'root',humanReply);
+
+    await page.goto(jobPath);
+    await page.reload();
+    await expect(speaker(page,humanReply)).toHaveText('review@example.com');
+    await messageHeader(page,form.title).click();
+    await expect(attachment).toBeVisible();
+    await expect(speaker(page,form.title)).toHaveText('ui');
+    await expect(page.getByLabel('Job cell')).toHaveText('root');
+    await expect(replyAuthor).toBeVisible();
+    await capture(page,'attachment-only-history',width);
+    await attachment.click();
+    await expect(page.getByRole('dialog').getByText(replyDocumentBody,{exact:true})).toBeVisible();
+    expect(fixture.submissions).toEqual([{direction:'ask_requester',feedback:humanReply,settings:{},attachments:[]}]);
+  });
+
+  test('keeps alternating agent speakers and legacy fallbacks separate from reply destinations', async ({page}) => {
+    const initialReply = 'Please review this as well.';
+    const nextReply = 'Thanks for checking.';
+    const agentText = 'This was verified in the UI.';
+    const human = {
+      role:'human', text:initialReply, direction:'ask_target', recipient_cell:'ui', attachments:[],
+      receipt:{actor:{kind:'human',id:'review@example.com'}},
+    };
+    const {sender_cell: _sender, ...legacyRequest} = receipts.request;
+    const revision = (id: string, title: string, request: object) => ({
+      ...receipts, title, request_id:id, request:{...legacyRequest,...request,title},
+    });
+    const storage = revision('storage-response','Storage follow-up',{
+      sender_cell:'storage', question:agentText,
+      conversation:[human,{role:'agent',text:agentText,sender_cell:'ui',attachments:[]}],
+    });
+    const legacy = revision('legacy-response','Legacy follow-up',{
+      conversation:[
+        ...storage.request.conversation,
+        {...human,text:nextReply,direction:'ask_requester',recipient_cell:'root'},
+        {role:'agent',text:'Deployment needs a second check.',sender_cell:'storage',attachments:[]},
+      ],
+    });
+    const fixture = await adaptive5FixtureWithOptions(page,[receipts,storage,legacy],{unified:true,documents:receiptDocuments});
+    const jobPath = '/project/v2/jobs/one';
+    await page.goto(jobPath);
+    await expect(speaker(page,receipts.title)).toHaveText('ui');
+    await discuss(page,'ui',initialReply);
+    await page.goto(jobPath);
+    await expect(speaker(page,storage.title)).toHaveText('storage');
+    await expect(messageRow(page,storage.title).getByText('Reply from ui',{exact:true})).toBeVisible();
+    await expect(messageRow(page,storage.title).getByText(agentText,{exact:true})).toHaveCount(1);
+    await discuss(page,'root',nextReply);
+    await page.goto(jobPath);
+    await expect(speaker(page,legacy.title)).toHaveText('root');
+    await expect(messageRow(page,legacy.title).getByText('Reply from storage',{exact:true})).toBeVisible();
+    await discuss(page,'ui','Proceed with the second check.');
+
+    await page.goto(jobPath);
+    await page.reload();
+    const earlier = page.getByText(/earlier messages/);
+    await earlier.click();
+    await expect(speaker(page,receipts.title)).toHaveText('ui');
+    await expect(speaker(page,storage.title)).toHaveText('storage');
+    await expect(speaker(page,legacy.title)).toHaveText('root');
+    await expect(speaker(page,initialReply)).toHaveText('review@example.com');
+    await expect(speaker(page,nextReply)).toHaveText('review@example.com');
+    await messageHeader(page,storage.title).click();
+    await expect(messageRow(page,storage.title).getByText('Reply from ui',{exact:true})).toBeVisible();
+    expect(fixture.submissions.map(response => response.direction)).toEqual(['ask_target','ask_requester','ask_target']);
+  });
 
   test('frozen single required response has an inline editor and explicit Send', async ({page}) => {
     const fixture = await adaptive5Fixture(page,frozenForm);

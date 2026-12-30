@@ -19,6 +19,7 @@
 - The planning interview fallback tests abort the Vite dev request for `PlanningInterview.tsx`. Run them with `playwright.planning.config.ts`; `vite preview` serves a hashed JavaScript chunk, so that interceptor never triggers. To test the same failure against a production build, intercept the emitted interview chunk instead.
 - In browser tests for inline reviews, assert the exact title in the Thread message subject and the rendered document or prompt separately within the same message. The embedded reader does not repeat the title as a heading. For unchanged-refresh checks, compare the subject and reader positions before and after the refresh.
 - Test review reply footer changes in both the desktop inline composer and the full-screen composer that opens at narrow widths. They share the action buttons but use different footer layouts, so finding a button by name does not verify its placement. The [review usability tests](../web/app/tests/review-v2-usability.spec.ts) verify that **Discard draft** sits at the bottom-right, away from **Send**, and clears the feedback without submitting.
+- For speaker attribution, test a request whose sender differs from the job cell. Assert the pending header, submit a reply, then reload and assert the recorded request and receipt actor separately. The [Adaptive5 regression](../web/app/tests/adaptive5.spec.ts) covers both paths: the live input form and the saved conversation entry.
 
 ## Testing Cell Config through the shipping server
 
