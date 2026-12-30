@@ -187,7 +187,7 @@ it('A08/A09 clean approval exposes whitespace and empty files without dropping o
  fireEvent.click(screen.getByRole('button',{name:'Approve direction',exact:true}));
  expect(inputActivityService.submitReviewV2).not.toHaveBeenCalled();expect(screen.getByLabelText('Question or requested change (not allowed)')).toHaveValue(' ');
  expect(screen.getByRole('button',{name:'Remove empty.md (1)'})).toBeVisible();
- fireEvent.click(screen.getByRole('button',{name:'Remove feedback draft'}));fireEvent.click(screen.getByRole('button',{name:'Remove empty.md (1)'}));
+ fireEvent.click(screen.getByRole('button',{name:'Discard draft',exact:true}));fireEvent.click(screen.getByRole('button',{name:'Remove empty.md (1)'}));
  expect(inputActivityService.submitReviewV2).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Send · Approve direction'}));
  await screen.findByText(/Connection lost/);expect(inputActivityService.submitReviewV2).toHaveBeenCalledTimes(1);
 });
@@ -204,7 +204,7 @@ it('A11/A12 invalid applicable settings block sending while inapplicable setting
  expect(gear).toHaveFocus();expect(inputActivityService.submitReviewV2).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:'Request changes',exact:true}));fireEvent.change(screen.getByLabelText('Question or requested change (required)'),{target:{value:'Changes'}});
  fireEvent.click(screen.getByRole('button',{name:'Send · Request changes'}));expect(inputActivityService.submitReviewV2).not.toHaveBeenCalled();
- fireEvent.click(screen.getByRole('button',{name:'Remove feedback draft'}));
+ fireEvent.click(screen.getByRole('button',{name:'Discard draft',exact:true}));
  fireEvent.click(screen.getByRole('button',{name:'Back',exact:true}));
  fireEvent.click(screen.getByRole('button',{name:'Approve direction',exact:true}));
  fireEvent.click(screen.getByRole('button',{name:'Send · Approve direction'}));

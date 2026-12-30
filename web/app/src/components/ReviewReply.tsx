@@ -393,7 +393,6 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
           <div className="review-feedback-size" data-feedback={feedback}>
             <Input.TextArea ref={feedbackInput} id={feedbackId} value={feedback} readOnly={policy?.mode==='forbidden'} onChange={e=>{setFeedback(e.target.value);setSubmitError('');}} rows={3} />
           </div>
-          {feedback!==''&&<Button size="small" type="text" onClick={()=>{setFeedback('');setSubmitError('');}}>Remove feedback draft</Button>}
         </div>}
         {!!sharedDocuments.length && <fieldset className="review-share-files"><legend>Files to share</legend>
           {sharedDocuments.map(setting => <label key={setting.id}><input type="checkbox" checked={drafts[setting.id] === true}
@@ -410,7 +409,7 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
         </fieldset>}
         {files.length > 0 && <div className="review-v2-upload">{files.map((file,i)=><div key={i}><span>{file.name} ({file.size} bytes)</span> <Button size="small" type="text" aria-label={`Remove ${file.name} (${i+1})`} onClick={()=>{setFiles(previous=>previous.filter((_,index)=>index!==i));if(fileInput.current)fileInput.current.value='';setSubmitError('');}}>Remove</Button></div>)}</div>}
         </div>
-        <div className={docked ? 'inbox-compose-actions review-reply-footer' : 'review-v2-directions'}>
+        <div className={`review-v2-composer-actions ${docked ? 'inbox-compose-actions review-reply-footer' : 'review-v2-directions'}`}>
           <Tooltip title={confirmation ? sendLabel : `${sendLabel} (Ctrl or ⌘ + Enter)`}><Button ref={sendButton} type="primary" shape={docked ? 'round' : undefined}
             aria-label={inline || confirmation ? sendLabel : `Send · ${selected.label}`} aria-keyshortcuts={confirmation ? undefined : "Control+Enter Meta+Enter"} onClick={()=>void submit(selected.id)}>{sendLabel}</Button></Tooltip>
           {allowUploads && <>
@@ -425,6 +424,7 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
             setComposerOpen(false);
             requestAnimationFrame(()=>actionButtons.current.get(selected.id)?.focus({preventScroll:true}));
           }}>Back</Button>}
+          {feedback!==''&&<Button className="review-v2-discard-draft" size="small" type="text" onClick={()=>{setFeedback('');setSubmitError('');}}>Discard draft</Button>}
         </div>
       </section>}
     </fieldset>

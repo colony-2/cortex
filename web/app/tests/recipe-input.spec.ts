@@ -1373,7 +1373,7 @@ test.describe('review/v2 continuous discussion',()=>{
     await expect(page.getByText(/Example count: Expected integer/)).toBeVisible();
     await page.getByRole('button',{name:'Back',exact:true}).click();
     await page.getByRole('button',{name:'Approve direction',exact:true}).click();
-    await page.getByRole('button',{name:'Remove feedback draft',exact:true}).click();
+    await page.getByRole('button',{name:'Discard draft',exact:true}).click();
     await expect(page.getByText(/This direction does not allow attachments/)).toBeVisible();
     await page.getByRole('button',{name:'Remove comments.md (1)',exact:true}).click();
     await expect(page.getByRole('button',{name:'Send · Approve direction',exact:true})).toBeVisible();

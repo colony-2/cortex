@@ -172,6 +172,29 @@ test('choosing Request changes at the bottom brings Send into view and focuses f
  await expect(page.getByRole('button', {name:'Send · Request changes'})).toBeInViewport({ratio:1, timeout:3000});
 });
 
+for (const width of [1440, 390]) test(`discard draft stays in the bottom-right corner at ${width}px`, async ({page}) => {
+  await page.setViewportSize({width, height: 900});
+  const fixture = await reviewV2BrowserFixture(page);
+  await page.goto(v2Path);
+  await askQuestion(page);
+  const composer = (width === 390 ? replyWindow(page) : page).getByRole('region', {name: 'Response composer'});
+  const feedback = composer.getByRole('textbox', {name: 'Question or requested change (required)'});
+  const send = composer.getByRole('button', {name: 'Send · Ask a question'});
+  const discard = composer.getByRole('button', {name: 'Discard draft', exact: true});
+  await expect(feedback).toBeVisible();
+  await expect(discard).toBeHidden();
+  await feedback.fill('An unsent question');
+  await expect(discard).toBeVisible();
+  const [panel, sendButton, discardButton] = await Promise.all([composer.boundingBox(), send.boundingBox(), discard.boundingBox()]);
+  expect(Math.abs(panel!.x + panel!.width - discardButton!.x - discardButton!.width)).toBeLessThan(20);
+  expect(Math.abs(panel!.y + panel!.height - discardButton!.y - discardButton!.height)).toBeLessThan(24);
+  expect(discardButton!.x - sendButton!.x - sendButton!.width).toBeGreaterThan(24);
+  await discard.click();
+  await expect(feedback).toHaveValue('');
+  await expect(discard).toBeHidden();
+  expect(fixture.state.submits).toHaveLength(0);
+});
+
 test('the inline reply can switch between a recipe choice, feedback and approval without posting a draft', async ({page})=>{
  const fixture=await reviewV2BrowserFixture(page);await page.goto(v2Path);await v2Selected(page,0);
  const composer=page.getByRole('region',{name:'Response composer'});
@@ -186,7 +209,7 @@ test('the inline reply can switch between a recipe choice, feedback and approval
  await expect(composer.getByRole('button',{name:'Change response type: Approve direction'}).locator('svg[data-icon="check-circle"]')).toBeVisible();
  await expect(composer.getByLabel('Question or requested change (not allowed)')).toHaveValue('Keep this draft');
  expect(fixture.state.submits).toHaveLength(0);
- await composer.getByRole('button',{name:'Remove feedback draft'}).click();
+ await composer.getByRole('button',{name:'Discard draft',exact:true}).click();
  await expect(composer.getByRole('textbox')).toHaveCount(0);
  await composer.getByRole('button',{name:'Send · Approve direction'}).click();
  await expect.poll(()=>fixture.state.submits.length).toBe(1);

@@ -53,6 +53,8 @@
 .review-v2-directions button {white-space:normal;height:auto;min-height:36px;max-width:100%}
 .review-v2-composer {display:flex;flex-direction:column;gap:12px;padding:12px;border:1px solid #dce3ed;border-radius:10px;background:#fff}
 .review-v2-composer .review-v2-directions .ant-btn-primary {scroll-margin-block:12px}
+.review-v2-composer-actions {flex-wrap:wrap;align-items:center}
+.review-v2-composer-actions .review-v2-discard-draft {margin-inline-start:auto}
 .review-v2-composer-header {display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:#526174}
 .review-v2-composer-header > span {min-width:0;overflow-wrap:anywhere}
 .review-v2-composer-header .ant-btn {white-space:normal;height:auto;min-height:32px;max-width:100%}
