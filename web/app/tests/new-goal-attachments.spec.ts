@@ -75,7 +75,9 @@ for (const width of [1440, 390]) test(`pasted PNG persists exact bytes and rende
    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
    return Array.from(bytes);
  }));
- await expect(prompt.locator('img')).toBeVisible();
+ await dialog.getByRole('button', { name: 'Formatting options', exact: true }).click();
+ await dialog.getByRole('button', { name: 'Preview', exact: true }).click();
+ await expect(dialog.getByRole('region', { name: 'Message preview' }).getByRole('img', { name: 'flow.png' })).toBeVisible();
  const responseEvent = page.waitForResponse(response => response.url().endsWith(`/api/projects/${tenant}/jobs`) && response.request().method() === 'POST');
  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
  const response = await responseEvent; expect(response.status(), await response.text()).toBe(201);

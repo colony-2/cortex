@@ -3,7 +3,7 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import { imageDimensions, IMAGE_LIMIT, ImagePixelLimitError, rasterType } from '../components/review/document';
 import { validateGoalAttachments } from './goalAttachments';
-import type { ReviewImagePasteOutcome, ReviewImagePasteResult } from 'critrev/react';
+type ImagePasteResult = { reject: true } | { images: { src: string; alt: string }[] };
 
 const parser = unified().use(remarkParse).use(remarkGfm);
 // Use the same CommonMark + GFM dialect as prompt readers; code is never an image.
@@ -66,7 +66,7 @@ export class DraftImages {
     allowWithoutPreview?: boolean;
   }) {}
   activate() { this.disposed = false; }
-  stage(files: readonly File[]): ReviewImagePasteResult {
+  stage(files: readonly File[]): ImagePasteResult {
     if (this.disposed) return { reject: true };
     const usedNames = new Set([...this.explicit(), ...this.files()].map(file => file.name));
     const staged = files.map(original => {
@@ -99,7 +99,7 @@ export class DraftImages {
       if (!this.disposed && this.entries.get(item.file.name) === item) { Object.assign(item, { status: 'invalid', error: (reason as Error).message }); this.changed(); }
     });
   }
-  finish(outcome: ReviewImagePasteOutcome) {
+  finish(outcome: { inserted: boolean }) {
     const batch = this.staged;
     this.staged = [];
     if (outcome.inserted) return;

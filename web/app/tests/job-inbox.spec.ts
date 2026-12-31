@@ -1005,7 +1005,9 @@ for (const width of [390, 1440]) test(`Cancel and Archive composers use exact ta
   await expect(attachments.getByRole('listitem')).toHaveCount(2);
   const files = await attachments.locator('li > span:not(.anticon)').allTextContents();
   expect(files).toEqual(['picked.txt', 'dropped.txt']);
-  await expect(messageBody.locator('img')).toBeVisible();
+  await message.getByRole('button', { name: 'Formatting options' }).click();
+  await message.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(message.getByRole('region', { name: 'Message preview' }).getByRole('img', { name: 'diagram.png' })).toBeVisible();
   await message.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Message sent', { exact: true })).toBeVisible();
   expect(fixture.submittedFilenames).toEqual([[...files, expect.stringMatching(/^pasted-.*\.png$/)]]);
@@ -1029,10 +1031,8 @@ test('attachment drops in New message follow picker validation and survive draft
   await first.getByLabel('Subject', { exact: true }).fill('Inbox request');
   await page.keyboard.press('Tab');
   await expect(first.getByLabel('Message', { exact: true })).toBeFocused();
-  await expect(first.getByLabel('Message', { exact: true })).toHaveCSS('outline-style', 'none');
   await first.getByRole('button', { name: 'Formatting options' }).click();
   await expect(first.getByRole('toolbar', { name: 'Text formatting' })).toBeVisible();
-  await first.getByRole('button', { name: 'Markdown source', exact: true }).click();
   await first.getByLabel('Message', { exact: true }).fill('First line\n\nSecond line');
   await first.getByLabel('Job attachments', { exact: true }).setInputFiles({ name: 'picked.txt', mimeType: 'text/plain', buffer: Buffer.from('Picked') });
   await dropFiles(first.getByLabel('Subject', { exact: true }), 'picked.txt');

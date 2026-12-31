@@ -291,8 +291,7 @@ sequence:
         # Exercise compact story navigation and selected-job cancellation before the complete DAG browser gate.
         bash scripts/verify-browser.sh pnpm --filter @colony2/app test:e2e --config playwright.tree.config.ts --grep 'story opens and returns|identity changes dispose loaded state|generic entry keeps standalone return|cancel selected generic job' --retries=0
         bash scripts/verify-browser.sh pnpm --filter @colony2/app test:e2e --config playwright.tree.config.ts --retries=0
-  # Gate the delivered editor identity and its inbox Compose integration,
-  # including semantic Link, images, fresh-empty validation and native persistence.
+  # Gate Markdown composition, preview and native attachment persistence.
   - id: composer-tests
     op: command_execution
     const: true
@@ -308,22 +307,10 @@ sequence:
         set -euo pipefail
         export GOTOOLCHAIN="go$(cat .go-version)"
         pnpm install --frozen-lockfile
-        node --input-type=module <<'NODE'
-        import assert from 'node:assert/strict';
-        import { createHash } from 'node:crypto';
-        import { readFileSync } from 'node:fs';
-        const identity = JSON.parse(readFileSync('web/app/vendor/critrev/package-identity.json', 'utf8'));
-        const archive = readFileSync(`web/app/vendor/critrev/${identity.tarball}`);
-        const app = JSON.parse(readFileSync('web/app/package.json', 'utf8'));
-        assert.equal(createHash('sha256').update(archive).digest('hex'), identity.sha256);
-        assert.equal('sha512-' + createHash('sha512').update(archive).digest('base64'), identity.integrity);
-        assert.equal(app.dependencies.critrev, 'file:vendor/critrev/' + identity.tarball);
-        console.log('Verified immutable Critrev delivery:', identity.version);
-        NODE
-        pnpm --filter @colony2/app test src/components/ComposeJob.test.tsx src/components/NewGoalDialog.test.tsx src/components/GoalPrompt.test.tsx src/components/GoalJobOverview.test.tsx src/components/ReviewJobContext.test.tsx src/utils/goalPrompt.test.ts src/utils/promptImages.test.ts
+        pnpm --filter @colony2/app test src/components/ComposeJob.test.tsx src/components/GoalPrompt.test.tsx src/components/GoalJobOverview.test.tsx src/components/ReviewJobContext.test.tsx src/utils/goalPrompt.test.ts src/utils/promptImages.test.ts
         # Surface responsive overflow, focus and image/source/retry failures without retry masking.
         # These journeys attach geometry, preserved Markdown or native selection on failure.
-        bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.composer.config.ts --grep 'desktop size and phone takeover|CX-03 first phone layout|Escape restores opener focus|Escape restores navigation focus|pasted image survives modes|image deletion undo and redo|Link placeholder|RC-19 Italic' --retries=0
+        bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.composer.config.ts --grep 'desktop size and phone takeover|CX-03 first phone layout|Escape restores opener focus|Escape restores navigation focus|footer formatting is hidden|image-only draft|pending image blocks send|Link edits Markdown|Italic edits Markdown' --retries=0
         bash scripts/verify-browser.sh node scripts/verify-command.mjs pnpm --filter @colony2/app test:e2e --config playwright.composer.config.ts
         # Warm the native fixture's Go cache outside its 180-second readiness budget.
         timeout 10m node scripts/verify-command.mjs bash scripts/go.sh build -o /dev/null ./server/cmd/uitestserver

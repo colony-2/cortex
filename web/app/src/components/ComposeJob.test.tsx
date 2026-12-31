@@ -1,4 +1,7 @@
-vi.mock('./GoalPromptEditor', () => ({ default: ({value, onChange, disabled, id, ...props}: any) => <textarea id={id} aria-label={props['aria-label']} value={value || ''} disabled={disabled} onChange={event => onChange(event.target.value)} /> }));
+vi.mock('./MessageEditor', async () => {
+  const { forwardRef } = await import('react');
+  return { default: forwardRef<HTMLTextAreaElement, any>(({value, onChange, disabled, id, ...props}, _ref) => <textarea id={id} aria-label={props['aria-label']} value={value || ''} disabled={disabled} onChange={event => onChange(event.target.value)} />) };
+});
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';

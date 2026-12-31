@@ -275,8 +275,6 @@
 .inbox-compose-fields .ant-input { padding-inline:0; }
 .inbox-compose-fields .ant-select .ant-select-selector { padding-inline:0; }
 .inbox-compose-body { display:flex; flex:1; flex-direction:column; gap:8px; padding:0 14px; overflow:auto; min-height:0; }
-.inbox-compose-body .goal-prompt-editor { display:flex; flex:1 0 auto; flex-direction:column; border:0; border-radius:0; }
-.inbox-compose-body .goal-editor-surface { flex:1; min-height:120px; padding:12px 0; font-size:14px; }
 .inbox-compose-attachments { display:flex; flex-wrap:wrap; gap:4px; list-style:none; margin:0 0 8px; padding:0; }
 .inbox-compose-attachments li { display:flex; align-items:center; gap:6px; min-width:0; max-width:100%; padding-inline:8px 2px; border-radius:6px; background:#eef3f9; }
 .inbox-compose-attachments li > span:not(.anticon) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -285,12 +283,8 @@
 .inbox-compose-actions { display:flex; align-items:center; gap:4px; }
 .inbox-compose-actions .inbox-compose-discard { margin-inline-start:auto; }
 .inbox-compose-actions .ant-btn[aria-expanded="true"] { background:#e4edf8; }
-.inbox-composer footer .goal-editor-controls { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; margin-bottom:8px; padding:4px 6px; border:0; border-radius:10px; background:#eff4fa; }
-.inbox-composer footer .goal-editor-toolbar { margin:0; gap:2px; }
 .inbox-composer :focus-visible { outline:2px solid #1677ff; outline-offset:-2px; }
-.inbox-compose-fields .ant-input:focus,
-.inbox-compose-body .goal-editor-surface:focus,
-.inbox-compose-body .goal-editor-surface [contenteditable]:focus { outline:none; box-shadow:none; }
+.inbox-compose-fields .ant-input:focus { outline:none; box-shadow:none; }
 .job-action-dialog.ant-modal { top:min(80px, 8vh); padding-bottom:0; }
 .job-action-dialog.ant-modal .ant-modal-content { padding:0; border-radius:12px; }
 .job-action-dialog.ant-modal .ant-modal-body { max-height:none; overflow:visible; }
@@ -328,7 +322,6 @@
  /* iOS Safari can zoom the page when a focused editable uses text smaller than 16px. */
  .inbox-compose-fields .ant-select input,
  .inbox-compose-fields input.ant-input,
- .inbox-compose-body .goal-editor-surface,
  .review-reply-window-body .review-feedback-size > textarea.ant-input,
  .review-reply-window-body .review-feedback-size::after { font-size:16px; }
  .inbox-composer footer,.review-reply-footer { padding-bottom:max(12px,env(safe-area-inset-bottom)); }
@@ -374,4 +367,25 @@
 .tree-detail-actions {flex-wrap:wrap;align-items:center}
 @media (max-width: 767px) {
  .tree-detail-actions .job-action-icons :is(.ant-btn, .job-icon-link) {min-width:44px;min-height:44px}
+}
+
+.inbox-compose-formatting:not([hidden]) {
+  margin: 0 0 8px;
+  padding: 4px 6px;
+  border-radius: 14px;
+  background: #f0f4f9;
+}
+.message-editor-toolbar { display: flex; gap: 2px; flex-wrap: wrap; align-items: center; }
+.message-editor-toolbar[hidden] { display: none; }
+.message-editor-toolbar .ant-btn { color: #344054; }
+.message-editor, .message-editor-write:not([hidden]) { display: flex; flex-direction: column; flex: 1 0 auto; }
+.message-editor .cm-editor { flex: 1 0 auto; font-size: 14px; }
+.message-editor .cm-editor.cm-focused { outline: none; }
+.message-editor .cm-scroller { flex: 1 0 auto; height: auto; }
+.message-editor .cm-content { align-self: stretch; min-height: 200px; padding: 0; font-family: inherit; }
+.message-editor .cm-line { padding: 0; overflow-wrap: anywhere; }
+.message-editor-preview { min-height: 200px; overflow-wrap: anywhere; }
+.message-editor-preview pre { white-space: pre-wrap; }
+@media (max-width: 767px) {
+  .message-editor .cm-editor { font-size: 16px; }
 }

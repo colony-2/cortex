@@ -10,6 +10,11 @@
 
 - After changing Go dependency pins, run `GOWORK=off bash ../scripts/go.sh mod tidy -diff` from `server`, as the [verify suite](../.c2/recipes/hooks/build/verify-suite.yaml) does. Downloads and `go mod verify` can pass while obsolete checksums still fail the tidy gate.
 
+## Replacing the message composer editor
+
+- When removing a dependency, check the [verification hooks](../.c2/recipes/hooks/build/verify-suite.yaml) as well as imports and manifests. The composer gate read and checksum-verified the vendored CritRev archive directly; a passing build alone would not catch that stale requirement.
+- Preserve browser assertions for behavior that still applies on the live route. The [composer browser suite](../web/app/tests/new-goal-composer.spec.ts) checks draft restoration, keyboard submission, and image paste and undo through **New message**, without retaining the retired **New goal** fixture or the old editor's DOM selectors.
+
 ## Testing review links and replies
 
 - React Markdown presents a URL-encoded `href`. In the relative document-link branch, decode once with `decodeURIComponent`, reject malformed or unsafe targets, and look up the resulting ID exactly. `+` is a literal plus at this stage. Let the review route encode the selected ID as a `document_id` query parameter. Exercise IDs with spaces, Unicode, and literal `+` or `%`, not just plain ASCII paths.

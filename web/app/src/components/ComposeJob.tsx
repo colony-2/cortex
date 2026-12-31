@@ -4,7 +4,7 @@ import { Alert, Button, ConfigProvider, Input, Select, Tooltip, message, type In
 import { CloseOutlined, DeleteOutlined, PaperClipOutlined, SettingOutlined } from '@ant-design/icons';
 import { APIError, getCell, submitJob } from '@colony2/shared/api';
 import { useJobInbox } from '../hooks/useJobInbox';
-import GoalPromptEditor from './GoalPromptEditor';
+import MessageEditor, { type MessageEditorHandle } from './MessageEditor';
 import { DraftImages, markdownImages } from '../utils/promptImages';
 import { hasPromptContent } from '../utils/goalPrompt';
 import ComposerWindow from './ComposerWindow';
@@ -49,7 +49,9 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
     images.restore(saved?.pasted ?? []);
     return () => images.dispose();
   }, [images, saved]);
-  const pastedFiles = images.files(), liveImages = markdownImages(body);
+  const editor = useRef<MessageEditorHandle>(null);
+  const pastedFiles = images.files();
+  const liveImages = pastedFiles.length || files.length ? markdownImages(body) : [];
   const [busy, setBusy] = useState(false);
   const [formattingOpen, setFormattingOpen] = useState(false);
   const [formattingContainer, setFormattingContainer] = useState<HTMLDivElement | null>(null);
@@ -71,21 +73,23 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
   };
   const reset = () => { images.dispose(); images.activate(); setDraftRevision(value => value + 1); setBodyError(false); setRecipient(undefined); setSubject(''); setBody(''); setFiles([]); setError(undefined); setFormattingOpen(false); setSettings(new Map()); setSettingsOpen(false); if (fileInput.current) fileInput.current.value = ''; };
   const send = async () => {
-    if (sending.current || settingsOpen) return;
+    if (sending.current || settingsOpen || editor.current?.composing()) return;
+    const prompt = editor.current?.getMarkdown() ?? body;
+    setBody(prompt);
     sending.current = true; onSendingChange?.(true); setBusy(true); setError(undefined);
     setStartFailed(false);
     try {
       setBodyError(false);
-      if (!hasPromptContent(body)) { setBodyError(true); throw new Error('Enter a message with text or an image'); }
+      if (!hasPromptContent(prompt)) { setBodyError(true); throw new Error('Enter a message with text or an image'); }
       if (!recipient) throw new Error('Choose a registered cell');
-      const submissionFiles = images.submission(body, files);
+      const submissionFiles = images.submission(prompt, files);
       const cell = await getCell(inbox.tenant, recipient);
       if (cell.state !== 'ACTIVE') throw new Error('This cell is archived. Choose an active cell.');
       try {
         await submitJob(inbox.tenant, {
           cell: cell.name,
           title: subject.trim() || undefined,
-          inputs: { prompt: body, type: 'build', ...(subject.trim() ? { title: subject.trim() } : {}) },
+          inputs: { prompt, type: 'build', ...(subject.trim() ? { title: subject.trim() } : {}) },
           ...(config ? { config } : {}),
         }, submissionFiles);
       } catch (reason) {
@@ -102,8 +106,13 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
   const close = () => {
     if (sending.current) return;
     setSettingsOpen(false);
-    if (onRemove && !recipient && !subject.trim() && !body.trim() && !files.length && !pastedFiles.length) remove();
-    else onClose();
+    const prompt = editor.current?.getMarkdown() ?? body;
+    if (onRemove && !recipient && !subject.trim() && !prompt.trim() && !files.length && !pastedFiles.length) remove();
+    else {
+      if (id && !removed.current) saveMessageDraft(scope, id, { recipient, subject, body: prompt, files, pasted: images.files(), settings });
+      setBody(prompt);
+      onClose();
+    }
   };
   const focusSubject = () => {
     // The Select schedules its own focus restoration when a popup option is clicked.
@@ -125,7 +134,7 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
         <Input ref={subjectInput} id={`${fieldId}-subject`} aria-label="Subject" placeholder="Subject" variant="borderless" value={subject} disabled={busy} onChange={event => setSubject(event.target.value)} />
       </div>
       <div className="inbox-compose-body">
-        <GoalPromptEditor key={draftRevision} id={`${fieldId}-message`} aria-label="Message" aria-invalid={bodyError || undefined} aria-describedby={bodyError ? `${fieldId}-error` : undefined} value={body} disabled={busy} images={images} locked={() => sending.current} onChange={setBody}
+        <MessageEditor ref={editor} key={draftRevision} id={`${fieldId}-message`} aria-label="Message" aria-invalid={bodyError || undefined} aria-describedby={bodyError ? `${fieldId}-error` : undefined} value={body} disabled={busy} images={images} locked={() => sending.current} onChange={setBody}
           formatting={{ visible: formattingOpen, container: formattingContainer }} />
         {error && <div id={`${fieldId}-error`}><Alert type="error" message={error} /></div>}
         {startFailed && <p role="status">request failed</p>}
@@ -133,7 +142,7 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
         {files.length > 0 && <ul className="inbox-compose-attachments" aria-label="Attachments">{files.map((file, index) => <li key={file.name}><PaperClipOutlined aria-hidden /><span>{file.name}</span><Button size="small" type="text" icon={<CloseOutlined aria-hidden />} aria-label={`Remove ${file.name}`} disabled={busy || liveImages.includes(file.name)} onClick={() => setFiles(previous => previous.filter((_, i) => i !== index))} /></li>)}</ul>}
       </div>
       <footer>
-        <div id={`${fieldId}-formatting`} ref={setFormattingContainer} hidden={!formattingOpen} />
+        <div id={`${fieldId}-formatting`} ref={setFormattingContainer} className="inbox-compose-formatting" hidden={!formattingOpen} />
         <div className="inbox-compose-actions">
           <ComposerSend busy={busy} disabled={!!inbox.registry.error} />
           <Tooltip title={formattingOpen ? null : 'Formatting options'}><Button type="text" aria-label="Formatting options" aria-expanded={formattingOpen} aria-controls={`${fieldId}-formatting`} disabled={busy} onMouseDown={event => event.preventDefault()} onClick={() => setFormattingOpen(value => !value)}>Aa</Button></Tooltip>
