@@ -1,8 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { Button, Input } from 'antd';
+import { Button } from 'antd';
 import { PracticeBoard, type PracticeBoardProps } from '@askme/practice-board';
 import '@askme/practice-board/style.css';
 import type { PlanningQuestion } from '../utils/planningInterview';
+import MessageEditor, { type MessageEditorHandle, type MessageEditorMode } from './MessageEditor';
+import MessageEditorFooterTools from './MessageEditorFooterTools';
 
 type Props = {
   draftIdentity: string;
@@ -13,8 +15,8 @@ type Props = {
   updateDraft: (answers: Record<string, string>) => void;
   feedbackLabel: string;
   feedback: string;
-  setFeedback: (value: string) => void;
-  submit: () => void;
+  setFeedback: (value: string, mode: MessageEditorMode) => void;
+  submit: (feedback: string) => void;
   focusOnMount: boolean;
   focusBoardOnOpen?: boolean;
   disabled?: boolean;
@@ -106,6 +108,8 @@ function Question({ question, step, total, go, drafts, updateDraft, disabled, br
 export default function PlanningInterview({ draftIdentity, questions, step, setStep, drafts, updateDraft, feedbackLabel,
   feedback, setFeedback, submit, focusOnMount, focusBoardOnOpen, disabled, branching }: Props) {
   const root = useRef<HTMLDivElement>(null);
+  const feedbackEditor = useRef<MessageEditorHandle>(null);
+  const [editorControls, setEditorControls] = useState<HTMLDivElement | null>(null);
   const nextFocus = useRef<'heading' | 'board'>();
   const inputID = useId();
   const [reviewingEarly, setReviewingEarly] = useState(false);
@@ -155,14 +159,19 @@ export default function PlanningInterview({ draftIdentity, questions, step, setS
         {answered.length ? <dl className="planning-interview-summary">
           {answered.map(({ id, prompt, label }) => <div key={id}><dt>{prompt}</dt><dd>{label}</dd></div>)}
         </dl> : <p className="planning-interview-progress">No answers selected.</p>}
-        <label className="planning-interview-field" htmlFor={inputID}>{feedbackLabel} (optional)
-          <Input.TextArea id={inputID} rows={3} value={feedback} disabled={disabled} onChange={event => setFeedback(event.target.value)} />
-        </label>
+        <div className="planning-interview-field">
+          <label id={`${inputID}-label`} htmlFor={inputID} onClick={() => { if (!disabled) feedbackEditor.current?.focus(); }}>{feedbackLabel} (optional)</label>
+          <MessageEditor controlsTarget={editorControls} ref={feedbackEditor} id={inputID} aria-labelledby={`${inputID}-label`}
+            value={feedback} disabled={disabled} onChange={setFeedback} />
+        </div>
         <p className="planning-interview-progress">Sending shares your answers without approving the work.</p>
       </div>
-      <div className="planning-interview-actions planning-interview-nav">
+      <div className="planning-interview-actions planning-interview-nav planning-interview-send">
         <Button disabled={disabled} onClick={() => go(reviewingEarly ? step : step - 1)}>Back</Button>
-        <Button type="primary" disabled={disabled} onClick={submit}>Send my answers</Button>
+        <Button type="primary" disabled={disabled} onClick={() => {
+          if (!feedbackEditor.current?.composing()) submit(feedbackEditor.current?.getMarkdown() ?? feedback);
+        }}>Send my answers</Button>
+        <MessageEditorFooterTools controlsRef={setEditorControls} />
       </div>
     </>}
   </div>;

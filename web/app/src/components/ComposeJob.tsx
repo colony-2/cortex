@@ -5,6 +5,7 @@ import { CloseOutlined, DeleteOutlined, PaperClipOutlined, SettingOutlined } fro
 import { APIError, getCell, submitJob } from '@colony2/shared/api';
 import { useJobInbox } from '../hooks/useJobInbox';
 import MessageEditor, { type MessageEditorHandle } from './MessageEditor';
+import MessageEditorFooterTools from './MessageEditorFooterTools';
 import { DraftImages, markdownImages } from '../utils/promptImages';
 import { hasPromptContent } from '../utils/goalPrompt';
 import ComposerWindow from './ComposerWindow';
@@ -50,11 +51,10 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
     return () => images.dispose();
   }, [images, saved]);
   const editor = useRef<MessageEditorHandle>(null);
+  const [editorControls, setEditorControls] = useState<HTMLDivElement | null>(null);
   const pastedFiles = images.files();
   const liveImages = pastedFiles.length || files.length ? markdownImages(body) : [];
   const [busy, setBusy] = useState(false);
-  const [formattingOpen, setFormattingOpen] = useState(false);
-  const [formattingContainer, setFormattingContainer] = useState<HTMLDivElement | null>(null);
   const [error, setError] = useState<string>();
   const [startFailed, setStartFailed] = useState(false);
   const sending = useRef(false);
@@ -71,7 +71,7 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
     if (id) discardMessageDraft(scope, id);
     onRemove?.();
   };
-  const reset = () => { images.dispose(); images.activate(); setDraftRevision(value => value + 1); setBodyError(false); setRecipient(undefined); setSubject(''); setBody(''); setFiles([]); setError(undefined); setFormattingOpen(false); setSettings(new Map()); setSettingsOpen(false); if (fileInput.current) fileInput.current.value = ''; };
+  const reset = () => { images.dispose(); images.activate(); setDraftRevision(value => value + 1); setBodyError(false); setRecipient(undefined); setSubject(''); setBody(''); setFiles([]); setError(undefined); setSettings(new Map()); setSettingsOpen(false); if (fileInput.current) fileInput.current.value = ''; };
   const send = async () => {
     if (sending.current || settingsOpen || editor.current?.composing()) return;
     const prompt = editor.current?.getMarkdown() ?? body;
@@ -134,24 +134,24 @@ export default function ComposeJob({ open, onClose, id, onRemove, active = true,
         <Input ref={subjectInput} id={`${fieldId}-subject`} aria-label="Subject" placeholder="Subject" variant="borderless" value={subject} disabled={busy} onChange={event => setSubject(event.target.value)} />
       </div>
       <div className="inbox-compose-body">
-        <MessageEditor ref={editor} key={draftRevision} id={`${fieldId}-message`} aria-label="Message" aria-invalid={bodyError || undefined} aria-describedby={bodyError ? `${fieldId}-error` : undefined} value={body} disabled={busy} images={images} locked={() => sending.current} onChange={setBody}
-          formatting={{ visible: formattingOpen, container: formattingContainer }} />
+        <MessageEditor controlsTarget={editorControls} ref={editor} key={draftRevision} id={`${fieldId}-message`} aria-label="Message" aria-invalid={bodyError || undefined} aria-describedby={bodyError ? `${fieldId}-error` : undefined} value={body} disabled={busy} images={images} locked={() => sending.current} onChange={setBody} />
         {error && <div id={`${fieldId}-error`}><Alert type="error" message={error} /></div>}
         {startFailed && <p role="status">request failed</p>}
         {[...images.entries].filter(([name, item]) => liveImages.includes(name) && item.status !== 'ready').map(([name, item]) => <Alert key={name} type={item.status === 'pending' ? 'info' : 'error'} message={item.status === 'pending' ? 'Checking pasted image…' : `Pasted image unavailable: ${item.error} Remove its reference to continue.`} />)}
         {files.length > 0 && <ul className="inbox-compose-attachments" aria-label="Attachments">{files.map((file, index) => <li key={file.name}><PaperClipOutlined aria-hidden /><span>{file.name}</span><Button size="small" type="text" icon={<CloseOutlined aria-hidden />} aria-label={`Remove ${file.name}`} disabled={busy || liveImages.includes(file.name)} onClick={() => setFiles(previous => previous.filter((_, i) => i !== index))} /></li>)}</ul>}
       </div>
-      <footer>
-        <div id={`${fieldId}-formatting`} ref={setFormattingContainer} className="inbox-compose-formatting" hidden={!formattingOpen} />
+      <footer className="inbox-compose-footer">
         <div className="inbox-compose-actions">
           <ComposerSend busy={busy} disabled={!!inbox.registry.error} />
-          <Tooltip title={formattingOpen ? null : 'Formatting options'}><Button type="text" aria-label="Formatting options" aria-expanded={formattingOpen} aria-controls={`${fieldId}-formatting`} disabled={busy} onMouseDown={event => event.preventDefault()} onClick={() => setFormattingOpen(value => !value)}>Aa</Button></Tooltip>
           <input ref={fileInput} hidden type="file" multiple disabled={busy} aria-label="Job attachments" onChange={event => {
             addFiles(Array.from(event.currentTarget.files ?? []));
             event.currentTarget.value = '';
           }} />
-          <Tooltip title="Attach files"><Button type="text" icon={<PaperClipOutlined aria-hidden />} aria-label="Attach files" disabled={busy} onClick={() => fileInput.current?.click()} /></Tooltip>
-          <Tooltip title={recipient ? 'Job settings' : 'Choose a recipient to edit job settings'}><Button type="text" icon={<SettingOutlined aria-hidden />} aria-label="Job settings" aria-haspopup="dialog" disabled={busy || !recipient} onClick={() => setSettingsOpen(true)}>{settingsCount || null}</Button></Tooltip>
+          <MessageEditorFooterTools
+            attach={<Tooltip title="Attach files"><Button type="text" icon={<PaperClipOutlined aria-hidden />} aria-label="Attach files" disabled={busy} onClick={() => fileInput.current?.click()} /></Tooltip>}
+            controlsRef={setEditorControls}
+            settings={<Tooltip title={recipient ? 'Job settings' : 'Choose a recipient to edit job settings'}><Button type="text" icon={<SettingOutlined aria-hidden />} aria-label="Job settings" aria-haspopup="dialog" disabled={busy || !recipient} onClick={() => setSettingsOpen(true)}>{settingsCount || null}</Button></Tooltip>}
+          />
           <Tooltip title="Discard draft"><Button className="inbox-compose-discard" type="text" icon={<DeleteOutlined aria-hidden />} aria-label="Discard draft" disabled={busy} onClick={() => { if (onRemove) remove(); else { reset(); onClose(); } }} /></Tooltip>
         </div>
       </footer>

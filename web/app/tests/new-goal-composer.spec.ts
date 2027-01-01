@@ -1,3 +1,4 @@
+import { expectEditorFooter } from './helpers/messageEditor';
 import { openCompose } from './helpers/inbox';
 import { expect, type Locator, type TestInfo } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
@@ -69,6 +70,12 @@ test('CX-01 CX-02 CX-03 desktop size and phone takeover preserve one draft acros
       await expect(desktopTooltip).toBeHidden();
       await expect(dialog).toHaveCSS('border-radius', '0px');
       await expect(dialog).toHaveCSS('box-shadow', 'none');
+      const recipient = dialog.getByRole('combobox', { name: 'Recipient cell', exact: true });
+      const subject = dialog.getByRole('textbox', { name: 'Subject', exact: true });
+      for (const field of [recipient, subject]) {
+        await expect(field).toHaveCSS('font-size', '16px');
+        await expect(field).not.toHaveCSS('padding-bottom', '12px');
+      }
     }
     if (width === 390) await page.screenshot({ path: testInfo.outputPath('phone-composer.png'), animations: 'disabled' });
   }
@@ -189,31 +196,72 @@ async function pasteImage(prompt: Locator, bad = false) {
   }, bad);
 }
 
-test('CX-18 phone secondary formats are keyboard reachable and preserve the selected text', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+for (const width of [1440, 390]) test(`keyboard opens and applies formatting from the footer at ${width}px`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height: 844 });
   const dialog = await openComposer(page);
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
   await prompt.fill('Format this selection');
-  await prompt.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+a');
+  for (const name of ['Send', 'Attach files', 'Formatting options']) {
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name, exact: true })).toBeFocused();
+  }
   const toggle = formattingToggle(dialog);
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await toggle.focus();
   await page.keyboard.press('Enter');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  const more = dialog.getByRole('button', { name: 'More formats', exact: true });
-  await expect(dialog.getByRole('button', { name: 'Heading', exact: true })).toBeHidden();
-  await more.focus();
+  const toolbar = dialog.getByRole('toolbar', { name: 'Text formatting' });
+  await expect(toolbar.getByRole('radio', { name: 'Bold', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(toolbar.getByRole('combobox', { name: 'Block type' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(toolbar.getByRole('radio', { name: 'Bold', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  const italic = toolbar.getByRole('radio', { name: 'Italic', exact: true });
+  await expect(italic).toBeFocused();
+  await expect(italic).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath(`keyboard-formatting-${width}.png`), animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await expect(toolbar).toBeHidden();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowRight');
+  await expect(italic).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(more).toHaveAttribute('aria-expanded', 'true');
-  const heading = dialog.getByRole('button', { name: 'Heading', exact: true });
-  await heading.focus();
-  await page.keyboard.press('Enter');
-  await expect(prompt).toHaveText('## Format this selection');
-  await page.screenshot({ path: testInfo.outputPath('phone-more-formats.png'), animations: 'disabled' });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(more).toHaveCount(0);
-  await expect(prompt).toHaveText('## Format this selection');
-  await expect(dialog.getByRole('button', { name: 'Quote', exact: true })).toBeVisible();
+  await expect(prompt.locator('em, i')).toHaveText('Format this selection');
+  await expect(await openSource(dialog)).toHaveValue('*Format this selection*');
+  await expect(prompt).toBeFocused();
+  if (width === 390) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(await openRichText(dialog)).toBeFocused();
+    await expect(prompt.locator('em, i')).toHaveText('Format this selection');
+  }
+});
+
+for (const width of [1440, 390]) test(`pointer formatting stays visible on a long draft at ${width}px`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height: 844 });
+  const dialog = await openComposer(page);
+  const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
+  const firstLine = 'Keep this selection';
+  await prompt.fill([firstLine, ...Array.from({ length: 89 }, (_, index) => `Draft line ${index + 2}`)].join('\n'));
+  await prompt.evaluate((editor, length) => {
+    const firstText = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT).nextNode()!;
+    const range = document.createRange();
+    range.setStart(firstText, 0);
+    range.setEnd(firstText, length);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    editor.closest('.inbox-compose-body')!.scrollTop = 0;
+  }, firstLine.length);
+  const scroller = dialog.locator('.inbox-compose-body');
+  expect(await scroller.evaluate(body => body.scrollHeight > body.clientHeight)).toBe(true);
+  await formattingToggle(dialog).click();
+  const toolbar = dialog.getByRole('toolbar', { name: 'Text formatting' });
+  await expect(toolbar).toBeInViewport({ ratio: 1 });
+  await expect(scroller).toHaveJSProperty('scrollTop', 0);
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(firstLine);
+  await page.screenshot({ path: testInfo.outputPath(`long-draft-formatting-${width}.png`), animations: 'disabled' });
+  await toolbar.getByRole('radio', { name: 'Bold', exact: true }).click();
+  await expect(prompt.locator('strong')).toHaveText(firstLine);
 });
 
 test('RC-06 RC-08 prompt errors, focus, touch sizes and simulated safe areas remain usable', async ({ page }) => {
@@ -230,7 +278,7 @@ test('RC-06 RC-08 prompt errors, focus, touch sizes and simulated safe areas rem
   expect(await error.evaluate((element, ids) => ids.some(id => document.getElementById(id)?.contains(element)), describedBy)).toBe(true);
   expect(await prompt.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
   await openFormatting(dialog);
-  for (const control of [dialog.getByRole('button', { name: 'Close composer', exact: true }), dialog.getByRole('button', { name: 'Send', exact: true }), dialog.getByRole('button', { name: 'Attach files', exact: true }), formattingToggle(dialog), dialog.getByRole('button', { name: 'More formats', exact: true })]) {
+  for (const control of [dialog.getByRole('button', { name: 'Close composer', exact: true }), dialog.getByRole('button', { name: 'Send', exact: true }), dialog.getByRole('button', { name: 'Attach files', exact: true }), formattingToggle(dialog), dialog.getByRole('button', { name: 'Markdown source', exact: true })]) {
     await control.scrollIntoViewIfNeeded();
     expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect((await control.boundingBox())!.width).toBeGreaterThanOrEqual(44);
@@ -243,7 +291,7 @@ test('RC-06 RC-08 prompt errors, focus, touch sizes and simulated safe areas rem
   await dialog.getByRole('button', { name: 'Discard draft', exact: true }).focus();
   // Compose is a nonmodal inbox surface; Tab can reach the rest of the app.
   await page.keyboard.press('Tab');
-  await dialog.getByRole('button', { name: 'Bold', exact: true }).focus();
+  await dialog.getByRole('radio', { name: 'Bold', exact: true }).focus();
   await page.keyboard.press('Tab');
   const focused = dialog.locator(':focus-visible');
   await expect(focused).toHaveCount(1);
@@ -256,98 +304,96 @@ test('RC-06 RC-08 prompt errors, focus, touch sizes and simulated safe areas rem
   await session.detach();
 });
 
-async function markdownText(prompt: Locator) {
-  return (await prompt.locator('.cm-line').allTextContents()).join('\n');
+async function editorText(prompt: Locator) {
+  return prompt.evaluate(node => node instanceof HTMLTextAreaElement ? node.value : node.textContent ?? '');
 }
 
-async function showPreview(dialog: Locator) {
-  await dialog.getByRole('button', { name: 'Preview', exact: true }).click();
-  const preview = dialog.getByRole('region', { name: 'Message preview' });
-  await expect(preview).toBeVisible();
-  return preview;
+async function openSource(dialog: Locator) {
+  await dialog.getByRole('button', { name: 'Markdown source', exact: true }).click();
+  return dialog.getByRole('textbox', { name: 'Message', exact: true });
 }
 
-async function showWrite(dialog: Locator) {
-  await dialog.getByRole('button', { name: 'Write', exact: true }).click();
+async function openRichText(dialog: Locator) {
+  await dialog.getByRole('button', { name: 'Rich text', exact: true }).click();
+  return dialog.getByRole('textbox', { name: 'Message', exact: true });
+}
+
+test('rich text formatting updates the Markdown that is sent', async ({ page }) => {
+  const dialog = await openComposer(page, true);
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
-  await expect(prompt).toBeFocused();
-  return prompt;
-}
+  await prompt.fill('Marker');
+  await prompt.press('ControlOrMeta+a');
+  await dialog.getByRole('radio', { name: 'Bold', exact: true }).click();
+  await expect(prompt.locator('strong, b')).toHaveText('Marker');
+  await expect(await openSource(dialog)).toHaveValue('**Marker**');
+  let submitted = '';
+  await page.route('**/api/projects/composer/jobs', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    submitted = route.request().postData() ?? '';
+    return route.fulfill({ status: 503 });
+  });
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => submitted).toContain('**Marker**');
+});
 
-test('footer formatting is hidden until Aa; preview preserves exact Markdown and never fetches remote images', async ({ page }, testInfo) => {
+test('unsupported underline cannot be added by toolbar, keyboard or native formatting', async ({ page }) => {
+  const dialog = await openComposer(page, true);
+  const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
+  await expect(dialog.getByRole('radio', { name: /Underline/i })).toHaveCount(0);
+  await prompt.fill('Release note');
+  await prompt.press('ControlOrMeta+a');
+  await prompt.press('ControlOrMeta+u');
+  expect(await prompt.evaluate(element => element.dispatchEvent(new KeyboardEvent('keydown', {
+    bubbles: true, cancelable: true, key: 'U', ctrlKey: true, shiftKey: true,
+  })))).toBe(true);
+  expect(await prompt.evaluate(element => element.dispatchEvent(new InputEvent('beforeinput', {
+    bubbles: true, cancelable: true, inputType: 'formatUnderline',
+  })))).toBe(false);
+  await expect(await openSource(dialog)).toHaveValue('Release note');
+  let submitted = '';
+  await page.route('**/api/projects/composer/jobs', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    submitted = route.request().postData() ?? '';
+    return route.fulfill({ status: 503 });
+  });
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => submitted).toContain('Release note');
+  expect(submitted).not.toContain('<u>');
+});
+
+test('rich text link and inline code controls produce Markdown', async ({ page }) => {
+  const dialog = await openComposer(page, true);
+  const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
+  await prompt.fill('Reference');
+  await prompt.press('ControlOrMeta+a');
+  await dialog.getByRole('button', { name: 'Create link', exact: true }).click();
+  const linkDialog = page.getByRole('dialog');
+  await linkDialog.getByRole('textbox', { name: '', exact: true }).fill('https://example.com/notes', { timeout: 5000 });
+  await linkDialog.getByRole('button', { name: 'Set URL', exact: true }).click({ timeout: 5000 });
+  await expect(prompt.locator('a')).toHaveAttribute('href', 'https://example.com/notes');
+  const source = await openSource(dialog);
+  await expect(source).toHaveValue('[Reference](https://example.com/notes)');
+  await source.fill('Example');
+  await openRichText(dialog);
+  await prompt.press('ControlOrMeta+a');
+  await dialog.getByLabel('Inline code format', { exact: true }).click({ timeout: 5000 });
+  await expect(await openSource(dialog)).toHaveValue('`Example`');
+});
+
+test('rich text shows tables and code but does not fetch remote Markdown images', async ({ page }) => {
   const requests: string[] = [];
   await page.route('https://never-fetch.invalid/**', route => { requests.push(route.request().url()); return route.abort(); });
-  const dialog = await openComposer(page);
-  await expect(dialog.getByRole('toolbar', { name: 'Text formatting' })).toBeHidden();
-  const send = dialog.getByRole('button', { name: 'Send', exact: true });
-  expect((await formattingToggle(dialog).boundingBox())!.x).toBeGreaterThan((await send.boundingBox())!.x);
-  const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
-  const source = '## Release\n\n*alternative emphasis*  \n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n![remote](https://never-fetch.invalid/private.png)\n\n<img src="https://never-fetch.invalid/html.png">\n';
-  await prompt.fill(source);
-  await openFormatting(dialog);
-  const preview = await showPreview(dialog);
-  await expect(preview.getByRole('heading', { name: 'Release' })).toBeVisible();
-  await expect(preview.getByRole('table')).toBeVisible();
-  await expect(preview).toContainText('Image unavailable: remote');
-  await expect(preview.locator('[contenteditable=true],img')).toHaveCount(0);
-  await page.screenshot({ path: testInfo.outputPath('composer-preview.png'), animations: 'disabled' });
-  await showWrite(dialog);
-  await expect.poll(() => markdownText(prompt)).toBe(source);
-  await formattingToggle(dialog).click();
-  await expect(dialog.getByRole('toolbar', { name: 'Text formatting' })).toBeHidden();
+  const dialog = await openComposer(page, true);
+  const source = await openSource(dialog);
+  await source.fill('## Release\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n```\nsnippet\n```\n\n![remote](https://never-fetch.invalid/private.png)');
+  const rich = await openRichText(dialog);
+  await expect(rich.locator('h2')).toHaveText('Release');
+  await expect(rich.locator('table')).toBeVisible();
+  await expect(rich).toContainText('snippet');
   expect(requests).toEqual([]);
 });
 
-for (const [name, expected] of [['Bold', '**Marker**'], ['Italic', '*Marker*'], ['Heading', '## Marker'],
-  ['Bullet list', '- Marker'], ['Numbered list', '1. Marker'], ['Quote', '> Marker'], ['Inline code', '`Marker`'],
-  ['Code block', '```\nMarker\n```'], ['Link', '[Marker](https://example.com)']]) {
-  test(`${name} edits Markdown with native undo and redo across preview`, async ({ page }) => {
-    const dialog = await openComposer(page, true);
-    const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
-    await prompt.fill('Marker'); await prompt.press('ControlOrMeta+a');
-    await dialog.getByRole('button', { name, exact: true }).click();
-    await expect.poll(() => markdownText(prompt)).toBe(expected);
-    await showPreview(dialog); await showWrite(dialog);
-    await dialog.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect.poll(() => markdownText(prompt)).toBe('Marker');
-    await dialog.getByRole('button', { name: 'Redo', exact: true }).click();
-    await expect.poll(() => markdownText(prompt)).toBe(expected);
-  });
-}
-
-for (const lead of ['', 'Before ']) test(`Code block keeps ${lead ? 'leading and trailing' : 'trailing'} prose outside the fence and undoes cleanly`, async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const dialog = await openComposer(page, true);
-  const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
-  const source = `${lead}snippet and more text`;
-  await prompt.fill(source);
-  await prompt.press('Home');
-  for (let offset = 0; offset < lead.length; offset++) await prompt.press('ArrowRight');
-  for (let offset = 0; offset < 'snippet'.length; offset++) await prompt.press('Shift+ArrowRight');
-  await dialog.getByRole('button', { name: 'Code block', exact: true }).click();
-  const preview = await showPreview(dialog);
-  await expect(preview.locator('pre > code')).toHaveText('snippet\n');
-  await expect(preview.locator('p')).toHaveText(lead ? ['Before', 'and more text'] : ['and more text']);
-  if (lead) await page.screenshot({ path: testInfo.outputPath('desktop-code-block-preview.png'), animations: 'disabled' });
-  await showWrite(dialog);
-  await expect.poll(() => markdownText(prompt)).toBe((lead ? `${lead}\n` : '') + '```\nsnippet\n```\n and more text');
-  await dialog.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect.poll(() => markdownText(prompt)).toBe(source);
-});
-
-test('Code block treats selected fences as literal text', async ({ page }) => {
-  const dialog = await openComposer(page, true);
-  const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
-  const source = '```\nsnippet\n```\n';
-  await prompt.fill(source);
-  await prompt.press('ControlOrMeta+a');
-  await dialog.getByRole('button', { name: 'Code block', exact: true }).click();
-  await expect.poll(() => markdownText(prompt)).toBe('````\n' + source + '````');
-  const preview = await showPreview(dialog);
-  await expect(preview.locator('pre > code')).toHaveJSProperty('textContent', source);
-});
-
-test.describe('phone Write touch target', () => {
+test.describe('phone rich text touch target', () => {
   test.use({ hasTouch: true });
 
   test('tapping the blank lower Write pane focuses the short draft without moving the footer', async ({ page }, testInfo) => {
@@ -363,7 +409,7 @@ test.describe('phone Write touch target', () => {
     await page.touchscreen.tap(100, 650);
     await expect(prompt).toBeFocused();
     await page.keyboard.type(' — ready to edit');
-    await expect.poll(() => markdownText(prompt)).toBe('Tap below this draft — ready to edit');
+    await expect.poll(() => editorText(prompt)).toBe('Tap below this draft — ready to edit');
     await expect(send).toBeInViewport();
     expect(await send.boundingBox()).toEqual(footerPosition);
     await page.screenshot({ path: testInfo.outputPath('phone-write-focused.png'), animations: 'disabled' });
@@ -376,16 +422,14 @@ for (const width of [1440, 390]) test(`image-only draft keeps undo, preview and 
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
   await prompt.focus();
   const bytes = Buffer.from(await pasteImage(prompt));
-  const source = await markdownText(prompt);
-  expect(source).toMatch(/^!\[diagram\.png\]\(pasted-[a-f\d-]+\.png\)$/);
-  const preview = await showPreview(dialog);
-  await expect(preview.getByRole('img', { name: 'diagram.png' })).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath(`pasted-preview-${width}.png`), animations: 'disabled' });
-  await showWrite(dialog);
-  await dialog.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect.poll(() => markdownText(prompt)).toBe('');
-  await dialog.getByRole('button', { name: 'Redo', exact: true }).click();
-  await expect.poll(() => markdownText(prompt)).toBe(source);
+  const image = prompt.getByRole('img', { name: 'diagram.png' });
+  await expect(image).toBeVisible();
+  await dialog.getByRole('radio', { name: /^Undo\b/ }).click();
+  await expect(image).toHaveCount(0);
+  await dialog.getByRole('radio', { name: /^Redo\b/ }).click();
+  await expect(image).toBeVisible();
+  const source = await (await openSource(dialog)).inputValue();
+  expect(source).toMatch(/^!\[diagram\.png\]\(pasted-[^)]+\)$/);
   const submissions: Buffer[] = [];
   await page.route('**/api/projects/composer/jobs', async route => {
     if (route.request().method() !== 'POST') return route.fallback();
@@ -437,11 +481,11 @@ test('keyboard send flushes the final edit and locks editor, paste and formattin
     await page.keyboard.press('ControlOrMeta+Enter');
     await expect.poll(() => sent).toContain('Frozen final edit');
     await expect(prompt).toHaveAttribute('aria-disabled', 'true');
-    for (const name of ['Formatting options', 'Preview', 'Bold', 'Attach files', 'Discard draft']) {
+    for (const name of ['Formatting options', 'Attach files', 'Discard draft']) {
       await expect(dialog.getByRole('button', { name, exact: true })).toBeDisabled();
     }
     await pasteImage(prompt);
-    await expect.poll(() => markdownText(prompt)).toBe('Frozen final edit');
+    await expect.poll(() => editorText(prompt)).toBe('Frozen final edit');
   } finally { release(); }
   await expect(submissionFailure(dialog)).toBeVisible();
   await expect(prompt).not.toHaveAttribute('aria-disabled', 'true');
@@ -457,13 +501,47 @@ test('HTML-only clipboard is ignored, and plain text remains editable', async ({
     const transfer = new DataTransfer(); transfer.setData('text/html', '<img src="https://never-fetch.invalid/clipboard.png">');
     element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
   });
-  await expect.poll(() => markdownText(prompt)).toBe('');
+  await expect.poll(() => editorText(prompt)).toBe('');
   await prompt.evaluate(element => {
     const transfer = new DataTransfer(); transfer.setData('text/plain', 'Editable clipboard text');
     element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
   });
   await page.keyboard.insertText(' and typing');
-  await expect.poll(() => markdownText(prompt)).toBe('Editable clipboard text and typing');
+  await expect.poll(() => editorText(prompt)).toBe('Editable clipboard text and typing');
+  expect(requests).toEqual([]);
+});
+
+for (const width of [1440, 390]) test(`mixed HTML clipboard pastes multiline plain text into the rich-text selection at ${width}px`, async ({ page, context }, testInfo) => {
+  await page.setViewportSize({ width, height: 844 });
+  const requests: string[] = [];
+  await page.route('https://never-fetch.invalid/**', route => { requests.push(route.request().url()); return route.abort(); });
+  const dialog = await openComposer(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+  await page.bringToFront();
+  await page.evaluate(() => navigator.clipboard.write([new ClipboardItem({
+    'text/plain': new Blob(['First line\r\nSecond line\r\n\r\nFourth line'], { type: 'text/plain' }),
+    'text/html': new Blob(['<strong>Ignored HTML</strong><img src="https://never-fetch.invalid/clipboard.png">'], { type: 'text/html' }),
+  })]));
+  const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
+  await expect(prompt).toHaveAttribute('contenteditable', 'true');
+  await prompt.fill('Before REPLACE after');
+  for (let offset = 0; offset < ' after'.length; offset++) await page.keyboard.press('ArrowLeft');
+  for (let offset = 0; offset < 'REPLACE'.length; offset++) await page.keyboard.press('Shift+ArrowLeft');
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe('REPLACE');
+  await prompt.evaluate(element => {
+    window.addEventListener('paste', event => {
+      if (!event.isTrusted || !event.clipboardData?.types.includes('text/html') || !event.clipboardData.types.includes('text/plain')) return;
+      if (event.target instanceof Node && element.contains(event.target))
+        element.setAttribute('data-test-paste-target', event.target === element ? 'root' : 'descendant');
+    }, { capture: true, once: true });
+  });
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(prompt).toHaveAttribute('data-test-paste-target', 'descendant');
+  await expect(prompt).toHaveText(/Before First line.*Fourth line after/s);
+  await expect(prompt.locator('strong, img')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath(`multiline-paste-rich-text-${width}.png`), animations: 'disabled' });
+  await expect(await openSource(dialog)).toHaveValue('Before First line\\\nSecond line\n\nFourth line after');
+  await page.screenshot({ path: testInfo.outputPath(`multiline-paste-markdown-${width}.png`), animations: 'disabled' });
   expect(requests).toEqual([]);
 });
 
@@ -478,7 +556,7 @@ test.describe('RC-09 native desktop zoom', () => {
     const text = 'A substantial prompt\n'.repeat(35);
     await prompt.fill(text);
     await openFormatting(dialog);
-    for (const control of [dialog.getByRole('button', { name: 'Close composer', exact: true }), dialog.getByRole('combobox', { name: 'Recipient cell', exact: true }), formattingToggle(dialog), dialog.getByRole('button', { name: 'More formats', exact: true }), dialog.getByRole('button', { name: 'Attach files', exact: true }), dialog.getByRole('button', { name: 'Send', exact: true })]) {
+    for (const control of [dialog.getByRole('button', { name: 'Close composer', exact: true }), dialog.getByRole('combobox', { name: 'Recipient cell', exact: true }), formattingToggle(dialog), dialog.getByRole('button', { name: 'Markdown source', exact: true }), dialog.getByRole('button', { name: 'Attach files', exact: true }), dialog.getByRole('button', { name: 'Send', exact: true })]) {
       await control.focus(); await control.scrollIntoViewIfNeeded();
       await expect(control).toBeInViewport({ ratio: 1 });
     }
@@ -490,7 +568,7 @@ test.describe('RC-09 native desktop zoom', () => {
       if (node.nodeType === Node.TEXT_NODE && selection.anchorOffset > 0) range.setStart(node, selection.anchorOffset - 1);
       const caret = range.getBoundingClientRect();
       const anchor = node instanceof Element ? node : node.parentElement;
-      const line = anchor?.closest('.cm-line');
+      const line = anchor?.closest('p');
       if (!line || !element.contains(line)) return false;
       const rect = caret.height ? caret : line.getBoundingClientRect();
       const body = document.querySelector('.inbox-compose-body')!.getBoundingClientRect();
@@ -539,7 +617,7 @@ test('phone Composer Escape restores navigation focus after the drawer finishes 
 test('closing immediately after editing restores the exact draft in Write', async ({ page }) => {
   const dialog = await openComposer(page);
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
-  const source = '_Keep this draft_  \n';
+  const source = 'Keep this draft\n';
   await prompt.fill(source);
   await prompt.press('ControlOrMeta+End');
   await page.keyboard.insertText('and the last edit');
@@ -547,21 +625,22 @@ test('closing immediately after editing restores the exact draft in Write', asyn
   await expect(dialog).toBeHidden();
   await page.getByRole('link', { name: 'Drafts', exact: true }).click();
   await page.getByRole('list', { name: 'Drafts' }).getByRole('button', { name: /Keep this draft/ }).click();
-  await expect.poll(() => markdownText(prompt)).toBe(source + 'and the last edit');
+  await expect(prompt).toContainText('Keep this draft');
+  await expect(prompt).toContainText('and the last edit');
   await expect(formattingToggle(dialog)).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('Chromium IME commits text that survives Markdown preview', async ({ page }) => {
+test('Chromium IME commits text that survives switching editor modes', async ({ page }) => {
   const dialog = await openComposer(page, true);
   const prompt = dialog.getByRole('textbox', { name: 'Message', exact: true });
   await prompt.focus();
   const session = await page.context().newCDPSession(page);
   await session.send('Input.imeSetComposition', { text: 'にほん', selectionStart: 3, selectionEnd: 3 });
   await session.send('Input.insertText', { text: '日本語' });
-  await expect.poll(() => markdownText(prompt)).toBe('日本語');
-  await expect(await showPreview(dialog)).toHaveText('日本語');
-  await showWrite(dialog);
-  await expect.poll(() => markdownText(prompt)).toBe('日本語');
+  await expect.poll(() => editorText(prompt)).toBe('日本語');
+  await expect(await openSource(dialog)).toHaveValue('日本語');
+  await openRichText(dialog);
+  await expect.poll(() => editorText(prompt)).toBe('日本語');
   await session.detach();
 });
 
@@ -578,16 +657,14 @@ test('a pending image blocks send but undo can restore its validated preview', a
   await prompt.fill('Keep this note with an image');
   await prompt.press('End'); await prompt.press('Enter'); await prompt.press('Enter');
   await pasteImage(prompt);
-  const pasted = await markdownText(prompt);
   await expect(dialog.getByText('Checking pasted image…')).toBeVisible();
   await dialog.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(dialog.getByText(/Wait for pasted images to finish checking/)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect.poll(() => markdownText(prompt)).not.toContain('pasted-');
+  await dialog.getByRole('radio', { name: /^Undo\b/ }).click();
+  await expect(prompt.getByRole('img', { name: 'diagram.png' })).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { releaseImageValidation: () => void }).releaseImageValidation());
-  await dialog.getByRole('button', { name: 'Redo', exact: true }).click();
-  await expect.poll(() => markdownText(prompt)).toBe(pasted);
-  await expect((await showPreview(dialog)).getByRole('img', { name: 'diagram.png' })).toBeVisible();
+  await dialog.getByRole('radio', { name: /^Redo\b/ }).click();
+  await expect(prompt.getByRole('img', { name: 'diagram.png' })).toBeVisible();
 });
 for (const source of ['---', '## ']) test(`formatting-only Markdown ${JSON.stringify(source)} does not send or change`, async ({ page }) => {
   const dialog = await openComposer(page);
@@ -600,10 +677,11 @@ for (const source of ['---', '## ']) test(`formatting-only Markdown ${JSON.strin
     submissions++;
     return route.fulfill({ status: 503 });
   });
-  await prompt.fill(source);
+  await openFormatting(dialog);
+  await (await openSource(dialog)).fill(source);
   await dialog.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(dialog.getByText('Enter a message with text or an image', { exact: true })).toBeVisible();
-  expect(await markdownText(prompt)).toBe(source);
+  expect(await editorText(prompt)).toBe(source);
   expect(submissions).toBe(0);
   expect(errors).toEqual([]);
 });
@@ -620,15 +698,16 @@ test('batch raster paste replaces the selection in one undo step', async ({ page
     for (const name of ['first.png', 'second.png']) clipboardData.items.add(new File([bytes], name, { type: 'image/png' }));
     element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
   });
-  const pasted = await markdownText(prompt);
-  expect(pasted).toMatch(/^!\[first\.png\]\(pasted-[^)]+\)\n!\[second\.png\]\(pasted-[^)]+\)$/);
-  await dialog.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect.poll(() => markdownText(prompt)).toBe('Replace this selection');
-  await dialog.getByRole('button', { name: 'Redo', exact: true }).click();
-  await expect.poll(() => markdownText(prompt)).toBe(pasted);
-  const preview = await showPreview(dialog);
-  await expect(preview.getByRole('img', { name: 'first.png' })).toBeVisible();
-  await expect(preview.getByRole('img', { name: 'second.png' })).toBeVisible();
+  const first = prompt.getByRole('img', { name: 'first.png' });
+  const second = prompt.getByRole('img', { name: 'second.png' });
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  await dialog.getByRole('radio', { name: /^Undo\b/ }).click();
+  await expect(first).toHaveCount(0);
+  await expect(prompt).toHaveText('Replace this selection');
+  await dialog.getByRole('radio', { name: /^Redo\b/ }).click();
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
 });
 
 for (const mime of ['image/png', 'image/jpeg', 'image/gif', 'image/webp']) test(`RC-23 ${mime} paste previews and submits its original bytes`, async ({ page }) => {
@@ -645,7 +724,7 @@ for (const mime of ['image/png', 'image/jpeg', 'image/gif', 'image/webp']) test(
     element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
     return Array.from(bytes);
   }, mime));
-  const image = (await showPreview(dialog)).getByRole('img', { name: `sample.${mime.split('/')[1]}` });
+  const image = prompt.getByRole('img', { name: `sample.${mime.split('/')[1]}` });
   await expect(image).toBeVisible();
   expect(await image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
   let body: Buffer | undefined;
@@ -658,4 +737,85 @@ for (const mime of ['image/png', 'image/jpeg', 'image/gif', 'image/webp']) test(
   await expect(submissionFailure(dialog)).toBeVisible();
   expect(body!.includes(original)).toBe(true);
   expect(body!.toString('utf8')).toContain(`Content-Type: ${mime}`);
+});
+
+for (const width of [1440, 390, 320]) test(`new messages start in rich text without a focus ring and switch to editable Markdown at ${width}px`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+  const dialog = await openComposer(page);
+  const body = dialog.getByRole('textbox', { name: 'Message', exact: true });
+  const toggle = formattingToggle(dialog);
+  const mode = dialog.getByRole('button', { name: 'Markdown source', exact: true });
+  const toolbar = dialog.getByRole('toolbar', { name: 'Text formatting' });
+  await expect(body).toHaveAttribute('contenteditable', 'true');
+  await expect(toggle).toHaveText('');
+  await expect(mode).toHaveText('');
+  await expect(mode).toBeVisible();
+  await expect(toolbar).toBeHidden();
+  await expectEditorFooter(dialog, dialog.getByRole('button', { name: 'Send', exact: true }));
+  await expectEditorFooter(dialog,
+    dialog.getByRole('button', { name: 'Attach files', exact: true }),
+    dialog.getByRole('button', { name: 'Job settings', exact: true }));
+  if (width <= 390) {
+    for (const control of [toggle, mode]) {
+      const box = await control.boundingBox();
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+  }
+  await openFormatting(dialog);
+  await expect(toolbar.getByRole('radio', { name: 'Bold', exact: true })).toBeVisible();
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: testInfo.outputPath(`composer-${width}-formatting-expanded.png`), animations: 'disabled' });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toolbar).toBeHidden();
+  await body.pressSequentially('Release notes');
+  await expect(body).toBeFocused();
+  expect(await body.evaluate(node => {
+    const style = getComputedStyle(node);
+    return [style.outlineStyle, style.boxShadow];
+  })).toEqual(['none', 'none']);
+  await expect(await openSource(dialog)).toHaveValue('Release notes');
+  await expect(dialog.getByRole('button', { name: 'Rich text', exact: true })).toHaveText('');
+  await expect(toggle).toBeDisabled();
+  await expect(toolbar).toBeHidden();
+  await body.fill('## Release notes\n\n**Ready for review**\n');
+  await expect(body).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath(`composer-${width}-markdown-source.png`), animations: 'disabled' });
+  await openRichText(dialog);
+  await expect(body.locator('h2')).toHaveText('Release notes');
+  await expect(body.locator('strong, b')).toHaveText('Ready for review');
+  await expect(body).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath(`composer-${width}-rich-text-focused.png`), animations: 'disabled' });
+});
+
+for (const width of [1440, 390]) test(`inspecting Markdown preserves rich-text Undo and Redo at ${width}px`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+  const dialog = await openComposer(page, true);
+  const message = dialog.getByRole('textbox', { name: 'Message', exact: true });
+  const undo = dialog.getByRole('radio', { name: /^Undo\b/ });
+  const redo = dialog.getByRole('radio', { name: /^Redo\b/ });
+  await message.pressSequentially('Review the release notes');
+  await expect(undo).toBeEnabled();
+
+  const id = await message.getAttribute('id');
+  await expect(await openSource(dialog)).toHaveValue('Review the release notes');
+  await expect(message).toBeFocused();
+  await expect(dialog.locator(`[id="${id}"]`)).toHaveCount(1);
+  await expect(dialog.getByLabel('Message', { exact: true })).toHaveCount(1);
+  await expect(undo).toHaveCount(0);
+
+  await openRichText(dialog);
+  await expect(message).toHaveText('Review the release notes');
+  await expect(message).toBeFocused();
+  await expect(undo).toBeEnabled({ timeout: 3000 });
+  await page.screenshot({ path: testInfo.outputPath(`composer-${width}-undo-preserved.png`), animations: 'disabled' });
+
+  await undo.click();
+  await expect(message).toHaveText('');
+  await expect(redo).toBeEnabled();
+  await expect(await openSource(dialog)).toHaveValue('');
+  await openRichText(dialog);
+  await redo.click();
+  await expect(message).toHaveText('Review the release notes');
 });

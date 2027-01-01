@@ -382,7 +382,10 @@ describe('MAL review draft preservation', () => {
     vi.stubGlobal('fetch',fetcher);
     try {
       render(<MemoryRouter initialEntries={['/project/tenant/reviews/review-job']}><NavigationHarness/><Routes><Route path="/project/:projectId/reviews/:jobId" element={<InputDetailPage projectId="tenant"/>}/></Routes></MemoryRouter>);
-      await userEvent.setup().type(await screen.findByRole('textbox',{name:'Notes'}),'Keep this draft');
+      const user = userEvent.setup();
+      expect(await screen.findByRole('textbox',{name:'Notes'})).toHaveAttribute('contenteditable', 'true');
+      await user.click(screen.getByRole('button',{name:'Markdown source',exact:true}));
+      await user.type(screen.getByRole('textbox',{name:'Notes'}),'Keep this draft');
       expect(screen.queryByRole('navigation',{name:'Review documents'})).toBeNull();
       fireEvent.click(screen.getByRole('button',{name:'Show documents'}));
       expect(screen.getByRole('button',{name:/Design overview/})).toHaveAttribute('aria-current','true');

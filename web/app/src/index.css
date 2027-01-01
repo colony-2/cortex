@@ -372,6 +372,7 @@ body {
 .review-actions .ant-form-item { margin-bottom: 8px; }
 .review-actions .ant-input-textarea-show-count { margin-bottom: 18px; }
 .review-actions textarea { max-height: min(160px, 25dvh); }
+.review-actions .review-form-feedback .message-editor-input { max-height: min(160px, 25dvh); overflow-y: auto; }
 .review-page:has(.review-actions) { padding-bottom: calc(var(--review-action-height, 90px) + 24px) !important; }
 html:has(.review-actions) { scroll-padding-bottom: calc(var(--review-action-height, 0px) + 24px); }
 .review-page .review-document-content, .review-page .ant-form-item { scroll-margin-bottom: calc(var(--review-action-height, 0px) + 24px); scroll-margin-top: 16px; }

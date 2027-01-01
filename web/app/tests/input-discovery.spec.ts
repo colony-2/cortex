@@ -35,7 +35,7 @@ for(const width of [1440,390]) test(`shared input discovery retains reviews and 
  await page.evaluate(()=>{for(const s of (window as any).sources)s.onerror?.();});
  await expect(page.getByRole('status').filter({hasText:'Review state unavailable'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Send · Ask a question'})).toBeDisabled();
- await expect(page.getByLabel('Question or requested change (required)')).toHaveValue('Keep my draft during reconnect.');
+ await expect(page.getByLabel('Question or requested change (required)')).toHaveText('Keep my draft during reconnect.');
  await capture(`discovery-unavailable-${width}.png`);
  await announceInput(fixture.state.native,1);
  await expect(page.getByRole('button',{name:'Send · Ask a question'})).toBeEnabled();

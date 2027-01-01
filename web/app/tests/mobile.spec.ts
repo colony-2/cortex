@@ -4,6 +4,7 @@ import { jobIdentity, mockCells, cellFixture } from './helpers/cells';
 import { expect, type Page } from '@playwright/test';
 import { test, setNativeZoom, captureNativeZoom } from './helpers/nativeZoom';
 import { mockPendingReviewThread } from './helpers/pendingReviewThread';
+import { expectEditorFooter } from './helpers/messageEditor';
 
 const prompt = 'Build a reliable dashboard ' + 'long-content-'.repeat(30);
 const jobs = [
@@ -237,9 +238,13 @@ for (const width of [320, 390]) {
     await page.route('**/stored-document?*', route => route.fulfill({ contentType: 'text/markdown', body: source }));
     await page.goto('/project/phone/reviews/one');
     await page.getByRole('button', { name: 'Approve', exact: true }).click();
-    const feedback = page.getByLabel('Feedback', { exact: true });
+    const feedback = page.getByRole('textbox', { name: 'Feedback', exact: true });
+    await expect(feedback).toHaveAttribute('contenteditable', 'true');
     await feedback.fill('Keep my draft while reading.');
-    await page.getByRole('region', { name: 'Review decisions', exact: true }).locator('input[type=file]').setInputFiles({ name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('Notes') });
+    const decisions = page.getByRole('region', { name: 'Review decisions', exact: true });
+    await expectEditorFooter(decisions, decisions.getByRole('button', { name: 'OK', exact: true }));
+    await decisions.screenshot({ path: testInfo.outputPath(`review-reply-footer-${width}.png`) });
+    await decisions.locator('input[type=file]').setInputFiles({ name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('Notes') });
     await expect(page.getByLabel('Rendered document')).toContainText('Last paragraph.');
     await page.getByRole('button', { name: 'Show documents', exact: true }).click();
     const read = page.getByRole('button', { name: 'Read design.md', exact: true });
@@ -251,16 +256,17 @@ for (const width of [320, 390]) {
     await page.getByRole('button', { name: 'Document options' }).click();
     await page.getByText('Markdown', { exact: true }).click();
     await page.keyboard.press('Escape');
-    await expect(page.getByLabel('Markdown source')).toHaveText(source);
-    expect(await page.getByLabel('Markdown source').evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
+    const markdownSource = page.getByRole('region', { name: 'Markdown source', exact: true });
+    await expect(markdownSource).toHaveText(source);
+    expect(await markdownSource.evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
     await expect(page.getByRole('link', { name: 'Download', exact: true })).toHaveAttribute('download', 'design.md');
     await noOverflow(page);
     await page.screenshot({ path: testInfo.outputPath(`phone-review-inline-${width}.png`) });
-    await expect(feedback).toHaveValue('Keep my draft while reading.');
+    await expect(feedback).toHaveText('Keep my draft while reading.');
     await expect(page.getByText('notes.md', { exact: true })).toBeVisible();
     await read.click();
-    await expect(page.getByLabel('Markdown source')).toHaveText(source);
+    await expect(markdownSource).toHaveText(source);
     expect(reads).toBe(1);
-    await expect(feedback).toHaveValue('Keep my draft while reading.');
+    await expect(feedback).toHaveText('Keep my draft while reading.');
   });
 }

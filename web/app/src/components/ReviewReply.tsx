@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useId, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Alert, Button, Dropdown, Input, Modal, Tooltip, message, type InputRef } from 'antd';
+import { Alert, Button, Dropdown, Modal, Tooltip, message } from 'antd';
 import { CheckCircleOutlined, DownOutlined, EditOutlined, ExportOutlined, ImportOutlined, PaperClipOutlined, QuestionCircleOutlined, SettingOutlined } from '@ant-design/icons';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { changedReviewSettings, createSubmissionId, getUserEmail, inputActivityService, reviewV2ContributionError, reviewV2DirectionPolicy, useInputActivity, validateReviewScalar, type ReviewV2Direction, type ReviewV2Request } from '@colony2/shared';
@@ -14,6 +14,8 @@ import { fileDropHandlers } from '../utils/fileDrop';
 import { planningAnswerDraft, planningInterview, reachableQuestions, updateAnswers, type PlanningQuestion } from '../utils/planningInterview';
 import QuickReviewAction from './QuickReviewAction';
 import ComposerWindow from './ComposerWindow';
+import MessageEditor, { type MessageEditorHandle, type MessageEditorMode } from './MessageEditor';
+import MessageEditorFooterTools from './MessageEditorFooterTools';
 import ReviewV2Settings from './ReviewV2Settings';
 import './reviewV2.css';
 import { reviewDraftRecipient } from './conversationPresentation';
@@ -141,6 +143,7 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
   const [direction,setDirection]=useReviewDraft<string|undefined>(draftIdentity,'direction',undefined);
   const [unsent,setUnsent]=useReviewDraft<Record<string, ReviewDestinationDraft>>(draftRequest ? draftIdentity : undefined,'destinations',{});
   const [feedback,setFeedback]=useReviewDraft(draftIdentity,'feedback',inline && draftRequest ? only?.draft ?? '' : '');
+  const [feedbackMode,setFeedbackMode]=useReviewDraft<MessageEditorMode | undefined>(draftIdentity,'feedback-mode',undefined);
   const [files,setFiles]=useReviewDraft<File[]>(draftIdentity,'files',[]);
   const [step,setStep]=useReviewDraft(draftIdentity,'planning-step',0);
   const launchButton=useRef<HTMLButtonElement>(null);
@@ -171,7 +174,8 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
   useLayoutEffect(() => {
     if (opensInWindow && openWindow && composerOpen && selected && view?.phase === 'actionable') onPopout?.();
   }, [opensInWindow, openWindow, composerOpen, selected, view?.phase, onPopout]);
-  const feedbackInput=useRef<InputRef>(null);
+  const feedbackInput=useRef<MessageEditorHandle>(null);
+  const [editorControls, setEditorControls] = useState<HTMLDivElement | null>(null);
   const sendButton=useRef<HTMLButtonElement>(null);
   const revealSendOnOpen = useRef(false);
   useEffect(() => {
@@ -190,8 +194,8 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
       event.stopPropagation();
       send.click();
     };
-    scope.addEventListener('keydown', sendOnShortcut);
-    return () => scope.removeEventListener('keydown', sendOnShortcut);
+    scope.addEventListener('keydown', sendOnShortcut, true);
+    return () => scope.removeEventListener('keydown', sendOnShortcut, true);
   }, [composing, docked, policy?.mode, view?.phase]);
   const actionButtons=useRef(new Map<string,HTMLButtonElement|HTMLAnchorElement>());
   const [submitError,setSubmitError]=useReviewDraft(draftIdentity,'error','');
@@ -240,9 +244,12 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
     if(opensInWindow || !composerOpen || !direction || view?.phase !== 'actionable') return;
     const revealSend = revealSendOnOpen.current;
     revealSendOnOpen.current = false;
-    if (policy?.mode !== 'forbidden') feedbackInput.current?.focus({preventScroll:revealSend});
-    else sendButton.current?.focus({preventScroll:revealSend});
-    if (revealSend) sendButton.current?.scrollIntoView({block:'nearest', inline:'nearest'});
+    const scrollToSend = revealSend ? () => requestAnimationFrame(() => sendButton.current?.scrollIntoView({block:'nearest', inline:'nearest'})) : undefined;
+    if (policy?.mode !== 'forbidden') feedbackInput.current?.focus({preventScroll:revealSend}, scrollToSend);
+    else {
+      sendButton.current?.focus({preventScroll:revealSend});
+      scrollToSend?.();
+    }
   },[composerOpen,direction,opensInWindow,policy?.mode,view?.phase]);
   useEffect(()=>{
     if(!view||requestRef.current===view.request)return;
@@ -275,7 +282,17 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
     setSubmitError('');
   };
   const allowUploads=policy?.allowAttachments??request.directions.some(d=>reviewV2DirectionPolicy(request,d).allowAttachments);
-  const contributionError=selected?reviewV2ContributionError(request,selected,feedback,files.length):undefined;
+  const validateContribution = (direction: ReviewV2Direction, note: string, fileCount: number) => {
+    const validationNote = feedbackMode === 'rich' && reviewV2DirectionPolicy(request,direction).mode === 'required'
+      ? note.replace(/&#x(?:20|9);/g, ' ') : note;
+    return reviewV2ContributionError(request,direction,validationNote,fileCount);
+  };
+  const updateFeedback = (text: string, mode: MessageEditorMode) => {
+    setFeedback(text);
+    setFeedbackMode(mode);
+    setSubmitError('');
+  };
+  const contributionError=selected?validateContribution(selected,feedback,files.length):undefined;
   const draftConflict=(policy?.mode==='forbidden'&&feedback!=='')||(!allowUploads&&files.length>0)?contributionError:undefined;
   const ready=phase==='actionable';
   const addFiles = (attached: File[]) => {
@@ -285,15 +302,15 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
   };
   const check=(id:string,note:string,uploads:File[],settings:Record<string,unknown>)=>{
     const selected=request.directions.find(d=>d.id===id);
-    const contributionError=selected?reviewV2ContributionError(request,selected,note,uploads.length):undefined;
+    const contributionError=selected?validateContribution(selected,note,uploads.length):undefined;
     let settingsError='';try{changedReviewSettings(request,id,settings);}catch(e){settingsError=e instanceof Error?e.message:String(e);}
     if(!selected){setSubmitError('Choose a direction.');return false;}
     if(contributionError){setSubmitError(contributionError);return false;}
     if(settingsError){setSubmitError(settingsError);return false;}
     return true;
   };
-  const submit=async(id:string,note=feedback,uploads=files,settings=drafts)=>{
-    if(!current?.form.request_id || (interview && current.form.request_id !== interview.requestId) || submitBusy.current)return;
+  const submit=async(id:string,note=feedbackInput.current?.getMarkdown() ?? feedback,uploads=files,settings=drafts)=>{
+    if(!current?.form.request_id || (interview && current.form.request_id !== interview.requestId) || submitBusy.current || feedbackInput.current?.composing())return;
     const applicable = branchQuestions ? planningAnswerDraft(branchQuestions, settings) : settings;
     if(!check(id,note,uploads,applicable))return;
     const sourcePath = window.location.pathname;
@@ -323,9 +340,10 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
       const documentIds = new Set(request.settings?.filter(setting => setting.document_id).map(setting => setting.id));
       if (direction) {
         const documents = Object.fromEntries(Object.entries(drafts).filter(([key]) => documentIds.has(key)));
-        setUnsent(previous => ({...previous, [direction]: {text: feedback, documents, files}}));
+        setUnsent(previous => ({...previous, [direction]: {text: feedback, mode: feedbackMode, documents, files}}));
       }
       setFeedback(unsent[id]?.text ?? request.directions.find(d => d.id === id)?.draft ?? '');
+      setFeedbackMode(unsent[id]?.mode);
       setDrafts(previous => ({
         ...Object.fromEntries(Object.entries(previous).filter(([key]) => !documentIds.has(key))),
         ...unsent[id]?.documents,
@@ -384,15 +402,14 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
             : selected.draft !== undefined ? <span className="review-reply-recipient">{selected.label}</span>
             : !inline && !confirmation && (docked ? <span className="review-reply-recipient">Cell <strong>{cellName || view.job?.cell_name || 'Unknown'}</strong></span>
             : <span>{getUserEmail() || 'Unknown'}</span>)}
-          {settingsButton}
           {onPopout && !interview && <Tooltip title="Pop out reply"><Button type="text" icon={<ExportOutlined aria-hidden />} aria-label="Pop out reply" onClick={onPopout} /></Tooltip>}
         </header>
         <div className={docked ? 'inbox-compose-body' : undefined}>
         {(policy?.mode !== 'forbidden' || feedback !== '') && <div className="review-v2-feedback">
-          <label htmlFor={feedbackId}>{request.feedback.label}{policy?.mode==='forbidden'?' (not allowed)':policy?.mode==='required'?' (required)':' (optional)'}</label>
-          <div className="review-feedback-size" data-feedback={feedback}>
-            <Input.TextArea ref={feedbackInput} id={feedbackId} value={feedback} readOnly={policy?.mode==='forbidden'} onChange={e=>{setFeedback(e.target.value);setSubmitError('');}} rows={3} />
-          </div>
+          <label id={`${feedbackId}-label`} htmlFor={feedbackId} onClick={() => { if (ready) feedbackInput.current?.focus(); }}>
+            {request.feedback.label}{policy?.mode==='forbidden'?' (not allowed)':policy?.mode==='required'?' (required)':' (optional)'}</label>
+          <MessageEditor controlsTarget={editorControls} ref={feedbackInput} id={feedbackId} aria-labelledby={`${feedbackId}-label`} value={feedback}
+            disabled={!ready} readOnly={policy?.mode==='forbidden'} locked={() => submitBusy.current} onChange={updateFeedback} />
         </div>}
         {!!sharedDocuments.length && <fieldset className="review-share-files"><legend>Files to share</legend>
           {sharedDocuments.map(setting => <label key={setting.id}><input type="checkbox" checked={drafts[setting.id] === true}
@@ -412,18 +429,20 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
         <div className={`review-v2-composer-actions ${docked ? 'inbox-compose-actions review-reply-footer' : 'review-v2-directions'}`}>
           <Tooltip title={confirmation ? sendLabel : `${sendLabel} (Ctrl or ⌘ + Enter)`}><Button ref={sendButton} type="primary" shape={docked ? 'round' : undefined}
             aria-label={inline || confirmation ? sendLabel : `Send · ${selected.label}`} aria-keyshortcuts={confirmation ? undefined : "Control+Enter Meta+Enter"} onClick={()=>void submit(selected.id)}>{sendLabel}</Button></Tooltip>
-          {allowUploads && <>
-            <input ref={fileInput} aria-label="Attach notes" id={filesId} type="file" multiple hidden onChange={event=>{
-              addFiles(Array.from(event.currentTarget.files??[]));
-              event.currentTarget.value='';
-            }} />
-            <Tooltip title="Attach notes"><Button type="text" icon={<PaperClipOutlined aria-hidden />} aria-label="Attach files to response" onClick={()=>fileInput.current?.click()} /></Tooltip>
-          </>}
+          {allowUploads && <input ref={fileInput} aria-label="Attach notes" id={filesId} type="file" multiple hidden onChange={event=>{
+            addFiles(Array.from(event.currentTarget.files??[]));
+            event.currentTarget.value='';
+          }} />}
           {(!inline || onBack) && <Button type="text" onClick={()=>{
             if (onBack) { onBack(); return; }
             setComposerOpen(false);
             requestAnimationFrame(()=>actionButtons.current.get(selected.id)?.focus({preventScroll:true}));
           }}>Back</Button>}
+          <MessageEditorFooterTools
+            attach={allowUploads && <Tooltip title="Attach notes"><Button type="text" icon={<PaperClipOutlined aria-hidden />} aria-label="Attach files to response" onClick={()=>fileInput.current?.click()} /></Tooltip>}
+            controlsRef={policy?.mode !== 'forbidden' || feedback !== '' ? setEditorControls : undefined}
+            settings={settingsButton}
+          />
           {feedback!==''&&<Button className="review-v2-discard-draft" size="small" type="text" onClick={()=>{setFeedback('');setSubmitError('');}}>Discard draft</Button>}
         </div>
       </section>}
@@ -444,10 +463,10 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
           <Suspense fallback={<p role="status">Loading questions…</p>}>
             <PlanningInterview draftIdentity={draftIdentity} questions={visible} step={currentStep} setStep={setStep} drafts={drafts}
               updateDraft={updateInterviewDraft}
-              feedbackLabel={request.feedback.label} feedback={feedback} setFeedback={setFeedback}
+              feedbackLabel={request.feedback.label} feedback={feedback} setFeedback={updateFeedback}
               focusOnMount={interview.focused || (dialogOpen && questionsShown)}
               focusBoardOnOpen={!interview.focused} disabled={!ready || (!interview.focused && !dialogOpen)} branching={branching}
-              submit={() => { void submit(request.directions[0].id,feedback,[],planningAnswerDraft(interview.questions,drafts)); }} />
+              submit={note => { void submit(request.directions[0].id,note,[],planningAnswerDraft(interview.questions,drafts)); }} />
           </Suspense>
         </PlanningCardBoundary>;
     editor = interview.focused ? board : <>

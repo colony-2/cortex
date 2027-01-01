@@ -8,6 +8,7 @@ import { http, HttpResponse } from 'msw';
 import { clearUserEmail, InputActivityProvider, inputActivityService, setUserEmail } from '@colony2/shared';
 const render = (ui: Parameters<typeof rawRender>[0]) => rawRender(ui, {wrapper: InputActivityProvider});
 import InputDetailPage from './InputDetailPage';
+vi.mock('./MessageEditor', () => import('../test/messageEditorDouble'));
 import {jobIdentity} from '../test/cellFixtures';
 import {
   inputApiHandlers,

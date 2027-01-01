@@ -1,3 +1,4 @@
+import { expectEditorFooter } from './helpers/messageEditor';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { parseReviewV2 } from '../../shared/src/reviewV2';
@@ -256,7 +257,21 @@ test('desktop Thread drags the real Ask board and sends one native answer only a
   await expect(choice(page, 'Other')).toHaveAttribute('aria-pressed', 'true');
   await action(page, 'Forward').click();
   await expect(heading(page, 'Review your answers')).toBeFocused();
-  await page.getByRole('textbox', { name: 'Comment (optional)' }).fill('  A note for planning.  ');
+  const comment = page.getByRole('textbox', { name: 'Comment (optional)' });
+  await expect(comment).toHaveAttribute('contenteditable', 'true');
+  const commentLabel = questionsDialog(page).locator('label').filter({ hasText: 'Comment (optional)' });
+  await commentLabel.click();
+  await expect(comment).toBeFocused();
+  await expect(questionsDialog(page).getByRole('button', { name: 'Markdown source' })).toHaveText('');
+  await expectEditorFooter(questionsDialog(page), action(page, 'Send my answers'));
+  await questionsDialog(page).getByRole('button', { name: 'Formatting options' }).click();
+  await expect(questionsDialog(page).getByRole('toolbar', { name: 'Text formatting' })).toBeVisible();
+  await capture(page, 'planning-feedback-icons-desktop.png');
+  await questionsDialog(page).getByRole('button', { name: 'Markdown source' }).click();
+  await action(page, 'Back').focus();
+  await commentLabel.click();
+  await expect(comment).toBeFocused();
+  await comment.fill('  A note for planning.  ');
   expect(state.submits).toHaveLength(0);
   await action(page, 'Send my answers').dblclick();
   await expect.poll(() => state.submits.length).toBe(1);
@@ -358,6 +373,22 @@ test.describe('compact review', () => {
     await action(page, 'OK').tap();
     await expect(heading(page, 'Review your answers')).toBeVisible();
     await expect(action(page, 'Send my answers')).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('textbox', { name: 'Comment (optional)' })).toHaveAttribute('contenteditable', 'true');
+    await expectEditorFooter(questionsDialog(page), action(page, 'Send my answers'));
+    const toggle = questionsDialog(page).getByRole('button', { name: 'Formatting options' });
+    await toggle.tap();
+    await expect(questionsDialog(page).getByRole('toolbar', { name: 'Text formatting' })).toBeVisible();
+    await capture(page, 'planning-feedback-icons-mobile.png');
+    await toggle.tap();
+    await page.setViewportSize({ width: 320, height: 844 });
+    await expectEditorFooter(questionsDialog(page), action(page, 'Send my answers'));
+    for (const button of [toggle, questionsDialog(page).getByRole('button', { name: 'Markdown source', exact: true })]) {
+      const box = (await button.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+    await capture(page, 'planning-feedback-icons-320.png');
     await action(page, 'Send my answers').tap();
     await expect(questionsDialog(page)).toBeHidden();
     expect(state.submits).toHaveLength(1);
@@ -466,7 +497,7 @@ test('retry keeps the submission ID and reconciles a dropped acknowledgement', a
   await comment.fill('Keep the draft across a disconnect.');
   await action(page, 'Send my answers').click();
   await expect(page.getByText(/Check the refreshed request before retrying/)).toBeVisible();
-  await expect(comment).toHaveValue('Keep the draft across a disconnect.');
+  await expect(comment).toHaveText('Keep the draft across a disconnect.');
   await action(page, 'Send my answers').click();
   await expect(page.getByText('Response sent', { exact: true })).toBeVisible();
   await expect(action(page, 'Send my answers')).toHaveCount(0);

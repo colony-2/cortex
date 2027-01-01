@@ -1,3 +1,5 @@
+vi.mock('../components/MessageEditor', () => import('../test/messageEditorDouble'));
+
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';

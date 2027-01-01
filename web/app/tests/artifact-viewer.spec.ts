@@ -1,3 +1,4 @@
+import { expectEditorFooter } from './helpers/messageEditor';
 import { originalRequest, storyAction } from './helpers/inbox';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -132,7 +133,15 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844}]) {
       await page.goto(viewer==='review'?'/project/tenant/reviews/job':'/project/tenant/jobs/job?nodeId=root');
       let opener;
       if(viewer==='review') {
-        await page.getByRole('textbox',{name:'Notes'}).fill('Keep this draft');
+        const notes=page.getByRole('textbox',{name:'Notes'});
+        await expect(notes).toHaveAttribute('contenteditable','true');
+        await notes.fill('Keep this draft');
+        const decisions=page.getByRole('region',{name:'Review decisions',exact:true});
+        await expectEditorFooter(decisions,decisions.getByRole('button',{name:'Submit',exact:true}));
+        const formatting=decisions.getByRole('button',{name:'Formatting options',exact:true});
+        await formatting.click();
+        await page.screenshot({path:testInfo.outputPath(`standalone-review-footer-${viewport.width}.png`),animations:'disabled'});
+        await formatting.click();
         await expect(page.getByRole('navigation',{name:'Review documents'})).toBeHidden();
         await page.getByRole('button',{name:'Show documents',exact:true}).click();
         if(viewport.width<600) {opener=page.getByRole('button',{name:'Read docs/bar.md',exact:true});await opener.click();}
@@ -181,7 +190,7 @@ for (const viewport of [{width:1280,height:800},{width:390,height:844}]) {
         await expect(page.getByRole('dialog')).toHaveCount(0);
         await expect(page.getByLabel('Document preview',{exact:true})).toBeFocused();
       }
-      if(viewer==='review')await expect(page.getByRole('textbox',{name:'Notes'})).toHaveValue('Keep this draft');
+      if(viewer==='review')await expect(page.getByRole('textbox',{name:'Notes'})).toHaveText('Keep this draft');
       expect(requested.every(url=>url.includes('/projects/tenant/'))).toBe(true);
     });
   }
@@ -207,7 +216,9 @@ for (const width of [375, 767, 768, 1280]) {
       await route.fulfill({json:body});
     });
     await page.goto('/project/tenant/reviews/job');
-    const notes=page.getByRole('textbox',{name:'Notes'});await notes.fill('Keep this draft');
+    const notes=page.getByRole('textbox',{name:'Notes'});
+    await expect(notes).toHaveAttribute('contenteditable','true');
+    await notes.fill('Keep this draft');
     const nav=page.getByRole('navigation',{name:'Review documents'});
     const compact=width<768;
     await expect(nav).toBeHidden();
@@ -261,7 +272,7 @@ for (const width of [375, 767, 768, 1280]) {
     await expect(scope.getByRole('heading',{name:'Target contents'})).toBeVisible();
     await expect(scope.getByLabel('Document preview')).toBeFocused();
     expect(reads.map(url => new URL(url).pathname)).toEqual(reads.map(() => '/api/projects/tenant/jobs/child/stored-document'));
-    await expect(notes).toHaveValue('Keep this draft');
+    await expect(notes).toHaveText('Keep this draft');
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
     expect(await page.locator('button a, a button').count()).toBe(0);
     await page.screenshot({path:testInfo.outputPath(`metadata-${width}.png`)});
@@ -273,7 +284,7 @@ for (const width of [375, 767, 768, 1280]) {
       await expect(scope.getByLabel('Document preview')).toBeFocused();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       expect(reads).toHaveLength(initialReads);
-      await expect(notes).toHaveValue('Keep this draft');
+      await expect(notes).toHaveText('Keep this draft');
     } else {
       await page.setViewportSize({width:375,height:844});await expect(page.getByRole('dialog')).toHaveCount(0);
       await page.setViewportSize({width,height:844});await expect(nav.locator('[aria-current=true]')).toContainText('Diagnostic');

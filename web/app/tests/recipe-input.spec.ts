@@ -1,3 +1,4 @@
+import { expectEditorFooter } from './helpers/messageEditor';
 import { parseJobJSON, stringifyJobJSON } from '../../shared/src/jobJSON';
 import { createFixtureProject, fixtureProjectTest, registerCell } from './helpers/cells';
 import { fixtureGitTransport } from './helpers/gitTransport';
@@ -25,6 +26,13 @@ async function openPendingInput(page: Page) {
 
 function reviewJobLink(page: Page, tenant: string, jobID: string) {
   return page.getByRole('link').and(page.locator(`a[href="/project/${tenant}/jobs/${jobID}?inbox=reviews"]`));
+}
+
+async function showReviewMarkdown(page: Page) {
+  const decisions = page.getByRole('region', { name: 'Review decisions', exact: true });
+  await expectEditorFooter(decisions, decisions.getByRole('button', { name: 'OK', exact: true }));
+  await decisions.getByRole('button', { name: 'Formatting options' }).click();
+  await decisions.getByRole('button', { name: 'Markdown source' }).click();
 }
 
 function threadPath(tenant: string, jobID: string) {
@@ -270,7 +278,7 @@ test.describe('cancel review job', () => {
     await expect(dialog.getByText(jobID, { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Close composer' }).click();
     expect(mutations).toEqual([]);
-    await expect(feedback).toHaveValue('Keep this draft if I dismiss cancellation.');
+    await expect(feedback).toHaveText('Keep this draft if I dismiss cancellation.');
     await (await storyAction(page, 'Cancel job')).click();
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith(`/jobs/${jobID}/cancel`) && r.request().method() === 'POST'),
@@ -767,11 +775,12 @@ for (const clarification of [false, true]) {
       await page.getByRole('button', { name: 'Document options' }).click();
       await page.getByText('Markdown', { exact: true }).click();
       await page.keyboard.press('Escape');
-      await expect(page.getByLabel('Markdown source')).toContainText('**Immutable original**');
+      const markdownSource = selectedDocument.getByRole('region', { name: 'Markdown source', exact: true });
+      await expect(markdownSource).toContainText('**Immutable original**');
       await expect(selectedDocument.locator('[contenteditable=true]')).toHaveCount(0);
       await page.getByTitle('design · design.md', { exact: true }).click();
       await page.getByTitle('rollout · rollout.md', { exact: true }).click();
-      await expect(page.getByLabel('Markdown source')).toContainText('# Rollout');
+      await expect(markdownSource).toContainText('# Rollout');
       await page.getByRole('button', { name: 'Document options' }).click();
       await page.getByText('Rendered', { exact: true }).click();
       await page.keyboard.press('Escape');
@@ -806,6 +815,7 @@ for (const clarification of [false, true]) {
         await confirm.click();
         await expect(page.getByText('What should change? is required')).toBeVisible();
       }
+      await showReviewMarkdown(page);
       await feedback.fill(longReviewFeedback);
       await feedback.press('End');
       await feedback.press('Enter');
@@ -827,7 +837,7 @@ for (const clarification of [false, true]) {
         await expect(feedback).toHaveValue(completeFeedback);
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
       }
-      await expect(page.locator('.ant-input-data-count')).toHaveText(String(completeFeedback.length));
+      await expect(page.locator('.message-editor-count')).toHaveText(String(completeFeedback.length));
       await feedback.scrollIntoViewIfNeeded();
       await expect(confirm).toBeInViewport();
       await feedback.evaluate(element => { element.scrollTop = element.scrollHeight; });
@@ -971,7 +981,7 @@ test.describe('review job metadata', () => {
     await expect(warning).toHaveCount(0);
     await expect(page.getByLabel('Job cell', { exact: true })).toHaveText('platform');
     await expect(await originalRequest(page)).toContainText(reviewGoalPrompt);
-    await expect(feedback).toHaveValue('Keep this feedback through context retry');
+    await expect(feedback).toHaveText('Keep this feedback through context retry');
     await expect(page.getByText('feedback.md', { exact: true })).toBeVisible();
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith(`/reviews/${jobID}/respond`) && r.request().method() === 'POST'),
@@ -1157,7 +1167,7 @@ test.describe('multi-format review viewers', () => {
     await expect(page.getByText(/Blocked external or ambiguous image/)).toBeVisible();expect(external).toHaveLength(0);await back();
     await read('evidence.tar.gz');await expect(page.getByText(/Container data/)).toBeVisible();await back();
     expect(fetched.every(u=>new URL(u).searchParams.get('name') !== details.form.documents.rollout.stored.key.name)).toBe(true);
-    await expect(feedback).toHaveValue('Multi-format feedback');
+    await expect(feedback).toHaveText('Multi-format feedback');
     expect(details.form.documents.external.stored.key.jobId).not.toBe(jobID);
     for(const id of ['json','patch','png','archive','html','delayed','svg']){
       const url=`/api/projects/${tenant}/reviews/${jobID}/documents?request_id=${encodeURIComponent(details.form.request_id)}&document_id=${id}`;
@@ -1187,6 +1197,7 @@ test.describe('conventional rejection',()=>{
     await reason.fill('   ');
     await page.getByRole('button',{name:'OK'}).click();
     await expect(page.getByText('What should change? is required')).toBeVisible();
+    await showReviewMarkdown(page);
     await reason.fill(longReviewFeedback);
     await expect(reason).toHaveValue(longReviewFeedback);
     await page.getByRole('button',{name:'Back',exact:true}).click();
@@ -1349,13 +1360,22 @@ test.describe('review/v2 continuous discussion',()=>{
     await page.getByRole('button',{name:'Send · Review doc comments',exact:true}).click();
     await expect(page.getByText('This direction requires feedback or a permitted attachment.',{exact:true})).toBeVisible();
     const exactDraft='  Please explain the recovery path.\n';
+    const reply=page.getByRole('region',{name:'Response composer'});
+    const editSource=async()=>{
+      const formatting=reply.getByRole('button',{name:'Formatting options'});
+      if (await formatting.getAttribute('aria-expanded')==='false') await formatting.click();
+      await reply.getByRole('button',{name:'Markdown source'}).click();
+    };
+    await editSource();
     await page.getByLabel('Question or requested change (required)',{exact:true}).fill(exactDraft);
     await page.getByLabel('Attach notes',{exact:true}).setInputFiles({name:'comments.md',mimeType:'text/markdown',buffer:Buffer.from('Revise the document wording.')});
     await expect(page.getByRole('button',{name:'Send · Review doc comments',exact:true})).toBeVisible();
     await page.getByRole('button',{name:'Back',exact:true}).click();
     await page.getByRole('button',{name:'Approve direction',exact:true}).click();
     await expect(page.getByRole('button',{name:'Send · Review doc comments',exact:true})).toBeHidden();
-    await expect(page.getByLabel('Question or requested change (not allowed)',{exact:true})).toHaveValue(exactDraft);
+    const retainedFeedback=page.getByLabel('Question or requested change (not allowed)',{exact:true});
+    await expect(retainedFeedback).toHaveText(exactDraft);
+    await expect(retainedFeedback).toHaveAttribute('aria-readonly','true');
     await expect(page.getByText('comments.md (28 bytes)',{exact:true})).toBeVisible();
     await expect(page.getByText(/This direction does not allow feedback/)).toBeVisible();
     await expect(page.getByRole('button',{name:'Send · Approve direction',exact:true})).toBeVisible();
@@ -1363,6 +1383,7 @@ test.describe('review/v2 continuous discussion',()=>{
     // Returning to a permitted direction recovers both drafts without filtering.
     await page.getByRole('button',{name:'Change response type: Approve direction',exact:true}).click();
     await page.getByRole('menuitem',{name:'Request changes',exact:true}).click();
+    if (await reply.getByRole('button',{name:'Rich text',exact:true}).count()===0) await editSource();
     await expect(page.getByLabel('Question or requested change (required)',{exact:true})).toHaveValue(exactDraft);
     await expect(page.getByRole('button',{name:'Remove comments.md (1)',exact:true})).toBeVisible();
     await page.getByRole('button',{name:'Review settings',exact:true}).click();
@@ -1426,7 +1447,10 @@ test.describe('review/v2 continuous discussion',()=>{
     await expect(page.getByRole('button',{name:'Review settings',exact:true})).toBeFocused();
     const reviewURL=page.url();
     const exactQuestion='  What survives a restart?\n';
-    await page.getByLabel('Question or requested change (required)',{exact:true}).fill(exactQuestion);
+    const reply=page.getByRole('region',{name:'Response composer'});
+    await reply.getByRole('button',{name:'Formatting options'}).click();
+    await reply.getByRole('button',{name:'Markdown source',exact:true}).click();
+    await reply.getByRole('textbox',{name:'Question or requested change (required)',exact:true}).fill(exactQuestion);
     await expect(page.locator('.review-v2-response').getByText('Response style:',{exact:false})).toBeVisible();
     await page.evaluate(()=>window.scrollTo(0,0));
     const popout=page.getByRole('button',{name:'Pop out reply',exact:true});
@@ -1434,8 +1458,13 @@ test.describe('review/v2 continuous discussion',()=>{
     await page.screenshot({path:testInfo.outputPath('review-v2-desktop.png'),animations:'disabled'});
     await popout.click();
     const dock=page.getByRole('region',{name:'Popped-out review reply'});
-    await expect(dock.getByLabel('Question or requested change (required)',{exact:true})).toHaveValue(exactQuestion);
+    const question=dock.getByRole('textbox',{name:'Question or requested change (required)',exact:true});
+    await expect(question).toHaveAttribute('contenteditable','true');
+    await expect(question).toHaveText(exactQuestion.trim());
     await page.screenshot({path:testInfo.outputPath('review-v2-docked-desktop.png'),animations:'disabled'});
+    await dock.getByRole('button',{name:'Formatting options'}).click();
+    await dock.getByRole('button',{name:'Markdown source',exact:true}).click();
+    await expect(question).toHaveValue(exactQuestion);
     await dock.getByRole('button',{name:'Send · Ask a question',exact:true}).click();
     await expect(page).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
     await page.goto(reviewURL);

@@ -261,11 +261,6 @@
 .review-reply-window-body .inbox-compose-body { padding-block:12px; }
 .review-reply-window-body .review-v2-feedback { flex:1 0 auto; }
 .review-reply-window-body .review-share-files { flex:none; }
-.review-reply-window-body .review-feedback-size { flex:1; min-height:120px; }
-.review-reply-window-body .review-feedback-size > textarea.ant-input,
-.review-reply-window-body .review-feedback-size::after { padding-inline:0; border-inline:0; }
-.review-reply-window-body .review-feedback-size > textarea.ant-input,
-.review-reply-window-body .review-feedback-size > textarea.ant-input:focus { border-color:transparent; outline:none; box-shadow:none; }
 .review-reply-footer { flex:none; padding:8px 14px 12px; }
 .inbox-composer > header { flex:none; display:flex; align-items:center; gap:2px; padding:4px 10px 4px 14px; background:#eff4fa; }
 .inbox-composer > header strong { margin-inline-end:auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -280,9 +275,8 @@
 .inbox-compose-attachments li > span:not(.anticon) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .inbox-composer footer { flex:none; padding:8px 14px 12px; }
 .ant-tooltip.inbox-composer-desktop-tooltip { position:fixed; pointer-events:none; }
-.inbox-compose-actions { display:flex; align-items:center; gap:4px; }
+.inbox-compose-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
 .inbox-compose-actions .inbox-compose-discard { margin-inline-start:auto; }
-.inbox-compose-actions .ant-btn[aria-expanded="true"] { background:#e4edf8; }
 .inbox-composer :focus-visible { outline:2px solid #1677ff; outline-offset:-2px; }
 .inbox-compose-fields .ant-input:focus { outline:none; box-shadow:none; }
 .job-action-dialog.ant-modal { top:min(80px, 8vh); padding-bottom:0; }
@@ -300,7 +294,6 @@
 .job-action-body h3 { font-size:14px; }
 .job-action-note { display:grid; gap:6px; }
 .job-action-note label { font-weight:500; }
-.job-action-note textarea { width:100%; box-sizing:border-box; padding:8px; font:inherit; border:1px solid #c5d1e0; border-radius:6px; resize:vertical; }
 .job-action-help { font-size:13px; }
 .job-action-targets { list-style:none; padding:0; margin:4px 0 0; }
 .job-action-targets li { padding:7px 0; border-bottom:1px solid #e4e9f0; }
@@ -321,16 +314,13 @@
  .inbox-compose-body { padding-left:max(14px,env(safe-area-inset-left)); padding-right:max(14px,env(safe-area-inset-right)); }
  /* iOS Safari can zoom the page when a focused editable uses text smaller than 16px. */
  .inbox-compose-fields .ant-select input,
- .inbox-compose-fields input.ant-input,
- .review-reply-window-body .review-feedback-size > textarea.ant-input,
- .review-reply-window-body .review-feedback-size::after { font-size:16px; }
+ .inbox-compose-fields input.ant-input { font-size:16px; }
  .inbox-composer footer,.review-reply-footer { padding-bottom:max(12px,env(safe-area-inset-bottom)); }
  .inbox-composer .ant-btn { min-height:44px; min-width:44px; }
  .job-action-dialog-wrap.ant-modal-wrap { overflow:hidden; }
  .job-action-dialog.ant-modal { top:var(--composer-top,0px); width:100% !important; max-width:none; margin:0; }
  .job-action-dialog.ant-modal .ant-modal-content { border-radius:0; }
  .job-action-dialog .inbox-composer.active:not([hidden]):not(.minimized) { position:static; height:var(--composer-height,100dvh); border-radius:0; }
- .job-action-note textarea { font-size:16px; }
  .job-action-shortcut { display:none; }
 }
 
@@ -369,23 +359,56 @@
  .tree-detail-actions .job-action-icons :is(.ant-btn, .job-icon-link) {min-width:44px;min-height:44px}
 }
 
-.inbox-compose-formatting:not([hidden]) {
-  margin: 0 0 8px;
-  padding: 4px 6px;
-  border-radius: 14px;
-  background: #f0f4f9;
+.message-editor-footer-slot { margin-inline-start:auto; flex:none; }
+.message-editor-footer-tools { display:flex; align-items:center; gap:4px; flex:none; }
+.message-editor-footer-tools > .message-editor-footer-slot { margin-inline-start:0; }
+.message-editor-footer-slot:empty { display:none; }
+.message-editor-form-actions.ant-space { display:flex; }
+.message-editor-form-actions > .ant-space-item:last-child { margin-inline-start:auto; }
+.message-editor-controls { display:flex; gap:2px; align-items:center; }
+.message-editor-controls .ant-btn[aria-expanded="true"] { background:#e4edf8; }
+.message-editor-toolbar {
+  display:flex; flex-wrap:wrap; gap:2px; align-items:center;
+  position:sticky; bottom:0; z-index:1; overflow:visible;
+  margin-block:4px; padding:4px 6px; border-radius:8px; background:#f0f4f9;
 }
-.message-editor-toolbar { display: flex; gap: 2px; flex-wrap: wrap; align-items: center; }
-.message-editor-toolbar[hidden] { display: none; }
-.message-editor-toolbar .ant-btn { color: #344054; }
-.message-editor, .message-editor-write:not([hidden]) { display: flex; flex-direction: column; flex: 1 0 auto; }
-.message-editor .cm-editor { flex: 1 0 auto; font-size: 14px; }
-.message-editor .cm-editor.cm-focused { outline: none; }
-.message-editor .cm-scroller { flex: 1 0 auto; height: auto; }
-.message-editor .cm-content { align-self: stretch; min-height: 200px; padding: 0; font-family: inherit; }
-.message-editor .cm-line { padding: 0; overflow-wrap: anywhere; }
-.message-editor-preview { min-height: 200px; overflow-wrap: anywhere; }
-.message-editor-preview pre { white-space: pre-wrap; }
-@media (max-width: 767px) {
-  .message-editor .cm-editor { font-size: 16px; }
+.message-editor-rich-pane:not([data-formatting-open]) .message-editor-toolbar { display:none; }
+.message-editor-toolbar-items { display:flex; flex-wrap:wrap; gap:inherit; align-items:center; }
+.message-editor-toolbar button:focus-visible { outline:2px solid #1677ff; outline-offset:-2px; }
+.mdxeditor-popup-container.message-rich-editor { z-index:1101; }
+.message-editor { display:flex; flex-direction:column; flex:1 0 auto; min-width:0; }
+.message-editor-rich-pane:not([hidden]), .message-editor .mdxeditor, .message-editor .mdxeditor-root-contenteditable,
+.message-editor .mdxeditor-contenteditable-wrapper { display:flex; flex-direction:column; flex:1 0 auto; min-width:0; }
+.message-editor .message-editor-input, .message-editor .message-editor-source {
+  box-sizing:border-box; flex:1 0 auto; min-height:96px; min-width:0; margin:0; padding:4px 0;
+  font:inherit; color:inherit; background:transparent; border:0; outline:none; box-shadow:none;
+  overflow-wrap:anywhere;
+}
+.message-editor-source { width:100%; resize:vertical; }
+.message-editor-count { align-self:flex-end; color:#64748b; font-size:12px; }
+.inbox-compose-body > .message-editor .message-editor-input,
+.inbox-compose-body > .message-editor .message-editor-source { min-height:200px; }
+.message-editor .cm-editor.cm-focused { outline:none; }
+.message-editor .message-editor-input img { max-width:100%; }
+@media (max-width:767px) {
+  .message-editor-form-actions.ant-space { gap:2px; }
+  .message-editor-form-actions > .ant-space-item > .ant-btn { min-width:44px; padding-inline:2px; }
+  .message-editor-footer-tools, .inbox-compose-actions.review-reply-footer { gap:2px; }
+  .message-editor-footer-tools > .ant-btn { min-width:44px; padding-inline:4px; }
+  .review-reply-footer > .ant-btn:not(.review-v2-discard-draft) { flex:none; white-space:nowrap; }
+  .review-reply-footer > .ant-btn { padding-inline:4px; }
+  .review-reply-footer > .ant-btn-primary { padding-inline:10px; }
+  .review-reply-footer .review-v2-discard-draft { white-space:normal; overflow-wrap:normal; height:auto; line-height:1.2; }
+  .message-editor .message-editor-input, .message-editor .message-editor-source { font-size:16px; }
+  .message-editor-toolbar button, .message-editor-controls button {
+    min-width:44px; min-height:44px;
+  }
+}
+@media (max-width:360px) {
+  .review-reply-footer { padding-inline:8px; }
+  .embedded-review .message-editor-form-actions.ant-space { margin-inline:-10px; max-width:none; }
+  .inbox-composer .inbox-compose-footer { padding-inline:6px; }
+  .inbox-compose-footer .inbox-compose-actions { gap:2px; }
+  .inbox-compose-footer .inbox-compose-actions > .ant-btn { padding-inline:4px; }
+  .inbox-compose-footer .inbox-compose-actions > .ant-btn-primary { padding-inline:10px; }
 }

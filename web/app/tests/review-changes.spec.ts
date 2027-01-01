@@ -157,12 +157,12 @@ test('v2 opens saved bytes directly and preserves documents, the review message,
   await expect(page.getByText('Binary file changed. Its contents were not included in this saved diff.')).toBeVisible();
   await page.getByRole('button', { name: 'Refresh changes' }).click();
   await expect(page.getByLabel('Unified diff').last()).toBeVisible();
-  await expect(feedback).toHaveValue('Can you explain these saved changes?');
+  await expect(feedback).toHaveText('Can you explain these saved changes?');
   await expect(page.getByText('v2-notes.md (21 bytes)', { exact: true })).toBeVisible();
   await closeChanges(page);
   await expect(page.getByRole('region', {name:'Review message'})).toBeVisible();
   await expect(page.getByRole('region', { name: 'Job changes' })).toBeHidden();
-  await expect(page.getByLabel('Markdown source')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Markdown source', exact: true })).toBeVisible();
   await changesAttachment(page).click();
   await expect(changesPreview(page)).toBeVisible();
   await capture(page, info, 'saved-diff-desktop.png');
@@ -363,7 +363,7 @@ test.describe('phone', () => {
     await noOverflow(page);
     await closeChanges(page);
     await page.getByRole('button', { name: 'Ask a question', exact: true }).tap();
-    await expect(page.getByLabel('Question or requested change (required)', { exact: true })).toHaveValue('Explain the saved changes.');
+    await expect(page.getByLabel('Question or requested change (required)', { exact: true })).toHaveText('Explain the saved changes.');
   });
 });
 test.describe('native zoom', () => {

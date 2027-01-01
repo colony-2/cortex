@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import InputFormRenderer from './InputFormRenderer';
 import type { InputForm, FormContext } from '@colony2/shared';
 
+vi.mock('./MessageEditor', () => import('../test/messageEditorDouble'));
+
 describe('InputFormRenderer', () => {
   const mockOnSubmit = vi.fn();
   const mockOnCancel = vi.fn();
@@ -142,12 +144,12 @@ describe('InputFormRenderer', () => {
     await user.paste(pasted);
     const complete = 'x'.repeat(995) + ' past the boundary\n' + pasted;
     expect(editor).toHaveValue(complete);
-    expect(container.querySelector('.ant-input-data-count')).toHaveTextContent(String(complete.length));
-    expect(container.querySelector('.ant-input-data-count')?.textContent).not.toContain('/');
+    expect(container.querySelector('.message-editor-count')).toHaveTextContent(String(complete.length));
+    expect(container.querySelector('.message-editor-count')?.textContent).not.toContain('/');
     await user.keyboard('{Backspace}');
     const edited = complete.slice(0, -1);
     expect(editor).toHaveValue(edited);
-    expect(container.querySelector('.ant-input-data-count')?.textContent).toBe(String(edited.length));
+    expect(container.querySelector('.message-editor-count')?.textContent).toBe(String(edited.length));
     fireEvent.submit(container.querySelector('form')!);
     await user.click(screen.getByRole('button', { name: 'Back', exact: true }));
     expect(mockOnSubmit).not.toHaveBeenCalled();
@@ -165,6 +167,7 @@ describe('InputFormRenderer', () => {
       { id: 'notes', label: 'Notes', type: 'paragraph_text', required: true },
     ] }} onSubmit={mockOnSubmit} />);
     const editor = screen.getByLabelText('Notes');
+    expect(editor.tagName).toBe('TEXTAREA');
     expect(editor).not.toHaveAttribute('maxlength');
     const notes = 'Long ordinary paragraph.\n'.repeat(90) + 'Exact ending 日本語';
     await user.click(editor);
@@ -243,6 +246,18 @@ describe('InputFormRenderer', () => {
     expect(screen.getByRole('button', { name: 'Revise the plan', exact: true })).toBeDisabled();
     rerender(<InputFormRenderer form={form} onSubmit={mockOnSubmit} loading={false} />);
     expect(screen.getByRole('button', { name: 'Revise the plan', exact: true })).toBeEnabled();
+  });
+
+  it('keeps non-review paragraph requests on the ordinary textarea', () => {
+    const { container } = render(<InputFormRenderer form={{
+      id: 'ordinary-paragraph',
+      title: 'Plain input',
+      responseField: 'response',
+      fields: [{ id: 'response', label: 'Notes', type: 'paragraph_text', required: true }],
+    }} onSubmit={mockOnSubmit} />);
+
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveClass('ant-input');
+    expect(container.querySelector('.message-editor-count')).toBeNull();
   });
 
   it.each([true, false])('preserves c2j response semantics (single question: %s)', async (singleQuestion) => {

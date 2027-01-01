@@ -39,6 +39,9 @@ test(`confirms cancellation and active archive, immediately archives cancelled j
   const customReason = 'Operator 雪🧪\n<script>window.cancelTextExecuted = true</script>\n' +
     'I am cancelling because the deployment window moved. Preserve the investigation and logs for the next attempt.\n'.repeat(65);
   const editor = dialog.getByLabel('Cancellation message (optional)');
+  await expect(editor).toHaveAttribute('contenteditable', 'true');
+  await dialog.getByRole('button', { name: 'Formatting options' }).click();
+  await dialog.getByRole('button', { name: 'Markdown source' }).click();
   // Quotes cross the encoded body budget with a smaller paste and fewer
   // auto-sized rows, keeping this byte-validation journey fast in development.
   const oversized = 'This explanation needs editing before it can be sent.\n' + '"'.repeat(32768);
@@ -117,6 +120,8 @@ test(`confirms cancellation and active archive, immediately archives cancelled j
   await page.getByRole('checkbox', { name:'Select job untouched', exact:true }).check();
   await page.getByRole('button', { name:'Archive selected' }).click();
   const archiveReason = 'Archive 雪🧪\n' + 'The replacement run will use a fresh environment. Keep this run’s history available for reference.\n'.repeat(65);
+  await dialog.getByRole('button', { name: 'Formatting options' }).click();
+  await dialog.getByRole('button', { name: 'Markdown source' }).click();
   await dialog.getByLabel('Cancellation message (optional)').fill(oversized);
   await expect(dialog.getByRole('button', {name: 'Send',exact:true})).toBeDisabled();
   await expect(dialog.getByLabel('Cancellation message (optional)')).toHaveValue(oversized);

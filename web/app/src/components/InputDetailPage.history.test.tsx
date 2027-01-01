@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate, useNavigationType, type Location, type NavigateFunction, type NavigationType } from 'react-router-dom';
 import { inputActivityService, InputActivityProvider, type UserInputDetails } from '@colony2/shared';
 import InputDetailPage from './InputDetailPage';
+vi.mock('./MessageEditor', () => import('../test/messageEditorDouble'));
 
 configure({ asyncUtilTimeout: 5000 });
 vi.mock('./ReviewJobContext', () => ({ default: () => null }));

@@ -1,3 +1,4 @@
+import { expectEditorFooter } from './helpers/messageEditor';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { authorizeV2, reviewV2BrowserFixture, v2Selected } from './helpers/reviewV2';
@@ -550,7 +551,7 @@ test('embedded review preserves draft through sidebar expansion and Settings, an
   await editor.fill('Keep this response while I inspect the cell list.');
   await page.getByRole('tab', { name: 'Execution', exact: true }).click();
   await page.getByRole('tab', { name: 'Thread', exact: true }).click();
-  await expect(editor).toHaveValue('Keep this response while I inspect the cell list.');
+  await expect(editor).toHaveText('Keep this response while I inspect the cell list.');
   await page.getByRole('region', { name: 'Response composer' }).getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: 'Collapse navigation' }).click();
   await expect(page.locator('.desktop-navigation')).toHaveCSS('width', '76px');
@@ -561,7 +562,7 @@ test('embedded review preserves draft through sidebar expansion and Settings, an
   await page.getByRole('link', { name: /Review response · Keep this response/ }).click();
   await expect(page).toHaveURL(/\/jobs\/one\?/);
   await v2Selected(page, 0);
-  await expect(editor).toHaveValue('Keep this response while I inspect the cell list.');
+  await expect(editor).toHaveText('Keep this response while I inspect the cell list.');
   await page.getByRole('tab', { name: 'Execution', exact: true }).click();
   await page.keyboard.press('Control+Enter');
   expect(fixture.state.submits).toHaveLength(0);
@@ -649,7 +650,7 @@ test('attachment drops in inline and popped-out replies survive navigation', asy
   await capture(page, 'reply-inline-attachments');
   await expect(page.getByText('Draft', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Pop out reply', exact: true }).click();
-  await expect(docked.getByLabel(field, { exact: true })).toHaveValue(feedback);
+  await expect(docked.getByLabel(field, { exact: true })).toHaveText(feedback);
   await expect(docked.getByText(/notes\.txt/)).toBeVisible();
   await first.getByRole('button', { name: 'Expand composer' }).click();
   expect((await first.boundingBox())!.x).toBe(firstBounds.x);
@@ -662,11 +663,11 @@ test('attachment drops in inline and popped-out replies survive navigation', asy
   await expect(docked.getByText(/docked\.txt/)).toBeVisible();
   await capture(page, 'reply-docked-attachments');
   await page.getByRole('navigation', { name: 'Inboxes' }).getByRole('link', { name: 'All', exact: true }).click();
-  await expect(docked.getByLabel(field, { exact: true })).toHaveValue(feedback);
+  await expect(docked.getByLabel(field, { exact: true })).toHaveText(feedback);
   await expect(page.getByRole('link', { name: 'platform: Make reviews easier to read', exact: true }).getByText('Draft', { exact: true })).toBeVisible();
   await switchProject(page, 'other');
   await expect(page).toHaveURL('/project/other/');
-  await expect(docked.getByLabel(field, { exact: true })).toHaveValue(feedback);
+  await expect(docked.getByLabel(field, { exact: true })).toHaveText(feedback);
   await docked.getByRole('button', { name: 'Maximize composer', exact: true }).click();
   await expect(docked).toHaveClass(/maximized/);
   await dropFiles(docked.locator('.review-reply-footer'), 'maximized.txt');
@@ -676,7 +677,7 @@ test('attachment drops in inline and popped-out replies survive navigation', asy
   await expect(page).toHaveURL(/\/jobs\/one\?/);
   await expect(docked).toHaveCount(0);
   await first.getByRole('button', { name: 'Minimize composer' }).click();
-  await expect(inline.getByLabel(field, { exact: true })).toHaveValue(feedback);
+  await expect(inline.getByLabel(field, { exact: true })).toHaveText(feedback);
   for (const name of ['notes.txt', 'inline.txt', 'docked.txt', 'maximized.txt']) {
     await expect(inline.getByText(`${name} (`, { exact: false })).toBeVisible();
   }
@@ -861,7 +862,7 @@ for (const width of [390, 1440]) test(`archive confirmation uses the correct lay
   await archive.click();
   const dialog = page.getByRole('dialog', { name:'Archive job' });
   await expect(dialog.getByRole('textbox', { name: 'Cancellation message (optional)' })).toBeVisible();
-  await dropFiles(dialog.locator('textarea'), 'not-an-attachment.png');
+  await dropFiles(dialog.getByRole('textbox', { name: 'Cancellation message (optional)' }), 'not-an-attachment.png');
   await expect(dialog).not.toHaveClass(/zoom-(appear|enter)/);
   if (width < 768) {
     await expect.poll(() => dialog.boundingBox()).toEqual({ x: 0, y: 0, width, height: 844 });
@@ -934,7 +935,21 @@ for (const width of [390, 1440]) test(`Cancel and Archive composers use exact ta
   await expect(dialog.getByText('cancel: Make reviews easier to read')).toBeVisible();
   await expect(dialog.getByText('1 selected finished job will not be cancelled.')).toBeVisible();
   await expect(note).toBeFocused();
+  await expect(note).toHaveAttribute('contenteditable', 'true');
   await noAttachments(note);
+  const noteLabel = dialog.locator('label').filter({ hasText: 'Cancellation message (optional)' });
+  await send.focus();
+  await noteLabel.click();
+  await expect(note).toBeFocused();
+  await expect(note).toHaveCSS('outline-style', 'none');
+  await expect(dialog.getByRole('button', { name: 'Markdown source' })).toHaveText('');
+  await dialog.getByRole('button', { name: 'Formatting options' }).click();
+  await expect(dialog.getByRole('toolbar', { name: 'Text formatting' })).toBeVisible();
+  await capture(page, `cancel-formatting-${width}px`);
+  await dialog.getByRole('button', { name: 'Markdown source' }).click();
+  await send.focus();
+  await noteLabel.click();
+  await expect(note).toBeFocused();
   await expect(note).toHaveValue('');
   await page.evaluate(() => navigator.clipboard.writeText('Two lines\nfrom the clipboard'));
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
@@ -1005,12 +1020,55 @@ for (const width of [390, 1440]) test(`Cancel and Archive composers use exact ta
   await expect(attachments.getByRole('listitem')).toHaveCount(2);
   const files = await attachments.locator('li > span:not(.anticon)').allTextContents();
   expect(files).toEqual(['picked.txt', 'dropped.txt']);
-  await message.getByRole('button', { name: 'Formatting options' }).click();
-  await message.getByRole('button', { name: 'Preview', exact: true }).click();
-  await expect(message.getByRole('region', { name: 'Message preview' }).getByRole('img', { name: 'diagram.png' })).toBeVisible();
+  await expect(message.getByRole('img', { name: 'diagram.png' })).toBeVisible();
   await message.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Message sent', { exact: true })).toBeVisible();
   expect(fixture.submittedFilenames).toEqual([[...files, expect.stringMatching(/^pasted-.*\.png$/)]]);
+});
+
+for (const width of [390, 1440]) test(`Cancel and Archive composers trim rich-text padding without rewriting Markdown source at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+  const fixture = await inboxFixture(page);
+  Object.assign(fixture.jobs[0], { status: 'ACTIVE' });
+  const operations: { method: string; reason: string }[] = [];
+  await page.route(/\/api\/projects\/v2\/jobs\/one(?:\/cancel)?$/, async route => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.fallback();
+    operations.push({ method: request.method(), reason: request.postDataJSON().reason });
+    await route.fulfill({ status: 204 });
+  });
+
+  const dialog = page.getByRole('dialog');
+  const note = dialog.getByRole('textbox', { name: 'Cancellation message (optional)' });
+  for (const { action, text, source, method, reason } of [
+    { action: 'Cancel', text: '   ', method: 'POST', reason: 'Cancelled from Cortex' },
+    { action: 'Archive', text: '  Release &#x20; notes &#x20;  ', method: 'DELETE', reason: 'Release \\&#x20; notes \\&#x20;' },
+    { action: 'Cancel', text: '  &#x20;**Keep Markdown**&#x20;  ', source: true, method: 'POST', reason: '&#x20;**Keep Markdown**&#x20;' },
+  ]) {
+    await page.goto('/project/v2/jobs?inbox=all');
+    await page.getByRole('checkbox', { name: 'Select job one', exact: true }).check();
+    await page.getByRole('button', { name: `${action} selected`, exact: true }).click();
+    await expectEditorFooter(dialog, dialog.getByRole('button', { name: 'Send', exact: true }));
+    if (source) {
+      await dialog.getByRole('button', { name: 'Formatting options' }).click();
+      await capture(page, `cancellation-icons-${width}px`);
+      await dialog.getByRole('button', { name: 'Markdown source' }).click();
+    }
+    await note.fill(text);
+    if (action === 'Archive') {
+      await expect(note).toHaveAttribute('contenteditable', 'true');
+      await dialog.getByRole('button', { name: 'Send', exact: true }).focus();
+      await dialog.locator('label').filter({ hasText: 'Cancellation message (optional)' }).click();
+      await expect(note).toBeFocused();
+      await expect(dialog.getByRole('button', { name: 'Markdown source' })).toHaveText('');
+      await expect(dialog.getByRole('toolbar', { name: 'Text formatting' })).toBeHidden();
+      await capture(page, `archive-icons-${width}px`);
+    }
+    if (source) await dialog.getByRole('button', { name: 'Rich text', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(operations.pop()).toEqual({ method, reason });
+  }
 });
 
 test('attachment drops in New message follow picker validation and survive draft restore', async ({ page }) => {
@@ -1031,6 +1089,19 @@ test('attachment drops in New message follow picker validation and survive draft
   await first.getByLabel('Subject', { exact: true }).fill('Inbox request');
   await page.keyboard.press('Tab');
   await expect(first.getByLabel('Message', { exact: true })).toBeFocused();
+  const footerOrder = ['Send', 'Attach files', 'Formatting options', 'Markdown source', 'Job settings', 'Discard draft'];
+  for (const name of footerOrder) {
+    await page.keyboard.press('Tab');
+    await expect(first.getByRole('button', { name, exact: true })).toBeFocused();
+  }
+  for (const name of footerOrder.slice(0, -1).reverse()) {
+    await page.keyboard.press('Shift+Tab');
+    await expect(first.getByRole('button', { name, exact: true })).toBeFocused();
+  }
+  await page.keyboard.press('Shift+Tab');
+  await expect(first.getByLabel('Message', { exact: true })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(first.getByLabel('Subject', { exact: true })).toBeFocused();
   await first.getByRole('button', { name: 'Formatting options' }).click();
   await expect(first.getByRole('toolbar', { name: 'Text formatting' })).toBeVisible();
   await first.getByLabel('Message', { exact: true }).fill('First line\n\nSecond line');
@@ -1155,6 +1226,9 @@ test('mobile inbox and full-screen composers retain drafts and keep one window v
   await expect(reply.getByText('platform', { exact: true })).toBeVisible();
   const editor = reply.getByLabel('Question or requested change (required)');
   await expect(editor).toHaveCSS('font-size', '16px');
+  await action.focus();
+  await reply.locator('label').filter({ hasText: 'Question or requested change (required)' }).click();
+  await expect(editor).toBeFocused();
   await editor.fill('Keep this mobile reply.');
   await dropFiles(editor, 'mobile-reply.txt');
   await expect(reply.getByText(/mobile-reply\.txt/)).toBeVisible();
@@ -1163,7 +1237,7 @@ test('mobile inbox and full-screen composers retain drafts and keep one window v
   await expect(reply).toHaveCount(0);
   await openFolder('Drafts');
   await page.getByRole('link', { name: /Review response · Keep this mobile reply/ }).click();
-  await expect(editor).toHaveValue('Keep this mobile reply.');
+  await expect(editor).toHaveText('Keep this mobile reply.');
   await expect(reply.getByText(/mobile-reply\.txt/)).toBeVisible();
   await editor.press('Meta+Enter');
   await expect(page.getByText('Response submitted', { exact: true })).toBeVisible();
@@ -1226,7 +1300,7 @@ test('Drafts badge counts distinct persisted jobs, not draft rows', async ({ pag
   await page.screenshot({ path: testInfo.outputPath('drafts-three-rows-one-job.png'), animations: 'disabled' });
 
   await list.getByRole('link', { name: `Review response · ${second}`, exact: true }).click();
-  await expect(page.getByLabel('Question or requested change (required)', { exact: true })).toHaveValue(second);
+  await expect(page.getByLabel('Question or requested change (required)', { exact: true })).toHaveText(second);
   await drafts.click();
   await list.getByRole('button', { name: subject, exact: true }).click();
   await expect(composer.getByLabel('Subject', { exact: true })).toHaveValue(subject);

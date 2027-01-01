@@ -548,7 +548,7 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
   const mutations:{tenant:string;job:string;reason:string}[]=[];
   await page.route('**/jobs/*/tree-node', async r=>{
    const id=new URL(r.request().url()).pathname.split('/').at(-2);
-   const node=id==='middle' ? (finished?{...child,status:'COMPLETED',store:'ARCHIVED',archived_at:'2026-11-12T09:18:42Z',completion_status:'cancelled',cancellation:{sender:'operator@example.test',note:'Stop selected job'}}:child) : nodes.find(n=>n.job_id===id);
+   const node=id==='middle' ? (finished?{...child,status:'COMPLETED',store:'ARCHIVED',archived_at:'2026-11-12T09:18:42Z',completion_status:'cancelled',cancellation:{sender:'operator@example.test',note:mutations[0]?.reason}}:child) : nodes.find(n=>n.job_id===id);
    await r.fulfill({json:{node,observed_at:at}});
   });
   // Listings intentionally keep old status; exact observations must win.
@@ -634,6 +634,7 @@ for (const route of ['tree','story?tab=dag']) for (const width of [1440,390]) {
   const cancellation = details.getByRole('region',{name:'Cancellation details'});
   await expect(cancellation).toContainText('operator@example.test');
   await expect(cancellation).toContainText('Stop selected job');
+  await capture(page,`cancel-${width}-${route.startsWith('story')?'dag':'tree'}-details`);
   expect(mutations).toHaveLength(1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
   await page.getByRole('button',{name:'Refresh tree'}).click();

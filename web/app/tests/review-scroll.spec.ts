@@ -85,6 +85,99 @@ for(const count of [2,45]) test(`REV-001 taller ${count===2?'document':'catalog'
   await expect(page.getByText('Required context is required')).toBeVisible();
   await aboveBar(page,'Required context');
 });
+test('form review rejects a whitespace-only rich-text reason', async ({ page }) => {
+  await fixture(page, 2, true);
+  await page.getByLabel('Required context', { exact: true }).fill('Release review');
+  await page.getByRole('button', { name: 'Reject', exact: true }).click();
+  const feedback = page.getByRole('textbox', { name: 'Reason', exact: true });
+  await feedback.pressSequentially('   ');
+  let posted = false;
+  await page.route('**/reviews/one/respond', route => {
+    posted = true;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(page.getByText('Reason is required')).toBeVisible();
+  expect(posted).toBe(false);
+});
+
+for (const width of [390, 1440]) test(`standalone paragraph review uses the shared message editor at ${width}px`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height: 900 });
+  const question = 'What should change?';
+  await page.route('**/user-inputs/one', route => route.fulfill({ json: {
+    jobId: 'one', status: 'pending', form: { kind: 'review', request_id: 'request', question, type: 'paragraph_text' },
+  } }));
+  let submitted: unknown;
+  await page.route('**/reviews/one/respond', async route => {
+    const request = route.request();
+    const body = await new Response(request.postDataBuffer()!, { headers: { 'content-type': request.headers()['content-type'] } }).formData();
+    submitted = JSON.parse(String(body.get('submission')));
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.goto('/project/phone/reviews/one');
+  await expect(page.getByText('Your response', { exact: true })).toBeVisible();
+  const response = page.getByRole('textbox', { name: question });
+  const label = page.locator('label').filter({ hasText: question });
+  await expect(response).toHaveAttribute('contenteditable', 'true');
+  await label.click();
+  await expect(response).toBeFocused();
+  await expect(response).toHaveCSS('outline-style', 'none');
+  await expect(response).toHaveCSS('box-shadow', 'none');
+  await page.getByRole('button', { name: 'Formatting options' }).click();
+  const toolbar = page.getByRole('toolbar', { name: 'Text formatting' });
+  await expect(toolbar).toBeVisible();
+  await toolbar.evaluate(element => element.scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: testInfo.outputPath(`standalone-review-${width}.png`), animations: 'disabled' });
+  await page.getByRole('button', { name: 'Markdown source' }).click();
+  await page.getByRole('button', { name: 'Rich text', exact: true }).focus();
+  await label.click();
+  await expect(response).toBeFocused();
+  const markdown = '**Add an example.**\n';
+  await response.fill(markdown);
+  await page.getByRole('button', { name: 'Submit', exact: true }).click();
+  await expect.poll(() => submitted).toMatchObject({ request_id: 'request', fields: { response: markdown }, response: markdown });
+});
+
+for (const width of [390, 1440]) test(`form review sends rich-text Markdown under its declared field at ${width}px`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height: 900 });
+  await fixture(page, 2, true);
+  let response: FormData | undefined;
+  await page.route('**/reviews/one/respond', async route => {
+    const request = route.request();
+    response = await new Response(request.postDataBuffer()!, { headers: { 'content-type': request.headers()['content-type'] } }).formData();
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.getByRole('button', { name: 'Reject', exact: true }).click();
+  const feedback = page.getByRole('textbox', { name: 'Reason', exact: true });
+  await expect(feedback).toBeFocused();
+  await expect(feedback).toHaveAttribute('contenteditable', 'true');
+  await expect(feedback).toHaveCSS('outline-style', 'none');
+  await expect(feedback).toHaveCSS('box-shadow', 'none');
+  await page.getByLabel('Required context', { exact: true }).fill('Release review');
+  await page.locator('label').filter({ hasText: 'Reason' }).click();
+  await expect(feedback).toBeFocused();
+  await expect(feedback).toHaveCSS('outline-style', 'none');
+  const decisions = page.getByRole('region', { name: 'Review decisions' });
+  await feedback.fill('Clarify ownership');
+  await feedback.press('ControlOrMeta+a');
+  await expect(page.getByRole('button', { name: 'Markdown source' })).toHaveText('');
+  await page.getByRole('button', { name: 'Formatting options' }).click();
+  await page.getByRole('radio', { name: 'Bold', exact: true }).click();
+  await expect(feedback.locator('strong, b')).toHaveText('Clarify ownership');
+  await decisions.locator('input[type=file]').setInputFiles({ name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('Supporting notes') });
+  await feedback.press('ArrowRight');
+  await feedback.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath(`form-review-rich-text-${width}.png`), animations: 'disabled' });
+  await decisions.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect.poll(() => response?.get('submission')).toBeTruthy();
+  expect(JSON.parse(String(response!.get('submission')))).toMatchObject({
+    request_id: 'request', fields: { decision: 'revise', feedback: '**Clarify ownership**', other: 'Release review' },
+  });
+  const attachment = response!.get('attachment') as File;
+  expect(attachment.name).toBe('notes.md');
+  expect(await attachment.text()).toBe('Supporting notes');
+});
+
 for(const width of [320,390,1440]) test(`REV-002/004/005/008 inline previews and measured bar at ${width}`,async({page})=>{
   await page.setViewportSize({width,height:844});await fixture(page,4,true);
   await page.getByRole('button',{name:'Show documents'}).click();
@@ -109,7 +202,7 @@ for(const width of [320,390,1440]) test(`REV-002/004/005/008 inline previews and
       await page.locator('mark').scrollIntoViewIfNeeded();
       await expect(page.locator('mark')).toBeInViewport({ratio:1});
     }
-    if(index===0){await page.getByText('FINAL DOCUMENT CONTENT',{exact:true}).scrollIntoViewIfNeeded();await expect(page.getByText('FINAL DOCUMENT CONTENT',{exact:true})).toBeInViewport({ratio:1});await page.getByRole('button',{name:'Document options'}).click();await page.getByText('Markdown',{exact:true}).click();await page.keyboard.press('Escape');await expect(page.getByLabel('Markdown source')).toContainText('FINAL DOCUMENT CONTENT');await geometry(page);}
+    if(index===0){await page.getByText('FINAL DOCUMENT CONTENT',{exact:true}).scrollIntoViewIfNeeded();await expect(page.getByText('FINAL DOCUMENT CONTENT',{exact:true})).toBeInViewport({ratio:1});await page.getByRole('button',{name:'Document options'}).click();await page.getByText('Markdown',{exact:true}).click();await page.keyboard.press('Escape');await expect(page.getByRole('region',{name:'Markdown source',exact:true})).toContainText('FINAL DOCUMENT CONTENT');await geometry(page);}
   }
   await page.setViewportSize({width,height:400});
   await geometry(page);
@@ -151,7 +244,7 @@ test('REV-004/007/011 optional reason, wrapped errors and network retry retain m
   await page.route('**/reviews/one/respond',r=>r.fulfill({status:503,json:{error:'Temporarily unavailable; retry this review after checking your connection.'}}));
   await page.getByRole('button',{name:'OK'}).click();
   await expect(page.locator('.review-actions')).toContainText('Temporarily unavailable');
-  await expect(page.getByLabel('Reason',{exact:true})).toHaveValue('Please revise');
+  await expect(page.getByLabel('Reason',{exact:true})).toHaveText('Please revise');
   await geometry(page);
   await page.getByRole('button',{name:'OK'}).scrollIntoViewIfNeeded();
   await expect(page.getByRole('button',{name:'OK'})).toBeInViewport({ratio:1});
@@ -175,7 +268,7 @@ test('RC-001/017/018 confirmation captures and visual viewport clearance',async(
   await expect.poll(()=>page.locator('.review-actions').evaluate(e=>e.getBoundingClientRect().height)).toBe(collapsed);
   await page.setViewportSize({width:320,height:568});
   await page.getByRole('button',{name:'Reject',exact:true}).click();
-  await expect(page.getByLabel('Reason',{exact:true})).toHaveValue('The proposal is ready to proceed.');
+  await expect(page.getByLabel('Reason',{exact:true})).toHaveText('The proposal is ready to proceed.');
   await geometry(page);
   await page.screenshot({path:testInfo.outputPath('review-confirm-320.png')});
   // Simulate a keyboard's visual viewport geometry, retaining the layout viewport.
@@ -234,7 +327,7 @@ for (const width of [320,390,1440]) test(`RM-001/004/006/007/009/012 metadata an
   await expect(page.locator('.review-actions')).toContainText('notes.md');
   await page.getByRole('button',{name:'Hide documents'}).click();
   await page.getByRole('button',{name:'Show documents'}).click();
-  await expect(page.getByLabel('Reason',{exact:true})).toHaveValue('Retained response draft');
+  await expect(page.getByLabel('Reason',{exact:true})).toHaveText('Retained response draft');
   await expect(page.locator('.review-actions')).toContainText('notes.md');
   await geometry(page);
   await page.getByRole('heading',{name:'Long document',exact:true}).scrollIntoViewIfNeeded();

@@ -1,3 +1,5 @@
+vi.mock('./MessageEditor', () => import('../test/messageEditorDouble'));
+
 import { message } from 'antd';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

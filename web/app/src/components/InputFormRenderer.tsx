@@ -1,4 +1,6 @@
 import QuickReviewAction from './QuickReviewAction';
+import MessageEditor, { type MessageEditorHandle } from './MessageEditor';
+import MessageEditorFooterTools from './MessageEditorFooterTools';
 import { useReviewDraft } from '../hooks/useReviewDraft';
 import { useEffect, useRef, useState } from 'react';
 import { 
@@ -59,9 +61,14 @@ export default function InputFormRenderer({
   const [draftValues, setDraftValues] = useReviewDraft<Record<string, unknown>>(draftIdentity, 'legacy-values', {});
   const actionField = reviewActionField(form);
   const feedback = reviewFeedbackField(form);
+  const messageField = feedback ?? (form.kind === 'review' && form.fields.length === 1 && form.fields[0].type === 'paragraph_text'
+    ? form.fields[0] : undefined);
   const conventional = !!conventionalReviewFeedback(form);
   const [pending, setPending] = useReviewDraft<string | undefined>(draftIdentity, 'legacy-direction', undefined);
   const actions = useRef<HTMLDivElement>(null);
+  const feedbackEditor = useRef<MessageEditorHandle>(null);
+  const [editorControls, setEditorControls] = useState<HTMLDivElement | null>(null);
+  const showEditorControls = !!messageField && (!actionField || pending !== undefined);
   const opener = useRef<string>();
   const explicitOK = useRef(false);
   useEffect(() => {
@@ -97,6 +104,7 @@ export default function InputFormRenderer({
   const handleFinish = (values: any) => {
     if (loading || (actionField && !explicitOK.current)) return;
     explicitOK.current = false;
+    if (feedbackEditor.current?.composing()) return;
     setValidationError(false);
     // Transform values based on field types
     const transformedValues: Record<string, any> = {};
@@ -153,10 +161,14 @@ export default function InputFormRenderer({
   };
 
   const renderField = (field: InputField) => {
+    const message = field === messageField;
     const rules: Rule[] = [
       {
         required: field.required || (conventional && pending === 'revise' && field === feedback),
-        ...(field === feedback && ((conventional && pending === 'revise') || field.required) ? { whitespace: true } : {}),
+        ...(message && (field.required || (conventional && pending === 'revise')) ? {
+          whitespace: true,
+          transform: (value: unknown) => typeof value === 'string' && /^(?:\s|&#x(?:20|9);)*$/.test(value) ? '' : value,
+        } : {}),
         message: `${field.label} is required`,
       },
     ];
@@ -189,13 +201,15 @@ export default function InputFormRenderer({
             key={field.id}
             name={field.id}
             label={field.label}
+            labelCol={message ? { onClick: event => {
+              if (!loading && event.target instanceof Element && event.target.closest('label')) feedbackEditor.current?.focus();
+            } } : undefined}
             rules={rules}
+            className={message ? 'review-form-feedback' : undefined}
           >
-            <TextArea aria-label={field.label}
-              rows={4} 
-              placeholder={field.placeholder}
-              showCount
-            />
+            {message
+              ? <MessageEditor controlsTarget={editorControls} ref={feedbackEditor} id={field.id} aria-label={field.label} disabled={loading} placeholder={field.placeholder} showCount />
+              : <TextArea aria-label={field.label} rows={4} placeholder={field.placeholder} showCount />}
           </Form.Item>
         );
       
@@ -383,7 +397,7 @@ export default function InputFormRenderer({
       {validationError && <Alert type="error" showIcon message="Please complete the required fields and correct any errors before submitting." />}
       
       <Form.Item style={{ marginTop: form.kind === 'review' ? 0 : 32 }}>
-        <Space wrap>
+        <Space wrap className={showEditorControls ? 'message-editor-form-actions' : undefined}>
           {onCancel && (
             <Button onClick={onCancel} disabled={loading}>
               Cancel
@@ -399,7 +413,7 @@ export default function InputFormRenderer({
               });
             }}>Back</Button>
             <Button type="primary" disabled={loading} loading={loading} aria-busy={loading} aria-label="OK" onClick={() => {
-              if (loading || explicitOK.current) return;
+              if (loading || explicitOK.current || feedbackEditor.current?.composing()) return;
               explicitOK.current = true; antForm.submit();
             }}>OK</Button>
           </> : actionField.options!.map(option => {
@@ -427,6 +441,7 @@ export default function InputFormRenderer({
           }) : <Button type="primary" htmlType="submit" loading={loading} aria-label="Submit" aria-busy={loading}>
             Submit
           </Button>}
+          {showEditorControls && <MessageEditorFooterTools controlsRef={setEditorControls} />}
         </Space>
       </Form.Item>
       </div>

@@ -1,3 +1,4 @@
+import { expectEditorFooter } from './helpers/messageEditor';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test, setNativeZoom, captureNativeZoom } from './helpers/nativeZoom';
 import { openCompose } from './helpers/inbox';
@@ -54,7 +55,7 @@ for(const width of [1440,390])test(`N06–10 v2 history retains text, files, com
  for(const [direction,index] of [['back',1],['back',0],['forward',1],['forward',2]] as const){
   if(direction==='back')await page.goBack();else await page.goForward();await v2Selected(page,index);
   if(width>=768){
-   await expect(editor).toHaveValue('Keep these notes while I compare documents.');await expect(page.locator('#review-v2-files')).toHaveAttribute('data-retained','yes');
+   await expect(editor).toHaveText('Keep these notes while I compare documents.');await expect(page.locator('#review-v2-files')).toHaveAttribute('data-retained','yes');
    await expect(page.getByRole('button',{name:'Remove notes.md (1)'})).toBeVisible();await expect(page.locator('.review-v2-response')).toContainText('Retained locally; applies to Request changes');
   }
  }
@@ -65,7 +66,7 @@ for(const width of [1440,390])test(`N06–10 v2 history retains text, files, com
  await page.keyboard.press('Escape');await v2Selected(page,0);
  if(width<768){
    await askQuestion(page);
-   await expect(editor).toHaveValue('Keep these notes while I compare documents.');
+   await expect(editor).toHaveText('Keep these notes while I compare documents.');
    await expect(replyWindow(page).getByRole('button',{name:'Remove notes.md (1)'})).toBeVisible();
    await expect(replyWindow(page)).toContainText('Retained locally; applies to Request changes');
  }
@@ -103,7 +104,7 @@ test('N10/N11 missing originals replace selection without losing drafts; Retry a
  f.state.rejected=true;
  await page.getByRole('button',{name:'Send · Ask a question'}).click();
  await expect(page.getByText(/could not be accepted/i)).toBeVisible();
- await expect(page.getByLabel('Question or requested change (required)')).toHaveValue('Retained after removal');
+ await expect(page.getByLabel('Question or requested change (required)')).toHaveText('Retained after removal');
  await page.goto(v2Path+'?document_id='+encodeURIComponent(v2Ids[1]));
  await expect(page.getByText(/linked document is unavailable/)).toBeVisible();await v2Selected(page,0);
 
@@ -159,7 +160,7 @@ test('P01/P05/N09 accepted question shows pending; successor retains document an
  await page.getByRole('button',{name:'Send · Approve direction',exact:true}).click();await expect.poll(()=>f.state.submits.length).toBe(2);expect(f.state.submits[1]).toMatchObject({request_id:'native-two',response:{direction:'go',feedback:'',attachments:[],settings:{}}});
  await expect(page.getByText('Response pending',{exact:true})).toHaveCount(0);
 });
-test('choosing Request changes at the bottom brings Send into view and focuses feedback', async ({page}) => {
+test('choosing Request changes at the bottom brings Send into view and focuses feedback', async ({page}, testInfo) => {
  await page.setViewportSize({width:1280, height:640});
  await reviewV2BrowserFixture(page);
  await page.goto(v2Path);
@@ -170,9 +171,10 @@ test('choosing Request changes at the bottom brings Send into view and focuses f
  await changes.click();
  await expect(page.getByRole('textbox', {name:'Question or requested change (required)'})).toBeFocused();
  await expect(page.getByRole('button', {name:'Send · Request changes'})).toBeInViewport({ratio:1, timeout:3000});
+ await page.screenshot({path:testInfo.outputPath('request-changes-focused.png'), animations:'disabled'});
 });
 
-for (const width of [1440, 390]) test(`discard draft stays in the bottom-right corner at ${width}px`, async ({page}) => {
+for (const width of [1440, 390]) test(`required feedback rejects spaces-only rich text at ${width}px`, async ({page}) => {
   await page.setViewportSize({width, height: 900});
   const fixture = await reviewV2BrowserFixture(page);
   await page.goto(v2Path);
@@ -180,17 +182,70 @@ for (const width of [1440, 390]) test(`discard draft stays in the bottom-right c
   const composer = (width === 390 ? replyWindow(page) : page).getByRole('region', {name: 'Response composer'});
   const feedback = composer.getByRole('textbox', {name: 'Question or requested change (required)'});
   const send = composer.getByRole('button', {name: 'Send · Ask a question'});
+  await expect(feedback).toHaveAttribute('contenteditable', 'true');
+  await feedback.press('Space');
+  await feedback.press('Space');
+  await feedback.press('Space');
+  await composer.getByRole('button', {name: 'Markdown source', exact: true}).click();
+  await expect(feedback).toHaveValue('&#x20; &#x20;');
+  await composer.getByRole('button', {name: 'Rich text', exact: true}).click();
+
+  if (width === 390) await feedback.press('Control+Enter');
+  else await send.click();
+  const alert = page.getByRole('alert').filter({hasText: 'requires feedback or a permitted attachment'});
+  await expect(alert).toBeVisible({timeout: 3000});
+  expect(fixture.state.submits).toHaveLength(0);
+  await send.scrollIntoViewIfNeeded();
+  await expect(alert).toBeInViewport();
+  await screenshot(page, `required-feedback-${width}.png`);
+
+  if (width === 1440) {
+    await composer.getByRole('button', {name: 'Pop out reply'}).click();
+    const popped = replyWindow(page);
+    await popped.getByRole('button', {name: 'Send · Ask a question'}).click();
+    expect(fixture.state.submits).toHaveLength(0);
+    await popped.getByRole('button', {name: 'Markdown source', exact: true}).click();
+    await popped.getByRole('textbox', {name: 'Question or requested change (required)'}).fill('&#x20;');
+    await popped.getByRole('button', {name: 'Rich text', exact: true}).click();
+    await popped.getByRole('button', {name: 'Send · Ask a question'}).click();
+    await expect.poll(() => fixture.state.submits.map(submit => submit.response.feedback)).toEqual(['&#x20;']);
+  } else {
+    await replyWindow(page).getByLabel('Attach notes', {exact: true}).setInputFiles({name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('Review notes')});
+    await send.click();
+    await expect.poll(() => fixture.state.submits.map(submit => submit.response.direction)).toEqual(['ask']);
+  }
+});
+
+for (const width of [1440, 390, 320]) test(`review footer puts editor controls between Attach and Settings at ${width}px`, async ({page}) => {
+  await page.setViewportSize({width, height: 900});
+  const fixture = await reviewV2BrowserFixture(page);
+  await page.goto(v2Path);
+  await askQuestion(page);
+  const composer = (width < 768 ? replyWindow(page) : page).getByRole('region', {name: 'Response composer'});
+  const feedback = composer.getByRole('textbox', {name: 'Question or requested change (required)'});
+  const send = composer.getByRole('button', {name: 'Send · Ask a question'});
   const discard = composer.getByRole('button', {name: 'Discard draft', exact: true});
   await expect(feedback).toBeVisible();
   await expect(discard).toBeHidden();
   await feedback.fill('An unsent question');
   await expect(discard).toBeVisible();
-  const [panel, sendButton, discardButton] = await Promise.all([composer.boundingBox(), send.boundingBox(), discard.boundingBox()]);
-  expect(Math.abs(panel!.x + panel!.width - discardButton!.x - discardButton!.width)).toBeLessThan(20);
+  const attach = composer.getByRole('button', {name: 'Attach files to response', exact: true});
+  const settings = composer.getByRole('button', {name: 'Review settings', exact: true});
+  await expectEditorFooter(composer, send);
+  await expectEditorFooter(composer, attach, settings);
+  const back = composer.getByRole('button', {name: 'Back', exact: true});
+  await expectEditorFooter(composer, back);
+  await back.focus();
+  for (const name of ['Attach files to response', 'Formatting options', 'Markdown source', 'Review settings']) {
+    await page.keyboard.press('Tab');
+    await expect(composer.getByRole('button', {name, exact: true})).toBeFocused();
+  }
+  const [panel, discardButton] = await Promise.all([composer.boundingBox(), discard.boundingBox()]);
   expect(Math.abs(panel!.y + panel!.height - discardButton!.y - discardButton!.height)).toBeLessThan(24);
-  expect(discardButton!.x - sendButton!.x - sendButton!.width).toBeGreaterThan(24);
+  await send.scrollIntoViewIfNeeded();
+  await screenshot(page, `review-footer-icon-order-${width}.png`);
   await discard.click();
-  await expect(feedback).toHaveValue('');
+  await expect(feedback).toHaveText('');
   await expect(discard).toBeHidden();
   expect(fixture.state.submits).toHaveLength(0);
 });
@@ -207,7 +262,7 @@ test('the inline reply can switch between a recipe choice, feedback and approval
  await recipeType.click();
  await page.getByRole('menuitem',{name:'Approve direction'}).click();
  await expect(composer.getByRole('button',{name:'Change response type: Approve direction'}).locator('svg[data-icon="check-circle"]')).toBeVisible();
- await expect(composer.getByLabel('Question or requested change (not allowed)')).toHaveValue('Keep this draft');
+ await expect(composer.getByLabel('Question or requested change (not allowed)')).toHaveText('Keep this draft');
  expect(fixture.state.submits).toHaveLength(0);
  await composer.getByRole('button',{name:'Discard draft',exact:true}).click();
  await expect(composer.getByRole('textbox')).toHaveCount(0);
@@ -374,8 +429,7 @@ for (const {mode, linked} of draftScrollModes.flatMap(mode => [{mode, linked: fa
     try {
       const draft = 'The review should stay still as I type.';
       await page.keyboard.type(draft);
-      if (mode === 'new message') await expect(editor).toHaveText(draft);
-      else await expect(editor).toHaveValue(draft);
+      await expect(editor).toHaveText(draft);
       await expect(editor).toBeFocused();
       expect.soft(await position()).toEqual(before);
       expect.soft(imageReads()).toBe(readsBefore);
@@ -542,23 +596,23 @@ for (const width of [1440, 390]) test(`operator edits one destination at a time 
     applies_to:['ask_target','ask_requester'],effect:'Include with this message',schema:{type:'boolean'}}];
   await page.goto(v2Path);
   await page.getByRole('button',{name:'Ask storage',exact:true}).click();
-  const editor = page.locator('.review-v2-composer textarea:visible');
-  await expect(editor).toHaveValue(/We received/);
+  const editor = page.getByRole('region', {name:'Response composer'}).getByRole('textbox');
+  await expect(editor).toHaveText(/We received/);
   await editor.fill('Test the receipt first.');
   await page.getByRole('checkbox',{name:'Send evidence'}).check();
   const change = page.getByRole('button',{name:/Change response type:/});
   await change.click();
   await page.getByRole('menuitem',{name:'Ask root'}).click();
-  await expect(editor).toHaveValue(/Do we need/);
+  await expect(editor).toHaveText(/Do we need/);
   await expect(page.getByRole('checkbox',{name:'Send evidence'})).not.toBeChecked();
   await editor.fill('');
   await change.click();
   await page.getByRole('menuitem',{name:'Ask storage'}).click();
-  await expect(editor).toHaveValue('Test the receipt first.');
+  await expect(editor).toHaveText('Test the receipt first.');
   await expect(page.getByRole('checkbox',{name:'Send evidence'})).toBeChecked();
   await change.click();
   await page.getByRole('menuitem',{name:'Ask root'}).click();
-  await expect(editor).toHaveValue('');
+  await expect(editor).toHaveText('');
   expect(state.submits).toHaveLength(0);
   await editor.fill('Keep this local.');
   await page.getByRole('button',{name:'Send · Ask root'}).click();
@@ -577,12 +631,25 @@ for (const width of [1440, 390]) test(`single written reply opens inline at ${wi
   delete state.request.overview_document_id;
   await page.goto(v2Path);
   await expect(page.getByText('Which events matter?', {exact:true}).first()).toBeVisible();
-  const editor = page.locator('.review-v2-composer textarea:visible');
+  const composer = page.getByRole('region', {name:'Response composer'});
+  const editor = composer.getByRole('textbox');
   await expect(editor).toBeVisible();
+  await expect(editor).toHaveAttribute('contenteditable', 'true');
+  await expect(composer.getByRole('button', {name:'Markdown source'})).toHaveText('');
+  await expect(composer.getByRole('toolbar', {name:'Text formatting'})).toBeHidden();
   const send = page.getByRole('button',{name:'Send', exact:true});
   await send.click();
   expect(state.submits).toHaveLength(0);
+  await send.focus();
+  await composer.locator('label').filter({hasText:'Question or requested change'}).click();
+  await expect(editor).toBeFocused();
   await editor.fill('Only outages.');
+  await expectEditorFooter(composer, send);
+  await expect(composer.getByRole('button', {name: 'Attach files to response'})).toHaveCount(0);
+  await expect(composer.getByRole('button', {name: 'Review settings'})).toHaveCount(0);
+  await composer.getByRole('button', {name:'Formatting options'}).click();
+  await expect(composer.getByRole('toolbar', {name:'Text formatting'})).toBeVisible();
+  await screenshot(page, `review-reply-icons-${width}.png`);
   await send.click();
   await expect.poll(()=>state.submits.length).toBe(1);
   expect(state.submits[0].response.feedback).toBe('Only outages.');

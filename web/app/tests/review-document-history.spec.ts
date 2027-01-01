@@ -88,7 +88,7 @@ for (const width of [1440, 390]) test(`H28-31 document history and response draf
   for (const [direction, index] of [['back', 1], ['back', 0], ['forward', 1], ['forward', 2]] as const) {
     if (direction === 'back') await page.goBack(); else await page.goForward();
     await selected(page, index);
-    await expect(page.getByLabel('Reason', { exact: true })).toHaveValue('Keep this response while I compare documents.');
+    await expect(page.getByLabel('Reason', { exact: true })).toHaveText('Keep this response while I compare documents.');
     await expect(page.locator('.review-actions')).toContainText('notes.md');
     await expect(page.getByRole('region', { name: 'Review decisions', exact: true }).locator('input[type=file]')).toHaveAttribute('data-history-upload', 'retained');
     if (direction === 'back' && index === 1) await page.screenshot({ path: testInfo.outputPath(`history-back-draft-${width}.png`), fullPage: true });
@@ -171,7 +171,7 @@ test('H32 same-document actions, viewer settings and Retry add no history', asyn
   await page.goBack();
   // Viewer settings are reader state, so the preview can remain in source mode.
   await expect.poll(() => new URL(page.url()).searchParams.get('document_id')).toBe('a');
-  await expect(page.getByLabel('Markdown source')).toContainText('Plan document');
+  await expect(page.getByRole('region', { name: 'Markdown source', exact: true })).toContainText('Plan document');
   expect(state.requests.filter(id => id === 'c')).toHaveLength(2);
 });
 

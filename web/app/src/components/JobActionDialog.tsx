@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ClipboardEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Alert, Modal, message } from 'antd';
 import { APIError, cancelJob, archiveJob, getJob, DEFAULT_CANCELLATION_REASON, cancellationSizeError } from '@colony2/shared/api';
 
@@ -7,6 +7,8 @@ import { useComposerViewport } from '../hooks/useComposerViewport';
 import { useCompact } from '../hooks/useCompact';
 import { threadTitle } from '../utils/jobInbox';
 import ComposerWindow from './ComposerWindow';
+import MessageEditor, { type MessageEditorHandle, type MessageEditorMode } from './MessageEditor';
+import MessageEditorFooterTools from './MessageEditorFooterTools';
 import ComposerSend, { handleComposerShortcut } from './ComposerSend';
 
 export type JobAction = 'cancel' | 'archive';
@@ -29,6 +31,18 @@ interface Props {
   targets?: JobActionTarget[];
   excluded?: number;
   onBusyChange?: (busy: boolean) => void;
+}
+
+function cancellationDraft(markdown: string, mode: MessageEditorMode) {
+  let reason = markdown.trim();
+  if (mode === 'rich') {
+    reason = reason.replace(/^(?:&#x(?:20|9);|\s)+/, '');
+    const unescapedTrailingSpace = /(^|[^\\])((?:\\\\)*)&#x(?:20|9);$/;
+    while (unescapedTrailingSpace.test(reason)) {
+      reason = reason.replace(unescapedTrailingSpace, '$1$2').trimEnd();
+    }
+  }
+  return { markdown, reason: reason || DEFAULT_CANCELLATION_REASON };
 }
 
 // Mount a fresh dialog for each action so its confirmed IDs cannot change with
@@ -59,7 +73,12 @@ export default function JobActionDialog({ projectId: project, jobIds, action: re
   const { projectId, action } = snapshot;
   const single = snapshot.ids.length === 1;
   const [identity, setIdentity] = useState<JobActionJob | undefined>(job);
-  const [reason, setReason] = useState('');
+  const [draft, setDraft] = useState(() => cancellationDraft('', 'source'));
+  const latestDraft = useRef(draft);
+  const updateDraft = (markdown: string, mode: MessageEditorMode) => {
+    latestDraft.current = cancellationDraft(markdown, mode);
+    setDraft(latestDraft.current);
+  };
   const [accepted, setAccepted] = useState(!!job?.status && (isFinishedJob(job) ? job.completion_status === 'cancelled' : !!job.cancel_requested));
   const [needsReason, setNeedsReason] = useState(action === 'cancel' || !job?.status || !isFinishedJob(job));
   const [resolving, setResolving] = useState(single && action === 'archive' && !job?.status);
@@ -79,49 +98,25 @@ export default function JobActionDialog({ projectId: project, jobIds, action: re
   };
   useEffect(() => { if (single && action === 'archive' && !job?.status) void resolveStatus(); }, []);
   const showReason = single && needsReason && !resolving && !statusError;
-  const normalizedReason = reason.trim() || DEFAULT_CANCELLATION_REASON;
   const editable = showReason && !(action === 'archive' && accepted);
-  const sizeError = showReason ? cancellationSizeError(normalizedReason) : undefined;
+  const sizeError = showReason ? cancellationSizeError(draft.reason) : undefined;
   const verb = action === 'cancel' ? 'Cancel' : 'Archive';
   const count = `${pending.length} ${pending.length === 1 ? 'job' : 'jobs'}`;
   const label = `${verb} ${single ? 'job' : count}`;
   const title = identity ? threadTitle(identity) : snapshot.ids[0];
   const subject = single ? `${action === 'archive' && !needsReason ? 'archive' : 'cancel'}: ${title}` : `${action}: ${count}`;
   const fieldId = useId();
-  const editor = useRef<HTMLTextAreaElement>(null);
+  const editor = useRef<MessageEditorHandle>(null);
+  const [editorControls, setEditorControls] = useState<HTMLDivElement | null>(null);
   const notice = useRef<HTMLParagraphElement>(null);
   const visible = !snapshot.immediate || failures.length > 0;
-  const caret = useRef<number>();
   useEffect(() => {
     if (visible) ((editable ? editor.current : null) ?? notice.current)?.focus({ preventScroll: true });
   }, [visible, resolving]);
-  useEffect(() => {
-    if (caret.current !== undefined) {
-      editor.current?.setSelectionRange(caret.current, caret.current);
-      caret.current = undefined;
-    }
-  }, [reason]);
-
-  const pasteTextOnly = (event: ClipboardEvent<HTMLFormElement>) => {
-    const data = event.clipboardData;
-    const text = data.getData('text/plain');
-    const hasFile = data.files.length || Array.from(data.items).some(item => item.kind === 'file' || item.type.startsWith('image/')) || data.types.includes('Files');
-    if (!hasFile && text) return;
-    event.preventDefault();
-    const field = editor.current;
-    if (!text || !field || event.target !== field || !editable || submitting.current) return;
-    const { selectionStart, selectionEnd, value } = field;
-    const inserted = text.replace(/\r\n?/g, '\n');
-    const next = value.slice(0, selectionStart) + inserted + value.slice(selectionEnd);
-    if (next === value) field.setSelectionRange(selectionStart + inserted.length, selectionStart + inserted.length);
-    else {
-      caret.current = selectionStart + inserted.length;
-      setReason(next);
-    }
-  };
-
   const submit = async () => {
-    if (disabled || retryBlocked || submitting.current || !pending.length || resolving || statusError || !!sizeError) return;
+    if (editor.current?.composing() || disabled || retryBlocked || submitting.current || !pending.length || resolving || statusError) return;
+    const latestReason = latestDraft.current.reason;
+    if (showReason && cancellationSizeError(latestReason)) return;
     submitting.current = true;
     setBusy(true);
     onBusyChange?.(true);
@@ -134,7 +129,7 @@ export default function JobActionDialog({ projectId: project, jobIds, action: re
       for (let offset = 0; offset < pending.length; offset += 5) {
         const ids = pending.slice(offset, offset + 5);
         const results = await Promise.allSettled(ids.map(id =>
-          (action === 'cancel' ? cancelJob : archiveJob)(projectId, id, showReason ? normalizedReason : undefined)));
+          (action === 'cancel' ? cancelJob : archiveJob)(projectId, id, showReason ? latestReason : undefined)));
         if (!mounted.current) return;
         results.forEach((result, index) => {
           if (result.status === 'fulfilled') succeeded.push(ids[index]);
@@ -184,7 +179,10 @@ export default function JobActionDialog({ projectId: project, jobIds, action: re
     <ComposerWindow label={label} title={label} active busy={busy} resizable={false} onClose={() => { if (!submitting.current) onClose(); }}
       onKeyDownCapture={event => handleComposerShortcut(event, () => { void submit(); })}>
       {() => <form aria-describedby={`${fieldId}-effect`} onSubmit={event => { event.preventDefault(); void submit(); }}
-        onPasteCapture={pasteTextOnly} onDragOver={event => event.preventDefault()} onDrop={event => event.preventDefault()}>
+        onPasteCapture={event => {
+          if (!(event.target instanceof Element) || !event.target.closest('.message-editor')) event.preventDefault();
+        }}
+        onDragOver={event => event.preventDefault()} onDrop={event => event.preventDefault()}>
         <dl className="inbox-compose-fields job-action-fields">
           <div><dt>To</dt><dd>{single ? identity?.cell_name || identity?.cell || 'Unknown cell' : `${pending.length} selected ${pending.length === 1 ? 'job' : 'jobs'}`}</dd></div>
           <div><dt>Subject</dt><dd><span>{subject}</span>{single && !scopeText && <small>{snapshot.ids[0]}</small>}</dd></div>
@@ -196,9 +194,9 @@ export default function JobActionDialog({ projectId: project, jobIds, action: re
           {resolving && <p role="status">Checking job status…</p>}
           {statusError && <Alert type="error" message={statusError} action={<button type="button" onClick={resolveStatus}>Retry status check</button>} />}
           {showReason && <div className="job-action-note">
-            <label htmlFor={`${fieldId}-note`}>Cancellation message (optional)</label>
-            <textarea ref={editor} id={`${fieldId}-note`} aria-describedby={`${fieldId}-help`} value={reason}
-              onChange={event => setReason(event.target.value)} disabled={busy || !editable} rows={4} />
+            <label id={`${fieldId}-note-label`} htmlFor={`${fieldId}-note`} onClick={() => { if (!busy && editable) editor.current?.focus(); }}>Cancellation message (optional)</label>
+            <MessageEditor controlsTarget={editorControls} ref={editor} id={`${fieldId}-note`} aria-labelledby={`${fieldId}-note-label`} aria-describedby={`${fieldId}-help`} value={draft.markdown}
+              onChange={updateDraft} disabled={busy || !editable} locked={() => submitting.current} />
             <p id={`${fieldId}-help`} className="job-action-help">{action === 'archive' ? 'Used if this action cancels the job. ' : ''}Leave blank to use the default message.</p>
           </div>}
           {sizeError && <Alert type="error" message={sizeError} />}
@@ -221,6 +219,7 @@ export default function JobActionDialog({ projectId: project, jobIds, action: re
         <footer className="inbox-compose-actions">
           <ComposerSend busy={busy} disabled={disabled || retryBlocked || resolving || !!statusError || !!sizeError || !pending.length} />
           <span className="job-action-help job-action-shortcut" aria-hidden="true">Ctrl/⌘+Enter</span>
+          {showReason && <MessageEditorFooterTools controlsRef={setEditorControls} />}
         </footer>
       </form>}
     </ComposerWindow>

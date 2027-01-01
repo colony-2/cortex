@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
 import { getUserEmail } from '@colony2/shared';
+import type { MessageEditorMode } from '../components/MessageEditor';
 
 // Drafts live in this browser tab and are cleared when the account changes.
 const drafts = new Map<string, Map<string, unknown>>();
@@ -63,6 +64,7 @@ function hasContent(value: unknown): boolean {
 
 export type ReviewDestinationDraft = {
   text: string;
+  mode?: MessageEditorMode;
   documents: Record<string, unknown>;
   files: File[];
 };

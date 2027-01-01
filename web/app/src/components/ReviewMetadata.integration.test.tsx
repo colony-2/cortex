@@ -2,6 +2,7 @@ import { jobIdentity } from '../test/cellFixtures';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render as rawRender, screen, waitFor } from '@testing-library/react';
 import InputDetailPage from './InputDetailPage';
+vi.mock('./MessageEditor', () => import('../test/messageEditorDouble'));
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
