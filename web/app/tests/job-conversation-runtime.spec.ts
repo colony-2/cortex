@@ -373,12 +373,26 @@ test('conditional Refresh hides child details until the SQLite access check comp
     await expect(otherChild).toBeVisible();
     await showRecorded();
 
+    type CapturedRefresh = Window & { conditionalRefreshBody?: Promise<string> };
+    await page.evaluate(path => {
+      const originalFetch = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await originalFetch(...args);
+        const url = new URL(response.url);
+        if (url.pathname === path && url.searchParams.has('since_snapshot') && response.status === 200) {
+          (window as CapturedRefresh).conditionalRefreshBody = response.clone().text();
+        }
+        return response;
+      };
+    }, conversationPath);
     const revoked = await beginRefresh(true, 3);
     expect(revoked.cursor).toBe(unchanged.cursor);
     expect(revoked.response.status()).toBe(200);
-    const frames = (await revoked.response.text()).trim().split('\n').map(line => JSON.parse(line));
-    expect(frames.map(frame => frame.phase)).toEqual(['complete']);
     await expect(otherChild).toBeVisible();
+    const body = await page.evaluate(() => (window as CapturedRefresh).conditionalRefreshBody);
+    expect(body).toBeDefined();
+    const frames = body!.trim().split('\n').map(line => JSON.parse(line));
+    expect(frames.map(frame => frame.phase)).toEqual(['complete']);
     await expectWithheld();
   } finally {
     await control('flush');

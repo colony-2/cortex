@@ -301,7 +301,7 @@ test('keeps deep-linked tenant, navigation, and live input activity in sync', as
     await loadMore.click();
   }
   await otherLink.click();
-  await expect(page).toHaveURL(`/project/${otherProject}/`);
+  await expect(page).toHaveURL(`/project/${otherProject}/jobs?inbox=reviews`);
   await expect(page).toHaveTitle(`cortex: ${otherName}`);
   const jobs = await request.get(`/api/projects/${otherProject}/jobs`);
   expect(jobs.ok()).toBeTruthy();
@@ -318,8 +318,8 @@ test('opens the fixed default project without a URL override', async ({ page, co
   await page.goto('/');
   expect((await pending).status()).toBe(200);
   expect((await stream).status()).toBe(200);
-  await expect(page).toHaveURL(`/project/${tenant}/`);
-  await expect(page.getByRole('heading', { name: 'All', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
   await page.goto(`/project/${tenant}/reviews`);
   await expect(page.getByText('No jobs in this inbox')).toBeVisible();
 });

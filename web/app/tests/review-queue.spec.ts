@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { jobIdentity, mockCells } from './helpers/cells';
 import { switchProject } from './helpers/inbox';
 
-for (const width of [1440, 390]) test(`Reviews inbox search, sorting, and live updates at ${width}px`, async ({ page, context, baseURL }) => {
+for (const width of [1440, 390]) test(`Inbox home, logo, search, sorting, and live updates at ${width}px`, async ({ page, context, baseURL }) => {
   await page.setViewportSize({ width, height: 1000 });
   await page.clock.setFixedTime(new Date('2026-11-10T12:00:00Z'));
   await context.addCookies([{ name: 'colony2:user:email', value: 'review@example.com', url: baseURL! }]);
@@ -45,10 +45,36 @@ for (const width of [1440, 390]) test(`Reviews inbox search, sorting, and live u
     return route.fulfill({ json: {} });
   });
 
-  await page.goto('/project/queue/reviews');
+  await page.goto('/project/queue/');
   await expect(page).toHaveURL('/project/queue/jobs?inbox=reviews');
   const list = page.getByRole('list', { name: 'Jobs', exact: true });
   const items = list.getByRole('listitem');
+  await expect(items).toHaveCount(3);
+  const search = page.getByRole('searchbox', { name: 'Search threads' });
+  await search.fill('First project review');
+  await expect(items).toHaveCount(1);
+  const logo = page.getByRole('link', { name: 'Cortex Inbox' });
+  await expect(logo).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
+  const brandColor = 'rgb(35, 60, 87)';
+  await expect(logo).toHaveCSS('color', brandColor);
+  await page.getByRole('button', { name: width < 768 ? 'Open navigation' : 'Collapse navigation' }).press('Tab');
+  await expect(logo).toBeFocused();
+  await expect(logo).toHaveCSS('color', brandColor);
+  await expect(logo).toHaveCSS('text-decoration-line', 'underline');
+  await logo.hover();
+  await expect(logo).toHaveCSS('color', brandColor);
+  await logo.click();
+  await expect(page).toHaveURL('/project/queue/jobs?inbox=reviews');
+  await expect(search).toHaveValue('');
+  await expect(items).toHaveCount(3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  await expect(logo).toHaveCSS('color', brandColor);
+  await expect(logo).toHaveCSS('text-decoration-line', 'underline');
+  await page.screenshot({ path: test.info().outputPath(`inbox-home-${width}.png`), animations: 'disabled' });
+
+  await page.goto('/project/queue/reviews');
+  await expect(page).toHaveURL('/project/queue/jobs?inbox=reviews');
   await expect(items).toHaveCount(3);
   await expect(items.first()).toContainText('Latest project review');
   await expect(items.first().locator('time')).toHaveAttribute('datetime', latest.requested_at!);
@@ -59,7 +85,6 @@ for (const width of [1440, 390]) test(`Reviews inbox search, sorting, and live u
   await page.screenshot({ path: test.info().outputPath(`reviews-inbox-${width}.png`) });
   await time.hover();
   await expect(page.getByRole('tooltip')).toContainText('2026');
-  const search = page.getByRole('searchbox', { name: 'Search threads' });
   await search.fill('project review');
   await search.press('Enter');
   await expect(items).toHaveCount(2);
@@ -88,7 +113,7 @@ for (const width of [1440, 390]) test(`Reviews inbox search, sorting, and live u
   await expect(items.first()).toContainText('Replacement project review');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   await switchProject(page, 'other');
-  await expect(page).toHaveURL('/project/other/');
+  await expect(page).toHaveURL('/project/other/jobs?inbox=reviews');
   await expect(search).toHaveValue('');
   await expect(items).toHaveCount(0);
 });

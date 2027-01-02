@@ -86,6 +86,12 @@ function ProjectRouter() {
   if (location.pathname === '/') return <Navigate to={projectHome('c2')} replace />;
   if (matchPath('/projects', location.pathname)) return <ProjectsPage />;
   const tenant = routeProject(location.pathname);
+  if (matchPath('/project/:projectId', location.pathname)) {
+    const params = new URLSearchParams(location.search);
+    if (!params.has('inbox')) params.set('inbox', 'reviews');
+    return <Navigate to={{ pathname: `${projectHome(tenant)}jobs`, search: params.toString(), hash: location.hash }}
+      state={location.state} replace />;
+  }
   return <JobInboxProvider tenant={tenant}><InboxShell tenantId={tenant} dock={dock} /></JobInboxProvider>;
 }
 function InboxShell({ tenantId, dock }: { tenantId: string; dock: ReturnType<typeof useDockState> }) {
@@ -153,7 +159,7 @@ function InboxShell({ tenantId, dock }: { tenantId: string; dock: ReturnType<typ
   const reviewDrafts = useSavedReviewDrafts(tenantId);
   const draftJobCount = new Set(reviewDrafts.map(draft => draft.job)).size;
   const showDrafts = selectors.get('inbox') === 'drafts';
-  const showThreadList = !showDrafts && !!(matchPath('/jobs', location.pathname) || matchPath('/project/:projectId/jobs', location.pathname) || matchPath('/project/:projectId', location.pathname));
+  const showThreadList = !showDrafts && !!(matchPath('/jobs', location.pathname) || matchPath('/project/:projectId/jobs', location.pathname));
   const searchQuery = selectors.get('q') ?? '';
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   useEffect(() => setSearchDraft(searchQuery), [location.pathname, searchQuery]);
@@ -228,7 +234,7 @@ function InboxShell({ tenantId, dock }: { tenantId: string; dock: ReturnType<typ
             aria-expanded={useNavigationDrawer ? menuOpen : !rail}
             icon={useNavigationDrawer ? <MenuOutlined /> : rail ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
             onClick={() => useNavigationDrawer ? setMenuOpen(true) : setCollapsed(value => !value)} />
-          <Typography.Text strong>cortex</Typography.Text>
+          <Link className="inbox-brand-link" to={reviewInboxPath(tenantId, '')} aria-label="Cortex Inbox">cortex</Link>
         </div>
         <Input className="inbox-thread-search" prefix={<SearchOutlined aria-hidden />} type="search" aria-label="Search threads" placeholder="Search threads"
           allowClear value={showThreadList ? searchQuery : searchDraft}
@@ -253,7 +259,6 @@ function InboxShell({ tenantId, dock }: { tenantId: string; dock: ReturnType<typ
           : <Sider className="desktop-navigation" width={sidebarWidth} collapsedWidth={railWidth} collapsed={rail} theme="light" trigger={null}>{navigation}</Sider>}
         <Content className="app-content">
           <Routes key={tenantId}>
-            <Route path="/project/:projectId/" element={showDrafts ? draftsPage : <JobsRoute fallbackProjectId={tenantId} />} />
             <Route path="/jobs" element={showDrafts ? draftsPage : <JobsListPage key={tenantId} projectId={tenantId} />} />
             <Route path="/project/:projectId/jobs" element={showDrafts ? draftsPage : <JobsRoute fallbackProjectId={tenantId} />} />
             <Route path="/project/:projectId/goals" element={<Navigate to={`/project/${encodeURIComponent(tenantId)}/jobs`} replace />} />

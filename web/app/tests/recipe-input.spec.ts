@@ -154,13 +154,13 @@ const test = mergeTests(base, fixtureProjectTest).extend<{
       await page.goto(`/project/${encodeURIComponent(tenant)}/jobs?inbox=reviews`);
       await page.getByPlaceholder('Email address').fill('browser@example.com');
       await page.getByRole('button', { name: 'Continue', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Reviews', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
 
       // This second tab must update through SSE, without refresh or navigation.
       const observer = await context.newPage();
       await observer.goto(`/project/${tenant}/reviews`);
       await expect(observer).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
-      await expect(observer.getByRole('heading', { name: 'Reviews', exact: true })).toBeVisible();
+      await expect(observer.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
       if (!retained) {
         await expect(observer.getByText('No jobs in this inbox', { exact: true })).toBeVisible();
         const beforeWorker = await request.get(`/api/projects/${tenant}/user-inputs/pending`);
@@ -1509,7 +1509,7 @@ test.describe('review/v2 continuous discussion',()=>{
     expect(inputStarts).toBe(0);
     await page.setViewportSize({width:1280,height:720});
     const standaloneRead=page.waitForResponse(response=>response.request().method()==='GET' && new URL(response.url()).pathname===detailPath);
-    await page.getByRole('link',{name:'Reviews',exact:true}).click();
+    await page.getByRole('link',{name:'Inbox',exact:true}).click();
     await expect(page).toHaveURL(`/project/${tenant}/jobs?inbox=reviews`);
     const standaloneResponse=await standaloneRead;
     expect(standaloneResponse.status()).toBe(200);

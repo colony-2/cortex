@@ -473,7 +473,7 @@ for (const width of [1920, 2560]) test(`review workspace and composer fill the t
   await page.goto(target);
   await v2Selected(page, 0);
   await page.getByRole('link', {name: 'Back to inbox'}).click();
-  await expect(page.getByRole('heading', {name: 'Reviews', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Inbox', exact: true})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Collapse navigation'})).toBeVisible();
   await page.goto(`${target}&requestId=native-one`);
   await expect(page).toHaveURL(/\/v2\/jobs\/one\?/);

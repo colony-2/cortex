@@ -5,6 +5,8 @@
  background:#f6f8fc; border:0; height:64px; padding:8px 16px 8px 0; gap:0;
 }
 .app-shell .app-brand { color:#233c57; font-size:22px; letter-spacing:-.5px; padding-inline:12px; gap:8px; }
+.inbox-brand-link { color:inherit; font-weight:600; }
+.inbox-brand-link:hover,.inbox-brand-link:focus-visible,.inbox-brand-link:active { color:inherit; text-decoration:underline; }
 .inbox-rail .app-brand { padding-inline:2px; gap:2px; font-size:14px; white-space:nowrap; }
 .inbox-rail .inbox-navigation-toggle.ant-btn { width:24px; }
 .inbox-header-actions { display:flex; align-items:center; gap:4px; padding-inline-start:12px; }
@@ -15,7 +17,7 @@
 .project-switch:hover,.project-switch:focus-visible { border-color:#1677ff; color:#0958d9; }
 .projects-shell { min-height:100vh; color:#202b3d; background:#f6f8fc; }
 .projects-shell > header { padding:12px 24px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #dce3ed; }
-.projects-shell > header strong { color:#233c57; font-size:22px; }
+.projects-shell > header .inbox-brand-link { color:#233c57; font-size:22px; }
 .projects-page { max-width:840px; margin:auto; padding:24px 16px 48px; }
 .projects-title-row { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-block:16px; }
 .projects-title-row h1 { margin:0; }

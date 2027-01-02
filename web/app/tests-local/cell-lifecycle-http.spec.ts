@@ -146,7 +146,7 @@ test('archived cells stay out of both sidebar modes while retained jobs and revi
   await history.click();
   await expect(page).toHaveURL(new RegExp(`${projectPath}/jobs/retained-history\\?`));
   await expect(page.getByRole('heading', { name: 'Historical release', exact: true })).toBeVisible();
-  await sidebar.getByRole('link', { name: 'Reviews', exact: true }).click();
+  await sidebar.getByRole('link', { name: 'Inbox', exact: true }).click();
   await jobs.getByRole('link', { name: `${name}: Pending release review` }).click();
   await expect(page).toHaveURL(new RegExp(`${projectPath}/jobs/retained-review\\?`));
   const thread = page.getByRole('region', { name: 'Thread messages' });

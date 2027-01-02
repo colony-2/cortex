@@ -53,7 +53,7 @@ test('account menu, metadata recovery, identity and compact layout', async ({ pa
  await shot('compact-about');
  expect(await dialog.evaluate(el => el.getBoundingClientRect().right <= innerWidth)).toBeTruthy();
  await expect(page.getByRole('dialog').locator(':focus')).toHaveCount(1);await page.keyboard.press('Escape');
- await switchProject(page, '2');await expect(page).toHaveURL('/project/2/');
+ await switchProject(page, '2');await expect(page).toHaveURL('/project/2/jobs?inbox=reviews');
  await page.setViewportSize({ width: 1440, height: 900 });
  await account.click();await page.getByRole('menuitem', { name: 'Logout' }).click();
  await expect(page.getByPlaceholder('Email address')).toBeVisible();await expect(dialog).not.toBeVisible();

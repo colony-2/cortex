@@ -44,7 +44,7 @@ export default function JobsListPage({ projectId }: { projectId: string }) {
   ] : [];
   const filterLabel = statusFilter === 'needs-review' ? 'Needs review' : statusFilter ? jobStatusPresentation(statusFilter).label : undefined;
   useEffect(() => { setSelected(new Set()); }, [location.pathname, folder, cellId, search, statusFilter]);
-  const folderLabels = {reviews:'Reviews',active:'Active',waiting:'Waiting',failed:'Failed',successful:'Successful',archive:'Archive',all:'All',drafts:'Drafts'};
+  const folderLabels = {reviews:'Inbox',active:'Active',waiting:'Waiting',failed:'Failed',successful:'Successful',archive:'Archive',all:'All',drafts:'Drafts'};
   const label = folder === 'cell' ? inbox.ranked.find(cell => cell.id === cellId)?.name ?? 'Cell inbox' : folderLabels[folder];
   const pendingByJob = useMemo(() => new Map(inbox.pending.map(input => [input.id, input])), [inbox.pending]);
   const rows = useMemo(() => {

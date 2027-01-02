@@ -364,7 +364,7 @@ function ReviewReplyForm({ tenant,job,reviewId,controller,onPopout,docked=false,
     {error&&<Alert type="warning" message={error}/>}
     {(submitError||(composing&&draftConflict))&&<Alert type="error" message={submitError||draftConflict}/>}
     {draftNotice&&<Alert type="warning" message={draftNotice} closable onClose={()=>setDraftNotice('')}/>}
-    {phase==='other'&&<Button onClick={()=>navigate(reviewInboxPath(tenant,location.search))}>Open pending reviews</Button>}
+    {phase==='other'&&<Button onClick={()=>navigate(reviewInboxPath(tenant,location.search))}>Open Inbox</Button>}
   </>;
   const draftAnswers = Object.entries(branchSettings ?? drafts).filter(([id,value]) => {
     const setting = request.settings?.find(item => item.id === id);

@@ -5,6 +5,7 @@ import { APIError, clearUserEmail, createProject, isAuthenticated, listProjects,
 import { createRequestId } from '@colony2/shared/cellProtocol';
 import AccountMenu from './AccountMenu';
 import LoginPage from './LoginPage';
+import { reviewInboxPath } from '../utils/reviewDocumentLocation';
 
 export const projectHome = (id: string) => `/project/${encodeURIComponent(id)}/`;
 
@@ -120,9 +121,14 @@ function ProjectCatalog() {
 
 export default function ProjectsPage() {
   const [authenticated, setAuthenticated] = useState(isAuthenticated());
+  const currentProject = useLocation().state?.currentProject;
+  const inboxProject = typeof currentProject === 'string' ? currentProject : 'c2';
   if (!authenticated) return <LoginPage onLogin={() => setAuthenticated(true)} />;
   return <div className="projects-shell">
-    <header><strong>cortex</strong><AccountMenu onLogout={() => { clearUserEmail(); setAuthenticated(false); }} /></header>
+    <header>
+      <Link className="inbox-brand-link" to={reviewInboxPath(inboxProject, '')} aria-label="Cortex Inbox">cortex</Link>
+      <AccountMenu onLogout={() => { clearUserEmail(); setAuthenticated(false); }} />
+    </header>
     <ProjectCatalog />
   </div>;
 }

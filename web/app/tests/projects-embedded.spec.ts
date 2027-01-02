@@ -81,7 +81,7 @@ test('lists, switches, and persists a project in embedded JobDB', async ({ page,
 
     await context.addCookies([{ name: 'colony2:user:email', value: 'projects@example.com', url: baseURL! }]);
     await page.goto('/');
-    await expect(page).toHaveURL('/project/c2/');
+    await expect(page).toHaveURL('/project/c2/jobs?inbox=reviews');
     const switcher = page.getByRole('link', { name: 'Switch project' });
     await expect(switcher).toBeVisible();
     await switcher.press('Enter');
@@ -92,8 +92,12 @@ test('lists, switches, and persists a project in embedded JobDB', async ({ page,
     await expect(catalog.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Open c2', exact: true }) })).toContainText('Current project');
     await shot('project-list');
     await catalog.getByRole('link', { name: 'Open platform-ops' }).click();
-    await expect(page).toHaveURL(`/project/${platform.id}/`);
+    await expect(page).toHaveURL(`/project/${platform.id}/jobs?inbox=reviews`);
     await expect(page.getByText('platform-ops', { exact: true })).toBeVisible();
+    const logo = page.getByRole('link', { name: 'Cortex Inbox' });
+    await logo.hover();
+    await expect(logo).toHaveCSS('color', 'rgb(35, 60, 87)');
+    await expect(logo).toHaveCSS('text-decoration-line', 'underline');
     await shot('project-header');
     await page.reload();
     await expect(page.getByRole('link', { name: 'All', exact: true })).toHaveAttribute('href', `/project/${platform.id}/jobs`);
@@ -115,6 +119,9 @@ test('lists, switches, and persists a project in embedded JobDB', async ({ page,
     await page.setViewportSize({ width: 390, height: 780 });
     await expect(page.getByText('platform-ops', { exact: true })).toBeVisible();
     await expect(switcher).toBeVisible();
+    await logo.hover();
+    await expect(logo).toHaveCSS('color', 'rgb(35, 60, 87)');
+    await expect(logo).toHaveCSS('text-decoration-line', 'underline');
     await shot('project-narrow');
     await switcher.click();
     await page.getByRole('button', { name: 'Create project' }).click();
@@ -132,7 +139,7 @@ test('lists, switches, and persists a project in embedded JobDB', async ({ page,
     const project = (await creation.json()) as { id: string; name: string };
     expect(project.id).toMatch(/^[a-zA-Z0-9]{27}$/);
     expect(project.id).not.toBe(platform.id);
-    await expect(page).toHaveURL(`/project/${project.id}/`);
+    await expect(page).toHaveURL(`/project/${project.id}/jobs?inbox=reviews`);
     await expect(page.getByText('release-ops', { exact: true })).toBeVisible();
 
     await stop();
@@ -148,7 +155,7 @@ test('lists, switches, and persists a project in embedded JobDB', async ({ page,
     await expect(catalog.getByRole('listitem')).toHaveCount(51);
     await expect(more).toHaveCount(0);
     await catalog.getByRole('link', { name: 'Open release-ops' }).click();
-    await expect(page).toHaveURL(`/project/${project.id}/`);
+    await expect(page).toHaveURL(`/project/${project.id}/jobs?inbox=reviews`);
     await page.reload();
     await expect(page.getByText('release-ops', { exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'All', exact: true })).toHaveAttribute('href', `/project/${project.id}/jobs`);

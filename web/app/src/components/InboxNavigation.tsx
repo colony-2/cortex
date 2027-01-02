@@ -49,7 +49,7 @@ export default function InboxNavigation({ rail, onCompose, onNavigate, onExpand,
   return <nav className={`inbox-navigation${showingAllCells ? ' cells-expanded' : ''}${rail ? ' rail' : ''}`} aria-label="Inboxes">
     <Tooltip title={rail ? 'New message' : undefined} placement="right"><Button className="inbox-compose" type="primary" icon={<EditOutlined />} aria-label="New message" onClick={() => { onCompose(); onNavigate(); }}><span className="inbox-navigation-name">New message</span></Button></Tooltip>
     {!showingAllCells && <>
-      {item({ kind: 'reviews' }, 'Reviews', <AuditOutlined />)}
+      {item({ kind: 'reviews' }, 'Inbox', <AuditOutlined />)}
       {item({ kind: 'drafts' }, 'Drafts', <FileTextOutlined />)}
       {item({ kind: 'active' }, 'Active', <ThunderboltOutlined />)}
       {item({ kind: 'waiting' }, 'Waiting', <ClockCircleOutlined />)}

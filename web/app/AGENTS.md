@@ -33,9 +33,11 @@ The production build is bundled into the Go `cortex` executable by the root
 
 ## Routing
 
-The project ID comes from the URL. `/` redirects to `/project/c2/`. The header
-looks up display metadata independently and links to `/projects` to browse or
-create a project. A missing catalog must not prevent scoped resource requests.
+The project ID comes from the URL. `/` redirects to `/project/c2/`. A project
+root opens its Inbox (`/project/:projectId/jobs?inbox=reviews`) by default,
+as does the Cortex logo in the project header. The header looks up display
+metadata independently and links to `/projects` to browse or create a project.
+A missing catalog must not prevent scoped resource requests.
 
 Primary routes:
 

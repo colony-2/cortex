@@ -130,7 +130,7 @@ it.each(['actionable','other','unavailable','sent','waiting','loading'] as const
  render(<MemoryRouter initialEntries={['/project/tenant/reviews/job?q=foo+bar&cellId=platform&sort=title&order=descend&request_id=native&document_id=plan&unrelated=drop']}>
   <Routes><Route path="/project/tenant/reviews/job" element={<ReviewV2 tenant="tenant" job="job" reviewId="review-one"/>}/><Route path="/project/tenant/jobs" element={<QueueLocation/>}/></Routes>
  </MemoryRouter>);
- fireEvent.click(screen.getByRole('button',{name:phase==='other'?'Open pending reviews':/Back to Reviews/}));
+ fireEvent.click(screen.getByRole('button',{name:phase==='other'?'Open Inbox':/Back to Reviews/}));
  expect(await screen.findByText('/project/tenant/jobs?q=foo+bar&cellId=platform&sort=title&order=descend&inbox=reviews')).toBeVisible();
 });
 

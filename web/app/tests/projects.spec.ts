@@ -54,13 +54,13 @@ test('project chooser pages, switches by ID, and safely retries creation', async
   await shot('project-list');
   await page.getByRole('button', { name: 'Load more projects' }).click();
   await page.getByRole('link', { name: 'Open documentation' }).click();
-  await expect(page).toHaveURL(`/project/${docs.id}/`);
+  await expect(page).toHaveURL(`/project/${docs.id}/jobs?inbox=reviews`);
   await expect(page.getByText(docs.name, { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('link', { name: 'All', exact: true })).toHaveAttribute('href', `/project/${docs.id}/jobs`);
   await page.goBack();
   await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page).toHaveURL(`/project/${platform.id}/`);
+  await expect(page).toHaveURL(`/project/${platform.id}/jobs?inbox=reviews`);
 
   await page.setViewportSize({ width: 390, height: 780 });
   await expect(page.getByText(platform.name, { exact: true })).toBeVisible();
@@ -89,7 +89,7 @@ test('project chooser pages, switches by ID, and safely retries creation', async
   await expect(dialog.getByRole('alert')).toContainText('Could not confirm creation');
   await expect(name).toHaveValue('release-ops');
   await name.press('Enter');
-  await expect(page).toHaveURL(`/project/${generated}/`);
+  await expect(page).toHaveURL(`/project/${generated}/jobs?inbox=reviews`);
   await expect(page.getByText('release-ops', { exact: true })).toBeVisible();
   expect(submissions).toHaveLength(3);
   expect(submissions[0].requestId).not.toBe(submissions[1].requestId);
@@ -100,9 +100,9 @@ test('catalog unavailable, denied and empty are distinct; metadata failure keeps
   let status = 503;
   await page.route('**/api/projects', route => route.fulfill({ status, json: { projects: [] } }));
   await page.goto('/?tenantId=1');
-  await expect(page).toHaveURL('/project/c2/');
+  await expect(page).toHaveURL('/project/c2/jobs?inbox=reviews');
   await expect(page.getByText('c2', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'All', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: 'Inbox', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('link', { name: 'Switch project' }).click();
   await expect(page.getByText('Project catalog unavailable.')).toBeVisible();
   status = 403;

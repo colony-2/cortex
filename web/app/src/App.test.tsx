@@ -15,14 +15,35 @@ vi.mock('./components/JobStoryPage', () => ({ default: ({ projectId }: { project
 } }));
 function shell(path='/project/navigation/jobs') { return <MemoryRouter initialEntries={[path]}><AppShell /></MemoryRouter>; }
 beforeEach(() => { vi.mocked(listCells).mockResolvedValue({cells:[registryCell('platform','navigation')]}); activity.pendingInputs=[]; activity.currentProjectId='navigation'; activity.discoveryStatus='current'; });
-it('lands in the default project All inbox regardless of the legacy query', async () => {
+it('lands in the default project Inbox regardless of the legacy query', async () => {
   vi.mocked(listCells).mockResolvedValue({cells:[]});
   render(shell('/?tenantId=old'));
   await screen.findByLabelText('Page draft');
   expect(await screen.findByText('c2', { exact: true })).toBeVisible();
-  const all = screen.getByRole('link', {name:'All', exact:true});
-  expect(all).toHaveAttribute('aria-current', 'page');
-  expect(all).toHaveAttribute('href', '/project/c2/jobs');
+  const inbox = screen.getByRole('link', {name:'Inbox', exact:true});
+  expect(inbox).toHaveAttribute('aria-current', 'page');
+  expect(inbox).toHaveAttribute('href', '/project/c2/jobs?inbox=reviews');
+});
+it('preserves an explicit folder at a project root', async () => {
+  render(shell('/project/navigation/?inbox=archive'));
+  expect(await screen.findByRole('link', { name: 'Archive', exact: true })).toHaveAttribute('aria-current', 'page');
+});
+it('takes the current project back to its unfiltered Inbox from the Cortex logo', async () => {
+  render(shell('/project/other/jobs/one?q=old'));
+  expect(screen.getByLabelText('Review draft')).toBeVisible();
+  const logo = screen.getByRole('link', { name: 'Cortex Inbox' });
+  expect(logo).toHaveAttribute('href', '/project/other/jobs?inbox=reviews');
+  fireEvent.click(logo);
+  expect(await screen.findByRole('link', { name: 'Inbox', exact: true })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('searchbox', { name: 'Search threads' })).toHaveValue('');
+});
+it('keeps the logo scoped to the current project in the project picker', async () => {
+  render(shell('/project/other/jobs'));
+  fireEvent.click(screen.getByRole('link', { name: 'Switch project' }));
+  const logo = await screen.findByRole('link', { name: 'Cortex Inbox' });
+  expect(logo).toHaveAttribute('href', '/project/other/jobs?inbox=reviews');
+  fireEvent.click(logo);
+  expect(await screen.findByRole('link', { name: 'Inbox', exact: true })).toHaveAttribute('aria-current', 'page');
 });
 it('omits zero badges while keeping All, cells and Archive reachable', async () => {
   render(shell());
@@ -58,7 +79,7 @@ it('keeps a selected archived cell with pending work out of both sidebar modes',
 });
 it('never shows another tenant count as current or empty', () => {
   activity.currentProjectId='other'; activity.pendingInputs=[{id:'one',cell_id:'cell-platform'}]; render(shell());
-  expect(screen.getByRole('link',{name:'Reviews',exact:true})).toHaveTextContent('?');
+  expect(screen.getByRole('link',{name:'Inbox',exact:true})).toHaveTextContent('?');
 });
 it('starts stories expanded and preserves mounted review text through width toggles', () => {
   render(shell('/project/navigation/jobs/one'));

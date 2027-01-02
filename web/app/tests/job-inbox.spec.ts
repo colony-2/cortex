@@ -158,10 +158,10 @@ test('flat inbox, pending badges, forty cells, Archive and browser-local read st
   await page.goto('/project/v2/jobs');
   await expect(page.getByRole('list', { name: 'Jobs' }).getByRole('listitem')).toHaveCount(44);
   const all = page.getByRole('navigation', { name: 'Inboxes' }).getByRole('link', { name: 'All', exact: true });
-  const waiting = page.getByRole('link', { name: 'Reviews', exact: true });
+  const waiting = page.getByRole('link', { name: 'Inbox', exact: true });
   await expect(waiting.getByLabel('24 jobs')).toBeVisible();
   await waiting.click();
-  await expect(page.getByRole('heading', { name: 'Reviews', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Jobs' }).getByRole('listitem')).toHaveCount(24);
   await all.click();
   await expect(page.locator('.inbox-job-row.waiting')).toHaveCount(24);
@@ -241,7 +241,7 @@ test('sidebar counts, cell expansion and status filters', async ({ page }) => {
     await filter.click();
     await page.getByRole('menuitem', { name, exact: true }).click();
   };
-  await expect(navLink('Reviews').getByLabel('21 jobs')).toBeVisible();
+  await expect(navLink('Inbox').getByLabel('21 jobs')).toBeVisible();
   for (const name of ['Active', 'Waiting', 'Failed', 'Successful']) {
     await expect(navLink(name).getByLabel('1 job')).toBeVisible();
   }
@@ -264,7 +264,7 @@ test('sidebar counts, cell expansion and status filters', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Collapse navigation' })).toBeVisible();
   await expect(cellLinks.nth(16)).toHaveAttribute('aria-label', 'cell-16');
   await expect(cellLinks.nth(17)).toHaveAttribute('aria-label', 'cell-17');
-  for (const name of ['Reviews', 'Drafts', 'Active', 'Waiting', 'Failed', 'Successful', 'All', 'Archive']) {
+  for (const name of ['Inbox', 'Drafts', 'Active', 'Waiting', 'Failed', 'Successful', 'All', 'Archive']) {
     await expect(navLink(name)).toHaveCount(0);
   }
   await page.mouse.move(400, 50);
@@ -326,7 +326,7 @@ test('All and cell inboxes query one visible page and Archive reads on demand', 
   await expect(rows).toHaveCount(8);
   expect(fixture.jobReads.map(params => params.getAll('cellNames'))).toEqual([[], [], ['platform']]);
   expect(fixture.jobReads.map(params => params.get('includeLeaseActivity'))).toEqual(['true', 'true', 'true']);
-  await nav.getByRole('link', { name: 'Reviews', exact: true }).click();
+  await nav.getByRole('link', { name: 'Inbox', exact: true }).click();
   await expect(rows).toHaveCount(24);
   expect(fixture.jobReads).toHaveLength(3);
   await nav.getByRole('link', { name: 'Archive', exact: true }).click();
@@ -666,7 +666,7 @@ test('attachment drops in inline and popped-out replies survive navigation', asy
   await expect(docked.getByLabel(field, { exact: true })).toHaveText(feedback);
   await expect(page.getByRole('link', { name: 'platform: Make reviews easier to read', exact: true }).getByText('Draft', { exact: true })).toBeVisible();
   await switchProject(page, 'other');
-  await expect(page).toHaveURL('/project/other/');
+  await expect(page).toHaveURL('/project/other/jobs?inbox=reviews');
   await expect(docked.getByLabel(field, { exact: true })).toHaveText(feedback);
   await docked.getByRole('button', { name: 'Maximize composer', exact: true }).click();
   await expect(docked).toHaveClass(/maximized/);
@@ -694,7 +694,7 @@ test('old review links redirect to the inbox and the matching thread document', 
   const fixture = await inboxFixture(page);
   await page.goto('/project/v2/reviews');
   await expect(page).toHaveURL('/project/v2/jobs?inbox=reviews');
-  await expect(page.getByRole('heading', { name: 'Reviews', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
   const query = new URLSearchParams({ review_id: fixture.state.request.review_id, document_id: 'review/source.txt' });
   await page.goto(`/project/v2/reviews/one?${query}`);
   await expect(page).toHaveURL(/\/v2\/jobs\/one\?/);
@@ -1212,7 +1212,7 @@ test('mobile inbox and full-screen composers retain drafts and keep one window v
   await expect(page.getByRole('link', { name: 'platform: Running task', exact: true }).getByText('Running', { exact: true })).toBeVisible();
   await openFolder('Waiting');
   await expect(page.getByRole('link', { name: 'platform: Scheduled task', exact: true }).getByText('Scheduled', { exact: true })).toBeVisible();
-  await openFolder('Reviews');
+  await openFolder('Inbox');
   await expect(row).toBeVisible();
   await expect(status).toHaveCount(0);
   await row.click();

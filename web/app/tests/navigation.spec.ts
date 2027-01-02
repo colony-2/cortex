@@ -168,8 +168,8 @@ for (const collapsed of [false, true]) test(`NAV all destinations retain mouse, 
 
 test('NAV Space toggles once and tenant and retired-link routes keep current destinations', async ({ page }) => {
   await page.goto('/?tenantId=navigation');
-  await expect(page).toHaveURL('/project/c2/');
-  await expect(page.getByRole('heading', { name: 'All', exact: true })).toBeVisible();
+  await expect(page).toHaveURL('/project/c2/jobs?inbox=reviews');
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
   const toggle = page.locator('.app-header .inbox-navigation-toggle');
   await expect(toggle).toHaveText('');
   await expect(toggle.locator('[aria-label="menu-fold"]')).toHaveCount(1);
@@ -177,9 +177,17 @@ test('NAV Space toggles once and tenant and retired-link routes keep current des
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(toggle.locator('[aria-label="menu-unfold"]')).toHaveCount(1);
   await switchProject(page, 'second');
-  await expect(page).toHaveURL('/project/second/');
+  await expect(page).toHaveURL('/project/second/jobs?inbox=reviews');
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
   await expect(desktop(page)).toHaveCSS('width', '256px');
-  await expect(inboxes(page).getByRole('link', { name: 'All', exact: true })).toHaveAttribute('href', '/project/second/jobs');
+  const all = inboxes(page).getByRole('link', { name: 'All', exact: true });
+  await expect(all).toHaveAttribute('href', '/project/second/jobs');
+  await all.click();
+  await expect(page.getByRole('heading', { name: 'All', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Cortex Inbox' }).press('Enter');
+  await expect(page).toHaveURL('/project/second/jobs?inbox=reviews');
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
+  await expect(inboxes(page).getByRole('link', { name: 'Inbox', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.reload();
   await expect(desktop(page)).toHaveCSS('width', '256px');
   await page.goto('/project/second/goals/a');
@@ -223,7 +231,7 @@ test('NAV badges update through activity events in both widths', async ({ page }
   await page.goto('/project/navigation/goals');
   await expect.poll(() => page.evaluate(() => (window as any).navStreams.length)).toBeGreaterThan(0);
   const navigation = page.locator('.desktop-navigation').getByRole('navigation', { name: 'Inboxes' });
-  const reviews = navigation.getByRole('link', { name: 'Reviews', exact: true });
+  const reviews = navigation.getByRole('link', { name: 'Inbox', exact: true });
   const successful = navigation.getByRole('link', { name: 'Successful', exact: true });
   const cell = navigation.getByRole('link', { name: 'platform', exact: true });
   for (const collapsed of [false, true]) {
@@ -343,7 +351,7 @@ for (const collapsed of [false, true]) test(`NAV login and tenant switching rema
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(desktop(page)).toHaveCSS('width', '256px');
   await switchProject(page, 'tenant-two');
-  await expect(page).toHaveURL('/project/tenant-two/');
+  await expect(page).toHaveURL('/project/tenant-two/jobs?inbox=reviews');
   await expect(inboxes(page).getByRole('link', { name: 'All', exact: true })).toHaveAttribute('href', '/project/tenant-two/jobs');
   await expect(page.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('href', '/project/tenant-two/admin');
   await expect(desktop(page)).toHaveCSS('width', '256px');
